@@ -23,6 +23,7 @@
 #include "MusicBrainz.h"
 #include "FakeMusicBrainz.h"
 #include "SpectrumAnalyzer.h"
+#include <QJsonDocument>
 #include <QPainter>
 #include <unistd.h>
 #include "VisualizerItem.h"
@@ -177,6 +178,16 @@ private:
     {
         QQuickItem *item = named(name);
         QVERIFY2(item && item->isVisible(), name);
+        // a panel or popup may still be sliding in: click once the item has stopped moving (on a slow machine a
+        // click at its first position can miss it)
+        QRectF was = item->mapRectToScene(item->boundingRect());
+        for (int i = 0; i < 25; ++i) {
+            QTest::qWait(40);
+            const QRectF now = item->mapRectToScene(item->boundingRect());
+            if (now == was)
+                break;
+            was = now;
+        }
         QTest::mouseClick(m_window, Qt::LeftButton, {}, centerOf(item));
         QTest::qWait(120);
     }
@@ -1373,6 +1384,22 @@ private slots:
         QVERIFY(shown.last()->property("truncated").toBool());
         const QQuickItem *lastPart = shown.last()->parentItem();
         QVERIFY(lastPart->x() + lastPart->width() <= links->width() + 1);
+
+        // whatever the width (and the font's sizes), a list with names left out always ends in a cut name, so the
+        // "…" shows there are more; also when the room after the last whole name is too small for any of the next
+        for (int w = 120; w <= 520; w += 3) {
+            links->setWidth(w);
+            QTest::qWait(5);
+            const auto now = labels();
+            if (!links->property("cut").toBool() || now.isEmpty())
+                continue;
+            QVERIFY2(now.last()->property("truncated").toBool(),
+                     qPrintable(QStringLiteral("width %1: names are left out, but the last shown one is whole").arg(w)));
+            for (int i = 0; i + 1 < now.size(); ++i)
+                QVERIFY2(!now.at(i)->property("truncated").toBool(), qPrintable(QStringLiteral("width %1").arg(w)));
+        }
+        links->setWidth(320);
+        QTRY_VERIFY_WITH_TIMEOUT(labels().size() == shown.size(), 2000);
 
         // the same names again (the next song has the same artist): still drawn
         for (int round = 0; round < 3; ++round) {

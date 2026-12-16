@@ -7,7 +7,7 @@
 #include <QVariant>
 
 namespace {
-constexpr int kSchemaVersion = 8;
+constexpr int kSchemaVersion = 9;
 
 // A missing tag is a null QString, which SQLite would store as NULL and then
 // trip over the NOT NULL columns. Always bind a real (possibly empty) string.
@@ -161,6 +161,11 @@ bool Database::createSchema()
         ok = ok && exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN mb_release TEXT NOT NULL DEFAULT ''"));
         ok = ok && exec(QStringLiteral("UPDATE tracks SET mtime = 0"));
     }
+    if (version < 9) {
+        // the order favorites were added in: added_at is in seconds, and two hearts in the same second used to
+        // come out in track-id order (the table's rowid is the track id)
+        ok = ok && exec(QStringLiteral("ALTER TABLE favorites ADD COLUMN seq INTEGER NOT NULL DEFAULT 0"));
+    }
     ok = ok && exec(QStringLiteral("PRAGMA user_version = %1").arg(kSchemaVersion));
     if (ok)
         return commit();
@@ -304,7 +309,7 @@ bool Database::mergeTrack(qint64 from, qint64 to)
     };
     ok = ok && run(QStringLiteral("UPDATE playlist_tracks SET track_id = ? WHERE track_id = ?"));
     ok = ok && run(QStringLiteral("UPDATE plays SET track_id = ? WHERE track_id = ?"));
-    ok = ok && run(QStringLiteral("INSERT OR IGNORE INTO favorites (track_id, added_at) SELECT ?, added_at FROM favorites WHERE track_id = ?"));
+    ok = ok && run(QStringLiteral("INSERT OR IGNORE INTO favorites (track_id, added_at, seq) SELECT ?, added_at, seq FROM favorites WHERE track_id = ?"));
     ok = ok && run(QStringLiteral("INSERT OR IGNORE INTO instrumental (track_id) SELECT ? FROM instrumental WHERE track_id = ?"));
     if (ok)
         return commit();
@@ -486,7 +491,7 @@ QVector<qint64> Database::favoriteIds() const
 {
     QVector<qint64> out;
     QSqlQuery q(QSqlDatabase::database(m_connection, false));
-    if (!q.exec(QStringLiteral("SELECT track_id FROM favorites ORDER BY added_at DESC, rowid DESC"))) {
+    if (!q.exec(QStringLiteral("SELECT track_id FROM favorites ORDER BY added_at DESC, seq DESC"))) {
         m_lastError = q.lastError().text();
         return out;
     }
@@ -512,7 +517,8 @@ bool Database::setFavorite(qint64 trackId, bool on)
 {
     QSqlQuery q(QSqlDatabase::database(m_connection, false));
     if (on) {
-        q.prepare(QStringLiteral("INSERT OR IGNORE INTO favorites (track_id, added_at) VALUES (?, ?)"));
+        q.prepare(QStringLiteral("INSERT OR IGNORE INTO favorites (track_id, added_at, seq)"
+                                 " VALUES (?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM favorites))"));
         q.addBindValue(trackId);
         q.addBindValue(QDateTime::currentSecsSinceEpoch());
     } else {

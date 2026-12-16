@@ -287,6 +287,15 @@ The Java side (`android/src/org/kaiku/YtDlp.java`) reaches the library by reflec
 differences between versions; `src/YtDlpAndroid.cpp` is the JNI half, and `Downloader` talks to it through the
 `DownloadRunner` interface (`tests/tst_downloads.cpp` runs the whole download flow against a fake runner).
 
+### Stage 7.13.4: Fixes found by GitHub Actions
+
+- Favorites hearted within the same second came out in track-id order instead of newest first (the database keeps
+  seconds). They now keep the order they were added in (database schema 9 adds a counter).
+- The artist line ("A, B, C, D…") could leave names out without any "…", when only the ", " after the last whole
+  name did not fit or the room left was too small for the next name. It now always ends in a cut name.
+- Tests click a button only once it has stopped moving (panels sliding in), and the GPU visualizer test no longer
+  picks up `QT_QUICK_BACKEND=software` from the shell.
+
 ### Stage 7.12: Discord presence on every client, no setup
 
 - **Every running Discord client gets it.** Each client (official, Vesktop, Legcord, Flatpak/Snap) opens its own socket;

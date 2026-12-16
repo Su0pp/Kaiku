@@ -3784,6 +3784,8 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(lib.tracks()->totalCount(), int(m_manifest.size()), 10000);
             QTRY_VERIFY_WITH_TIMEOUT(!lib.scanning(), 5000);
             all = lib.tracks()->allTracks();
+            // highest id first: two hearts in the same second must still come out newest first, not by id
+            std::sort(all.begin(), all.end(), [](const Track &a, const Track &b) { return a.id > b.id; });
             QCOMPARE(lib.favorites()->totalCount(), 0);
 
             QSignalSpy changed(&lib, &Library::favoritesChanged);

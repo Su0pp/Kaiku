@@ -59,13 +59,27 @@ Item {
         for (let i = 0; i < n; ++i) {
             const nat = (naturals[i] || 0) + (i < n - 1 ? sepWidth : 0)
             const room = marquee ? nat : width - x
+            if (!stop && !marquee && room < 24 && i > 0) {
+                // too little room left for any of this name: cut the one before it instead, so the "…" still
+                // says there are more names
+                const prev = out[i - 1]
+                prev.w = Math.max(0, Math.min(prev.w, (naturals[i - 1] || 0) - 1))
+                prev.sep = false
+                prev.cut = true
+                x = prev.x + prev.w
+                stop = true
+            }
             if (stop || (!marquee && room < 24)) {
                 out.push({x: x, w: 0, sep: false, cut: false})
                 stop = true
                 continue
             }
-            const w = Math.min(nat, room)
+            let w = Math.min(nat, room)
             const cutIt = w < nat - 0.5
+            // only the ", " after it does not fit: the name itself would show whole, with no sign that more
+            // names follow, so cut a little of the name too
+            if (cutIt && w > (naturals[i] || 0) - 1)
+                w = Math.max(0, (naturals[i] || 0) - 1)
             out.push({x: x, w: w, sep: !cutIt && i < n - 1, cut: cutIt})
             x += w
             if (cutIt)
