@@ -1,0 +1,90 @@
+#!/bin/sh
+# One command from a fresh machine to Kaiku on the phone: checks what is installed, fetches what is missing
+# (libmpv, the yt-dlp libraries), configures, builds the apk, signs it and installs it with adb.
+#
+#   tools/android-build.sh            # everything
+#   tools/android-build.sh --check    # only look at what is installed and say what is missing
+#
+# Paths can be overridden with environment variables: QT_ANDROID (the android_arm64_v8a kit), QT_HOST_PATH,
+# ANDROID_SDK_ROOT, ANDROID_NDK_VERSION, JAVA_HOME, BUILD_DIR.
+set -eu
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+cd "$here"
+check_only=0
+[ "${1:-}" = "--check" ] && check_only=1
+
+build="${BUILD_DIR:-build-android}"
+sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+ndk_version="${ANDROID_NDK_VERSION:-27.2.12479018}"
+host="${QT_HOST_PATH:-/usr}"
+missing=0
+need() { echo "  MISSING: $1" >&2; missing=1; }
+
+echo "== JDK (Gradle needs 17-21; a newer default JDK breaks the build)"
+jdk="${JAVA_HOME:-}"
+ok_jdk() { [ -x "$1/bin/keytool" ] && [ -x "$1/bin/javac" ]; }
+if ! ok_jdk "$jdk" 2>/dev/null; then
+    jdk=""
+    for d in /usr/lib/jvm/*21* /usr/lib/jvm/*17* /usr/lib/jvm/*; do
+        if [ -d "$d" ] && ok_jdk "$d"; then jdk="$d"; break; fi
+    done
+fi
+if [ -n "$jdk" ]; then
+    export JAVA_HOME="$jdk"; PATH="$jdk/bin:$PATH"; export PATH
+    echo "  using $jdk ($(java -version 2>&1 | grep " version "))"
+else
+    need "a JDK 21 (Arch: sudo pacman -S jdk21-openjdk; Debian/Ubuntu: apt install openjdk-21-jdk)"
+fi
+
+echo "== Qt for Android"
+qt="${QT_ANDROID:-}"
+if [ -z "$qt" ]; then
+    qt=$(ls -d "$HOME"/Qt/*/android_arm64_v8a 2>/dev/null | sort -V | tail -n 1 || true)
+fi
+if [ -x "$qt/bin/qt-cmake" ]; then echo "  using $qt"; else need "Qt for Android (arm64-v8a) in ~/Qt: Qt online installer, the same version as the desktop Qt in $host"; fi
+
+echo "== Android SDK and NDK"
+export ANDROID_SDK_ROOT="$sdk"
+ndk="$sdk/ndk/$ndk_version"
+[ -d "$sdk/platforms" ] && ls "$sdk/platforms" | grep -q . && echo "  platforms: $(ls "$sdk/platforms" | tr '\n' ' ')" || need "Android SDK platform in $sdk (sdkmanager \"platforms;android-36\")"
+[ -d "$sdk/build-tools" ] && echo "  build-tools: $(ls "$sdk/build-tools" | tr '\n' ' ')" || need "build-tools in $sdk (sdkmanager \"build-tools;36.0.0\")"
+[ -d "$ndk" ] && echo "  NDK $ndk_version" || need "NDK $ndk_version (sdkmanager \"ndk;$ndk_version\")"
+command -v adb >/dev/null 2>&1 && echo "  adb: $(command -v adb)" || { [ -x "$sdk/platform-tools/adb" ] && PATH="$sdk/platform-tools:$PATH" && export PATH && echo "  adb: $sdk/platform-tools/adb" || need "adb (sdkmanager \"platform-tools\")"; }
+
+echo "== Tools"
+for t in cmake ninja python3 unzip curl; do command -v "$t" >/dev/null 2>&1 || need "$t"; done
+[ -f "$host/lib/cmake/Qt6/Qt6Config.cmake" ] || [ -f "$host/lib/x86_64-linux-gnu/cmake/Qt6/Qt6Config.cmake" ] || need "desktop Qt6 in $host (the host tools: Arch qt6-base, qt6-declarative, qt6-tools)"
+
+if [ "$missing" -ne 0 ]; then
+    echo "Install what is missing above, then run this again." >&2
+    exit 1
+fi
+echo "Everything needed is there."
+[ "$check_only" -eq 1 ] && exit 0
+
+echo "== libmpv (playback)"
+mpvdir="$here/libmpv-aar"
+if [ ! -f "$mpvdir/jni/arm64-v8a/libmpv.so" ]; then
+    mkdir -p "$here/.cache"
+    curl -fL -o "$here/.cache/libmpv-1.0.0.aar" https://repo1.maven.org/maven2/dev/jdtech/mpv/libmpv/1.0.0/libmpv-1.0.0.aar
+    mkdir -p "$mpvdir" && unzip -q -o "$here/.cache/libmpv-1.0.0.aar" -d "$mpvdir"
+fi
+echo "  $mpvdir/jni/arm64-v8a"
+
+echo "== yt-dlp libraries (Downloads page)"
+if ! ls android/libs/*.aar >/dev/null 2>&1; then
+    python3 tools/android-fetch-ytdlp.py
+else
+    echo "  android/libs already has $(ls android/libs | wc -l) files (delete them and run again to refresh)"
+fi
+
+echo "== Configure and build"
+"$qt/bin/qt-cmake" -S . -B "$build" -G Ninja -DQT_HOST_PATH="$host" \
+    -DKAIKU_MPV_LIBS_DIR="$mpvdir/jni/arm64-v8a" \
+    -DANDROID_SDK_ROOT="$sdk" -DANDROID_NDK_ROOT="$ndk"
+pkill -f GradleDaemon 2>/dev/null || true  # one that started with another JDK would fail again
+cmake --build "$build" --target apk
+
+echo "== Sign and install"
+tools/android-install.sh "$build"

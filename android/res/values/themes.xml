@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kaiku's window before and around its own drawing: the app's dark colour, so that nothing flashes black
+         when the screen turns, and the status bar and the navigation bar in it on the phones that do not
+         draw the app under them (Android 14 and older). -->
+    <color name="kaiku_background">#16161e</color>   <!-- Theme.bg -->
+    <color name="kaiku_surface">#1a1b26</color>      <!-- Theme.surface (the bottom bar) -->
+    <style name="KaikuTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/kaiku_background</item>
+        <item name="android:colorBackground">@color/kaiku_background</item>
+        <item name="android:statusBarColor">@color/kaiku_background</item>
+        <item name="android:navigationBarColor">@color/kaiku_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+</resources>

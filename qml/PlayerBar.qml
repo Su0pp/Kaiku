@@ -1,0 +1,373 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+// The now-playing bar, docked to the bottom edge of the window. Everything
+// else (sidebar, pages, queue panel) ends above it.
+Rectangle {
+    id: root
+
+    // phone: a one-line bar under the pages that opens the full player; absent when nothing plays
+    property bool compact: false
+    implicitHeight: compact ? (player.hasCurrent ? 68 : 0) : 96
+    color: Theme.card
+
+    Rectangle { // hairline along the top edge
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: parent.top
+        }
+        height: 1
+        color: Theme.outline
+    }
+
+    readonly property bool ready: player.hasCurrent
+
+    property bool queueOpen: false
+    property var dnd                 // the drag and drop layer: songs dropped on the queue button are queued
+    property bool lyricsOpen: false
+    signal queueClicked
+    signal lyricsClicked
+    signal miniClicked
+    signal speedClicked
+    signal artistClicked(string name)
+    signal fullClicked
+
+    // A plain Rectangle lets clicks and wheel events fall through to whatever is
+    // behind it (a popup menu, say), so this catches them. It sits below the
+    // controls, which still get their events.
+    MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.AllButtons
+        onWheel: (wheel) => wheel.accepted = true
+    }
+
+    // --- the phone's bar -----------------------------------------------------------------
+    Item {
+        visible: root.compact
+        anchors.fill: parent
+
+        MouseArea { // the bar itself opens the full player
+            objectName: "compactBarOpen"
+            anchors.fill: parent
+            onClicked: root.fullClicked()
+        }
+        Rectangle { // how far into the song
+            anchors { left: parent.left; top: parent.top }
+            height: 2
+            width: parent.width * Math.min(1, player.position / Math.max(1, player.duration))
+            color: Theme.primary
+        }
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 6
+            spacing: 12
+
+            Rectangle {
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
+                radius: 12
+                color: Theme.cardHigh
+                clip: true
+                Icon {
+                    anchors.centerIn: parent
+                    visible: compactArt.status !== Image.Ready
+                    name: "note"
+                    color: Theme.textMuted
+                    size: 24
+                }
+                Image {
+                    id: compactArt
+                    anchors.fill: parent
+                    source: { library.coverRevision; return root.compact && player.currentHasCover ? "image://cover/" + player.currentId + "?r=0.29&v=" + library.coverVersion(player.currentId) : "" }
+                    sourceSize: Qt.size(128, 128)
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 1
+                Label {
+                    objectName: "compactBarTitle"
+                    Layout.fillWidth: true
+                    text: root.ready ? player.title : ""
+                    color: Theme.text
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: root.ready ? player.artist : ""
+                    color: Theme.textDim
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                }
+            }
+            PlayButton {
+                objectName: "compactPlayButton"
+                implicitWidth: 48
+                implicitHeight: 48
+                playing: player.playing
+                onClicked: player.toggle()
+            }
+            IconButton {
+                objectName: "compactNextButton"
+                implicitWidth: 48
+                implicitHeight: 48
+                icon: "next"
+                iconSize: 26
+                iconColor: Theme.text
+                enabled: player.queueLength > 1
+                onClicked: player.next()
+            }
+        }
+    }
+
+    RowLayout {
+        visible: !root.compact
+        anchors.fill: parent
+        anchors.leftMargin: 24
+        anchors.rightMargin: 32
+        spacing: 16
+
+        // --- now playing ---------------------------------------------------
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 300
+            Layout.minimumWidth: 150
+            Layout.maximumWidth: 360
+            spacing: 14
+
+            Rectangle {
+                Layout.preferredWidth: 64
+                Layout.preferredHeight: 64
+                radius: 18
+                color: Theme.cardHigh
+                clip: true
+
+                Icon {
+                    anchors.centerIn: parent
+                    visible: art.status !== Image.Ready
+                    name: "note"
+                    color: Theme.textMuted
+                    size: 30
+                }
+                Image {
+                    id: art
+                    anchors.fill: parent
+                    source: { library.coverRevision; return player.currentHasCover ? "image://cover/" + player.currentId + "?r=0.29&v=" + library.coverVersion(player.currentId) : "" }
+                    sourceSize: Qt.size(160, 160)
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                Label {
+                    Layout.fillWidth: true
+                    text: root.ready ? player.title : qsTr("Nothing playing")
+                    color: root.ready ? Theme.text : Theme.textMuted
+                    font.pixelSize: 16
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                ArtistLinks {
+                    objectName: "barArtist"
+                    Layout.fillWidth: true
+                    visible: root.ready
+                    names: { player.artist; return library.shownArtistsOf(player.currentId) }
+                    fallback: player.artist
+                    color: Theme.textDim
+                    pixelSize: 13
+                    onArtistClicked: (name) => root.artistClicked(name)
+                }
+            }
+
+            IconButton {
+                id: heart
+                objectName: "favoriteButton"
+                visible: root.ready
+                // re-evaluated whenever a favorite changes or another song starts
+                readonly property bool favorite: library.favoritesRevision >= 0 && player.currentId >= 0
+                                                 && library.isFavorite(player.currentId)
+                icon: favorite ? "heartFilled" : "heart"
+                iconColor: favorite ? Theme.error : Theme.textDim
+                implicitWidth: 40
+                implicitHeight: 40
+                onClicked: library.toggleFavorite(player.currentId)
+            }
+        }
+
+        // --- transport + seek ----------------------------------------------
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 480
+            Layout.minimumWidth: 230
+            spacing: 2
+
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: 8
+
+                IconButton {
+                    objectName: "shuffleButton"
+                    icon: "shuffle"
+                    active: player.shuffle
+                    onClicked: player.shuffle = !player.shuffle
+                }
+                IconButton {
+                    objectName: "previousButton"
+                    icon: "previous"
+                    iconSize: 26
+                    iconColor: Theme.text
+                    enabled: player.queueLength > 0
+                    onClicked: player.previous()
+                }
+                PlayButton {
+                    objectName: "playButton"
+                    implicitWidth: 56
+                    implicitHeight: 56
+                    playing: player.playing
+                    enabled: player.queueLength > 0
+                    onClicked: player.toggle()
+                }
+                IconButton {
+                    objectName: "nextButton"
+                    icon: "next"
+                    iconSize: 26
+                    iconColor: Theme.text
+                    enabled: player.queueLength > 0
+                    onClicked: player.next()
+                }
+                IconButton {
+                    objectName: "repeatButton"
+                    icon: player.repeatMode === 2 ? "repeatOne" : "repeat"
+                    active: player.repeatMode !== 0
+                    onClicked: player.cycleRepeat()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                Label {
+                    Layout.preferredWidth: 44
+                    horizontalAlignment: Text.AlignRight
+                    text: Theme.fmt(seek.pressed ? seek.value : player.position)
+                    color: Theme.textMuted
+                    font.pixelSize: 12
+                }
+                PillSlider {
+                    id: seek
+                    objectName: "seekSlider"
+                    Layout.fillWidth: true
+                    from: 0
+                    to: Math.max(1, player.duration)
+                    enabled: root.ready
+
+                    Binding on value {
+                        when: !seek.pressed
+                        value: player.position
+                        restoreMode: Binding.RestoreNone
+                    }
+                    onPressedChanged: if (!pressed) player.seek(value)
+                }
+                Label {
+                    Layout.preferredWidth: 44
+                    text: Theme.fmt(player.duration)
+                    color: Theme.textMuted
+                    font.pixelSize: 12
+                }
+            }
+        }
+
+        // --- queue + volume ------------------------------------------------
+        // Fixed size: it never shrinks, the two sections around it flex instead.
+        RowLayout {
+            spacing: 4
+
+            // the speed, when it is not the normal one
+            Rectangle {
+                objectName: "speedButton"
+                implicitWidth: speedLabel.implicitWidth + 18
+                implicitHeight: 30
+                radius: 15
+                color: player.speed === 1 ? "transparent" : Theme.primaryContainer
+                border.color: player.speed === 1 ? Theme.outline : Theme.primary
+                Label {
+                    id: speedLabel
+                    anchors.centerIn: parent
+                    text: Theme.speedText(player.speed)
+                    color: player.speed === 1 ? Theme.textMuted : Theme.text
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.speedClicked()
+                }
+            }
+            IconButton {
+                objectName: "lyricsButton"
+                icon: "lyrics"
+                active: root.lyricsOpen
+                onClicked: root.lyricsClicked()
+            }
+            IconButton {
+                id: queueButton
+                objectName: "queueButton"
+                icon: "queue"
+                property bool dropActive: false
+                active: root.queueOpen || dropActive
+                Component.onCompleted: if (root.dnd) root.dnd.register(queueButton)
+                Component.onDestruction: if (root.dnd) root.dnd.unregister(queueButton)
+                function dndOver() { dropActive = true }
+                function dndLeave() { dropActive = false }
+                function dndDrop(dnd) { player.enqueueIds(dnd.ids) }
+                onClicked: root.queueClicked()
+            }
+            IconButton {
+                icon: player.muted || player.volume === 0 ? "mute" : (player.volume < 0.4 ? "volumeLow" : "volume")
+                onClicked: player.toggleMute()
+            }
+            PillSlider {
+                Layout.preferredWidth: 96
+                objectName: "volumeSlider"
+                visible: root.width > 780 // narrow windows keep the mute button only
+                trackHeight: 5
+                handleHeight: 20
+                from: 0
+                to: 1
+                Binding on value {
+                    value: player.muted ? 0 : player.volume
+                    restoreMode: Binding.RestoreNone
+                }
+                onMoved: {
+                    if (player.muted)
+                        player.muted = false
+                    player.volume = value
+                }
+            }
+            IconButton {
+                objectName: "miniButton"
+                icon: "miniPlayer"
+                onClicked: root.miniClicked()
+            }
+            IconButton {
+                objectName: "fullButton"
+                icon: "fullscreen"
+                onClicked: root.fullClicked()
+            }
+        }
+    }
+}

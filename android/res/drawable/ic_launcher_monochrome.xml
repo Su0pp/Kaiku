@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- the six bars of data/icons/kaiku.svg, centred in the adaptive icon's safe zone -->
+    <group android:scaleX="0.17" android:scaleY="0.17" android:translateX="10.48" android:translateY="10.48">
+        <path android:fillColor="#000000" android:pathData="M136.0,216a14.0,14.0 0 0 1 14.0,14.0v52a14.0,14.0 0 0 1 -14.0,14.0a14.0,14.0 0 0 1 -14.0,-14.0v-52a14.0,14.0 0 0 1 14.0,-14.0z"/>
+        <path android:fillColor="#000000" android:pathData="M184.0,176a14.0,14.0 0 0 1 14.0,14.0v132a14.0,14.0 0 0 1 -14.0,14.0a14.0,14.0 0 0 1 -14.0,-14.0v-132a14.0,14.0 0 0 1 14.0,-14.0z"/>
+        <path android:fillColor="#000000" android:pathData="M232.0,136a14.0,14.0 0 0 1 14.0,14.0v212a14.0,14.0 0 0 1 -14.0,14.0a14.0,14.0 0 0 1 -14.0,-14.0v-212a14.0,14.0 0 0 1 14.0,-14.0z"/>
+        <path android:fillColor="#000000" android:pathData="M280.0,186a14.0,14.0 0 0 1 14.0,14.0v112a14.0,14.0 0 0 1 -14.0,14.0a14.0,14.0 0 0 1 -14.0,-14.0v-112a14.0,14.0 0 0 1 14.0,-14.0z"/>
+        <path android:fillColor="#000000" android:pathData="M328.0,156a14.0,14.0 0 0 1 14.0,14.0v172a14.0,14.0 0 0 1 -14.0,14.0a14.0,14.0 0 0 1 -14.0,-14.0v-172a14.0,14.0 0 0 1 14.0,-14.0z"/>
+        <path android:fillColor="#000000" android:pathData="M376.0,206a14.0,14.0 0 0 1 14.0,14.0v72a14.0,14.0 0 0 1 -14.0,14.0a14.0,14.0 0 0 1 -14.0,-14.0v-72a14.0,14.0 0 0 1 14.0,-14.0z"/>
+    </group>
+</vector>

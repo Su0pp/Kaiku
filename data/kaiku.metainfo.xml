@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>kaiku</id>
+  <name>Kaiku</name>
+  <summary>A music player for your local library</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <description>
+    <p>Kaiku plays the music you already have. It reads your folders, keeps a fast library of songs, albums and artists, and adds playlists, tag editing, synced lyrics, an equalizer and an audio visualizer.</p>
+  </description>
+  <launchable type="desktop-id">kaiku.desktop</launchable>
+  <provides><binary>kaiku</binary></provides>
+  <categories><category>Audio</category><category>Player</category></categories>
+</component>

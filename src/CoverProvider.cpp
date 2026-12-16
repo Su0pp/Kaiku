@@ -1,0 +1,221 @@
+#include "CoverProvider.h"
+
+#include "TagReader.h"
+
+#include <QCache>
+#include <QHash>
+#include <QMutex>
+#include <QPainter>
+#include <QPainterPath>
+#include <QUrlQuery>
+#include <QMutexLocker>
+#include <QReadLocker>
+#include <QReadWriteLock>
+#include <QWriteLocker>
+
+#include <algorithm>
+#include <atomic>
+
+namespace {
+
+struct Entry {
+    QString path;
+    QString albumKey;
+    bool hasCover = false;
+};
+
+QReadWriteLock g_registryLock;
+std::atomic<int> g_requests{0};
+QHash<qint64, Entry> g_registry;
+// songs from outside the library (dropped or opened files): kept apart, setEntries() does not touch them
+QHash<qint64, Entry> g_external;
+
+QMutex g_cacheLock;
+// Scaled images, keyed by track + size + corner radius.
+QCache<QString, QImage> g_cache(48 * 1024); // cost is in KiB -> ~48 MiB
+
+QImage loadCover(const Entry &e)
+{
+    QImage img;
+    const QByteArray data = TagReader::embeddedCover(e.path);
+    if (!data.isEmpty())
+        img.loadFromData(data);
+    if (img.isNull()) {
+        const QString folder = TagReader::folderCover(e.path);
+        if (!folder.isEmpty())
+            img.load(folder);
+    }
+    return img;
+}
+
+} // namespace
+
+CoverProvider::CoverProvider()
+    : QQuickImageProvider(QQuickImageProvider::Image, QQmlImageProviderBase::ForceAsynchronousImageLoading)
+{
+}
+
+void CoverProvider::setEntries(const QVector<Track> &tracks, bool clearCache)
+{
+    QHash<qint64, Entry> map;
+    map.reserve(tracks.size());
+    for (const Track &t : tracks)
+        map.insert(t.id, Entry{t.path, t.coverKey(), t.hasCover});
+
+    {
+        QWriteLocker lock(&g_registryLock);
+        g_registry = std::move(map);
+    }
+    // Tags or art may have changed on disk: forget the decoded images.
+    if (clearCache) {
+        QMutexLocker cacheLock(&g_cacheLock);
+        g_cache.clear();
+    }
+}
+
+void CoverProvider::addExternal(const Track &track)
+{
+    QWriteLocker lock(&g_registryLock);
+    g_external.insert(track.id, Entry{track.path, track.coverKey(), track.hasCover});
+}
+
+void CoverProvider::invalidate(const QList<qint64> &trackIds)
+{
+    QMutexLocker cacheLock(&g_cacheLock);
+    const QList<QString> keys = g_cache.keys();
+    for (qint64 id : trackIds) {
+        const QString prefix = QStringLiteral("#%1@").arg(id); // see Track::coverKey()
+        for (const QString &k : keys)
+            if (k.startsWith(prefix))
+                g_cache.remove(k);
+    }
+}
+
+// Centre-crops to a square, scales to `side` (if > 0) and rounds the corners.
+// `fraction` is the corner radius relative to the side length (0.5 = circle).
+// Doing this here keeps the QML free of masks and effects, which would need
+// a newer Qt or an extra module.
+static QImage roundedSquare(const QImage &src, int side, double fraction)
+{
+    const int edge = std::min(src.width(), src.height());
+    QImage square = src.copy((src.width() - edge) / 2, (src.height() - edge) / 2, edge, edge);
+    if (side > 0 && side != edge)
+        square = square.scaled(side, side, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+
+    QImage out(square.size(), QImage::Format_ARGB32_Premultiplied);
+    out.fill(Qt::transparent);
+
+    QPainter p(&out);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    const double r = fraction * square.width();
+    QPainterPath clip;
+    clip.addRoundedRect(QRectF(QPointF(0, 0), QSizeF(square.size())), r, r);
+    p.setClipPath(clip);
+    p.drawImage(0, 0, square);
+    return out;
+}
+
+// A heavily blurred, small copy of the cover for backgrounds: shrink first (so
+// the blur is cheap and wide), then three box blur passes (close to a gaussian).
+static QImage blurred(const QImage &src)
+{
+    QImage img = src.scaled(96, 96, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation)
+                     .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const int w = img.width(), h = img.height(), r = 7;
+    QVector<QRgb> tmp(w * h);
+    auto pass = [&](bool horizontal) {
+        const int lines = horizontal ? h : w, len = horizontal ? w : h;
+        for (int l = 0; l < lines; ++l) {
+            for (int i = 0; i < len; ++i) {
+                int a = 0, rr = 0, g = 0, b = 0, cnt = 0;
+                for (int k = -r; k <= r; ++k) {
+                    const int j = std::clamp(i + k, 0, len - 1);
+                    const QRgb c = horizontal ? reinterpret_cast<const QRgb *>(img.constScanLine(l))[j]
+                                              : reinterpret_cast<const QRgb *>(img.constScanLine(j))[l];
+                    a += qAlpha(c); rr += qRed(c); g += qGreen(c); b += qBlue(c); ++cnt;
+                }
+                const QRgb o = qRgba(rr / cnt, g / cnt, b / cnt, a / cnt);
+                if (horizontal) tmp[l * w + i] = o; else tmp[i * w + l] = o;
+            }
+        }
+        for (int y = 0; y < h; ++y)
+            std::copy(tmp.constData() + y * w, tmp.constData() + (y + 1) * w, reinterpret_cast<QRgb *>(img.scanLine(y)));
+    };
+    for (int n = 0; n < 3; ++n) {
+        pass(true);
+        pass(false);
+    }
+    return img;
+}
+
+int CoverProvider::requestCount()
+{
+    return g_requests.load();
+}
+
+QImage CoverProvider::requestImage(const QString &id, QSize *size, const QSize &requestedSize)
+{
+    ++g_requests;
+    // "<trackId>" or "<trackId>?r=<corner radius as a fraction of the side>"
+    const QString idPart = id.section(QLatin1Char('?'), 0, 0);
+    const QUrlQuery query(id.section(QLatin1Char('?'), 1));
+    const double round = std::clamp(query.queryItemValue(QStringLiteral("r")).toDouble(), 0.0, 0.5);
+    const bool blur = query.queryItemValue(QStringLiteral("blur")) == QLatin1String("1");
+
+    bool ok = false;
+    const qint64 trackId = idPart.toLongLong(&ok);
+    if (!ok)
+        return {};
+
+    Entry entry;
+    {
+        QReadLocker lock(&g_registryLock);
+        const Entry *found = nullptr;
+        if (const auto it = g_registry.constFind(trackId); it != g_registry.constEnd())
+            found = &*it;
+        else if (const auto ext = g_external.constFind(trackId); ext != g_external.constEnd())
+            found = &*ext;
+        if (!found || !found->hasCover)
+            return {};
+        entry = *found;
+    }
+
+    const QString key = QStringLiteral("%1@%2x%3r%4%5")
+                            .arg(entry.albumKey)
+                            .arg(requestedSize.width())
+                            .arg(requestedSize.height())
+                            .arg(round)
+                            .arg(blur ? QStringLiteral("b") : QString());
+    {
+        QMutexLocker lock(&g_cacheLock);
+        if (QImage *cached = g_cache.object(key)) {
+            if (size)
+                *size = cached->size();
+            return *cached;
+        }
+    }
+
+    QImage img = loadCover(entry);
+    if (img.isNull())
+        return {};
+
+    if (blur) {
+        img = blurred(img);
+    } else if (round > 0.0) {
+        img = roundedSquare(img, requestedSize.isValid() ? std::min(requestedSize.width(), requestedSize.height()) : 0,
+                            round);
+    } else if (requestedSize.isValid()
+               && (img.width() > requestedSize.width() || img.height() > requestedSize.height())) {
+        img = img.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+
+    {
+        QMutexLocker lock(&g_cacheLock);
+        g_cache.insert(key, new QImage(img), int(img.sizeInBytes() / 1024) + 1);
+    }
+
+    if (size)
+        *size = img.size();
+    return img;
+}

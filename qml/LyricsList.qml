@@ -1,0 +1,264 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+// The lines of the current song, or a message when there are none. Synced
+// lyrics highlight the current line and keep it in the middle; clicking a line
+// seeks to it. Scrolling away stops the following until Resync is pressed.
+// Used by the lyrics panel and by the full-screen player (`big`).
+Item {
+    id: root
+
+    property bool big: false          // larger text for the full-screen player
+    property string prefix: "lyrics"  // objectName prefix, so two lists can be told apart
+    property bool onDark: false       // white text over the blurred cover
+    readonly property alias list: list
+    readonly property bool synced: lyrics.synced
+    // true after the user scrolled away from the current line
+    property bool detached: false
+    // the lines at the top and bottom edge fade out instead of ending at a hard cut
+    property bool fadeEdges: big
+
+    readonly property color currentColor: onDark ? "#ffffff" : Theme.primary
+    readonly property color otherColor: onDark ? Qt.rgba(1, 1, 1, 0.34) : Theme.textDim
+    readonly property color pastColor: onDark ? Qt.rgba(1, 1, 1, 0.34) : Theme.textMuted
+    readonly property color mutedColor: onDark ? Qt.rgba(1, 1, 1, 0.6) : Theme.textMuted
+    readonly property color mainColor: onDark ? "#ffffff" : Theme.text
+    // word-synced lines: words already sung / still to come (opaque, they go into rich text)
+    readonly property color sungColor: onDark ? "#ffffff" : Theme.primary
+    readonly property color comingColor: onDark ? "#9b9bab" : Theme.textDim
+
+    // where contentY has to be for row `index` to sit in the middle (NaN if the row is not built)
+    function centeredY(index) {
+        const it = list.itemAtIndex(index)
+        if (!it)
+            return NaN
+        const maxY = list.originY + Math.max(0, list.contentHeight - list.height)
+        return Math.max(list.originY, Math.min(maxY, it.y + it.height / 2 - list.height / 2))
+    }
+    // slides to `y`; a jump of more than a screen or so is not worth watching, it just happens
+    function slideTo(y) {
+        if (Math.abs(y - list.contentY) < 1) {
+            scrollTween.stop()
+            return
+        }
+        if (Math.abs(y - list.contentY) > list.height * 1.5) {
+            scrollTween.stop()
+            list.contentY = y
+            settle.restart() // the rows around it have just been built and may have changed size
+            return
+        }
+        scrollTween.stop()
+        scrollTween.from = list.contentY
+        scrollTween.to = y
+        scrollTween.start()
+    }
+    function follow() {
+        if (!root.visible || !root.synced || detached)
+            return
+        if (lyrics.currentLine < 0) {
+            slideTo(list.originY) // before the first line (the intro, or a song that just looped)
+            return
+        }
+        const y = centeredY(lyrics.currentLine)
+        if (isNaN(y)) {
+            scrollTween.stop()
+            list.positionViewAtIndex(lyrics.currentLine, ListView.Center) // far away: a seek
+            settle.restart()
+        } else {
+            slideTo(y)
+        }
+    }
+    onDetachedChanged: if (detached) scrollTween.stop()
+    Connections {
+        target: lyrics
+        function onCurrentLineChanged() { scrollAnim.restart() }
+        function onChanged() { scrollTween.stop(); root.detached = false; list.contentY = list.originY }
+    }
+    // after a jump, once the rows are laid out: a last small correction to the exact middle
+    Timer {
+        id: settle
+        interval: 80
+        onTriggered: root.follow()
+    }
+    NumberAnimation {
+        id: scrollTween
+        target: list
+        property: "contentY"
+        duration: 550
+        easing.type: Easing.OutCubic
+        onFinished: {
+            // rows can change size while the slide runs (the current line is larger in the panel)
+            if (root.detached || lyrics.currentLine < 0)
+                return
+            const y = root.centeredY(lyrics.currentLine)
+            if (!isNaN(y) && Math.abs(y - list.contentY) > 2)
+                list.contentY = y
+        }
+    }
+    onVisibleChanged: if (visible) { detached = false; scrollAnim.restart() }
+    // a short delay, so the list has laid out its rows
+    Timer {
+        id: scrollAnim
+        interval: 30
+        onTriggered: root.follow()
+    }
+
+    ListView {
+        id: list
+        objectName: root.prefix + "List"
+        anchors.fill: parent
+        visible: lyrics.status === "ready"
+        clip: true
+        model: lyrics.lines
+        boundsBehavior: Flickable.StopAtBounds
+        onDraggingChanged: if (dragging) root.detached = true
+        // blank space so the first and last lines can reach the middle
+        header: Item { width: 1; height: list.height / 2 - 20 }
+        footer: Item { width: 1; height: list.height / 2 - 20 }
+
+        WheelScroll {
+            view: list
+            onScrolled: {
+                scrollTween.stop()
+                root.detached = true
+            }
+        }
+
+        delegate: Item {
+            id: line
+            objectName: "lyricLine_" + index
+            required property int index
+            required property string text
+            required property var words
+            readonly property bool current: root.synced && index === lyrics.currentLine
+            // the current line is drawn word by word when the lyrics carry word timings
+            readonly property bool wordSync: current && words.length > 0
+            readonly property string wordHtml: {
+                if (!wordSync)
+                    return ""
+                const sung = String(root.sungColor), coming = String(root.comingColor)
+                const now = lyrics.currentWord
+                let html = ""
+                for (let i = 0; i < words.length; ++i) {
+                    const t = words[i].text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                    html += "<span style=\"color:" + (i <= now ? sung : coming) + "\">" + t + "</span>"
+                }
+                return html
+            }
+            readonly property bool past: root.synced && index < lyrics.currentLine
+
+            width: list.width
+            height: label.implicitHeight + (root.big ? 28 : 16)
+
+            // fade towards the top and bottom edge of the box
+            readonly property real fadeHeight: Math.max(1, Math.min(200, list.height * 0.28))
+            readonly property real middle: y + height / 2 - list.contentY // distance from the top of the box
+            readonly property real edge: Math.min(middle, list.height - middle) / fadeHeight
+            opacity: root.fadeEdges ? Math.max(0, Math.min(1, edge)) * Math.max(0, Math.min(1, edge)) * (3 - 2 * Math.max(0, Math.min(1, edge))) : 1
+
+            Label {
+                id: label
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    leftMargin: 14
+                    rightMargin: 14
+                    verticalCenter: parent.verticalCenter
+                }
+                text: line.wordSync ? line.wordHtml : (line.text.length > 0 ? line.text : "♪")
+                textFormat: line.wordSync ? Text.RichText : Text.PlainText
+                wrapMode: Text.Wrap
+                color: line.current ? root.currentColor : root.synced ? (line.past ? root.pastColor : root.otherColor) : root.otherColor
+                font.pixelSize: root.big ? 38 : (line.current ? 22 : 18)
+                font.weight: root.big ? Font.Bold : (line.current ? Font.DemiBold : Font.Normal)
+                Behavior on color {
+                    ColorAnimation { duration: 180 }
+                }
+            }
+            HoverHandler {
+                enabled: root.synced
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                enabled: root.synced
+                onTapped: lyrics.seekToLine(line.index)
+            }
+        }
+    }
+
+    // back to the line that is playing, after scrolling away
+    PillButton {
+        objectName: root.prefix + "Resync"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 12
+        visible: root.detached && root.synced && lyrics.status === "ready"
+        icon: "refresh"
+        text: qsTr("Resync")
+        onClicked: {
+            root.detached = false
+            list.positionViewAtIndex(Math.max(0, lyrics.currentLine), ListView.Center)
+        }
+    }
+
+    // everything that is not "ready"
+    ColumnLayout {
+        anchors.centerIn: parent
+        width: parent.width - 40
+        visible: lyrics.status !== "ready"
+        spacing: 10
+
+        Icon {
+            Layout.alignment: Qt.AlignHCenter
+            name: "lyrics"
+            color: root.mutedColor
+            size: root.big ? 64 : 48
+        }
+        Label {
+            objectName: root.prefix + "Status"
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            color: root.mainColor
+            font.pixelSize: root.big ? 24 : 17
+            font.weight: Font.Medium
+            text: lyrics.status === "idle" ? qsTr("Nothing is playing")
+                : lyrics.status === "loading" ? qsTr("Looking for lyrics…")
+                : lyrics.status === "instrumental" ? qsTr("Instrumental")
+                : lyrics.status === "offline" ? qsTr("Couldn't reach LRCLIB")
+                : qsTr("No lyrics found")
+        }
+        Label {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            color: root.mutedColor
+            font.pixelSize: root.big ? 16 : 13
+            visible: text.length > 0
+            text: lyrics.status === "none"
+                  ? (lyrics.onlineEnabled ? qsTr("Put a .lrc file next to the song, or embed lyrics in its tags.")
+                                          : qsTr("Put a .lrc file next to the song, embed lyrics in its tags, or turn on the LRCLIB lookup in the lyrics panel."))
+                : lyrics.status === "offline" ? qsTr("Check your connection and try again.")
+                : ""
+        }
+        PillButton {
+            objectName: root.prefix + "Instrumental"
+            Layout.alignment: Qt.AlignHCenter
+            // library.instrumentalRevision: re-ask when the mark changes
+            readonly property bool marked: library.instrumentalRevision >= 0 && library.isInstrumental(player.currentId)
+            visible: lyrics.status === "none" || lyrics.status === "offline" || (lyrics.status === "instrumental" && marked)
+            filled: false
+            text: marked ? qsTr("Not instrumental") : qsTr("Mark as instrumental")
+            onClicked: library.setInstrumental([player.currentId], !marked)
+        }
+        PillButton {
+            objectName: root.prefix + "Retry"
+            Layout.alignment: Qt.AlignHCenter
+            visible: lyrics.status === "offline"
+            filled: false
+            text: qsTr("Try again")
+            onClicked: lyrics.retry()
+        }
+    }
+}

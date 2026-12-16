@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kaiku's queue widget, in the look of the full-screen player's queue: a see-through dark panel, the playing song
+     highlighted, then the songs that come next (thumbnail, title, artist under it, length at the end), then the three
+     buttons. Only views RemoteViews can use; rows that do not fit the widget's height are hidden by QueueWidget.java. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/qw_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/queue_widget_bg">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <TextView
+            android:id="@+id/qw_now_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="8dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="Now playing"
+            android:textColor="#c0caf5"
+            android:textSize="15sp"
+            android:textStyle="bold"/>
+
+        <LinearLayout
+            android:id="@+id/qw_now"
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="8dp"
+            android:paddingRight="12dp"
+            android:background="@drawable/queue_widget_now">
+
+            <ImageView
+                android:id="@+id/qw_cover"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:scaleType="fitCenter"
+                android:src="@mipmap/ic_launcher"/>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingLeft="12dp"
+                android:paddingRight="8dp">
+
+                <TextView
+                    android:id="@+id/qw_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="Nothing playing"
+                    android:textColor="#7aa2f7"
+                    android:textSize="16sp"
+                    android:textStyle="bold"/>
+
+                <TextView
+                    android:id="@+id/qw_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:text="Tap to open Kaiku"
+                    android:textColor="#7f88b0"
+                    android:textSize="13sp"/>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/qw_dur"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="#6f78a0"
+                android:textSize="13sp"/>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/qw_next_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="8dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="Next up"
+            android:textColor="#c0caf5"
+            android:textSize="15sp"
+            android:textStyle="bold"/>
+
+        <!-- scrolls: one row per song to come (QueueWidgetService) -->
+        <ListView
+            android:id="@+id/qw_list"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:scrollbars="none"
+            android:overScrollMode="never"/>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageButton
+                android:id="@+id/qw_prev"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:contentDescription="Previous"
+                android:src="@drawable/ic_prev"/>
+
+            <ImageButton
+                android:id="@+id/qw_play"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:contentDescription="Play or pause"
+                android:src="@drawable/ic_play"/>
+
+            <ImageButton
+                android:id="@+id/qw_next"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
+                android:contentDescription="Next"
+                android:src="@drawable/ic_next"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

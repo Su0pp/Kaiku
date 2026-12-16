@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Kaiku
+GenericName=Music Player
+Comment=Play your local music library
+Exec=kaiku %F
+Icon=kaiku
+Terminal=false
+Categories=AudioVideo;Audio;Player;Qt;
+Keywords=music;audio;player;library;playlist;lyrics;equalizer;
+StartupWMClass=kaiku
+MimeType=audio/mpeg;audio/ogg;audio/opus;audio/flac;audio/x-flac;audio/mp4;audio/x-m4a;audio/aac;audio/wav;audio/x-wav;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/webm;audio/x-ms-wma;

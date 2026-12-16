@@ -1,0 +1,171 @@
+#pragma once
+
+#include "Lyrics.h"
+#include "Track.h"
+
+#include <QAbstractListModel>
+#include <QNetworkAccessManager>
+#include <QPointer>
+#include <QUrl>
+
+#include <functional>
+
+class Player;
+class QNetworkReply;
+
+// The lines of the current song, for the lyrics panel.
+class LyricsModel : public QAbstractListModel
+{
+    Q_OBJECT
+public:
+    enum Roles { TextRole = Qt::UserRole + 1, TimeRole, WordsRole }; // WordsRole: [{text, timeMs}], empty if the line has no word timings
+    explicit LyricsModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
+    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : int(m_lines.size()); }
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void setLines(const QVector<LyricLine> &lines);
+    const QVector<LyricLine> &lines() const { return m_lines; }
+
+private:
+    QVector<LyricLine> m_lines;
+};
+
+// Finds the lyrics of whatever Player is playing:
+//   1. a .lyricsfile.yaml or .lrc next to the file, 2. lyrics in the file's tags,
+//   3. Kaiku's own cache, 4. LRCLIB (only if enabled, and only title, artist,
+//      album and duration are sent). Nothing is written to the music folders
+//      unless saveToFile() is called.
+class LyricsController : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(LyricsModel *lines READ model CONSTANT)
+    // idle | loading | ready | none | instrumental | offline
+    Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(bool synced READ synced NOTIFY changed)
+    Q_PROPERTY(QString source READ source NOTIFY changed)       // lrc | tags | lrclib
+    Q_PROPERTY(int currentLine READ currentLine NOTIFY currentLineChanged)
+    // index of the word being sung in the current line (-1: none, or the line has no word timings)
+    Q_PROPERTY(int currentWord READ currentWord NOTIFY currentWordChanged)
+    Q_PROPERTY(bool wordSynced READ wordSynced NOTIFY changed)
+    Q_PROPERTY(bool onlineEnabled READ onlineEnabled WRITE setOnlineEnabled NOTIFY onlineEnabledChanged)
+    Q_PROPERTY(bool canSave READ canSave NOTIFY changed)
+    // there is a song whose lyrics can be written or fixed by hand
+    Q_PROPERTY(bool canEdit READ canEdit NOTIFY changed)
+    // what saveToFile() writes: "lyricsfile" for word-synced lyrics (a .lrc would lose the words), "lrc" otherwise
+    Q_PROPERTY(QString saveFormat READ saveFormat NOTIFY changed)
+    // Submitting the song's own lyrics to LRCLIB (lyrics that did not come from LRCLIB in the first place)
+    Q_PROPERTY(bool canPublish READ canPublish NOTIFY changed)
+    Q_PROPERTY(QString publishState READ publishState NOTIFY publishChanged) // idle | working | done | failed
+    Q_PROPERTY(QString publishMessage READ publishMessage NOTIFY publishChanged)
+
+public:
+    LyricsController(Player *player, const QString &cacheDir, QObject *parent = nullptr);
+
+    LyricsModel *model() const { return m_model; }
+    QString status() const { return m_status; }
+    bool synced() const { return m_lyrics.synced; }
+    QString source() const { return m_lyrics.source; }
+    int currentLine() const { return m_current; }
+    // The text of one line ("" when there is none), for small views that show only the line being sung.
+    Q_INVOKABLE QString lineText(int index) const { return index >= 0 && index < m_model->lines().size() ? m_model->lines().at(index).text : QString(); }
+    int currentWord() const { return m_currentWord; }
+    // everything loaded for the song (lines with their stamps and word timings), for the desktop integration
+    const Lyrics &lyrics() const { return m_lyrics; }
+    // where the lyrics came from: "lyricsfile" (a .lyricsfile.yaml next to the song) or "lrc" | "tags" | "lrclib"
+    QString sourceFile() const { return m_lyrics.source; }
+    bool wordSynced() const { return m_lyrics.hasWords(); }
+    bool onlineEnabled() const { return m_online; }
+    void setOnlineEnabled(bool on);
+    bool canEdit() const { return m_track.isValid() && m_status != QLatin1String("idle"); }
+    bool canSave() const; // fetched lyrics that are not yet a file next to the song
+    QString saveFormat() const { return m_lyrics.hasWords() ? QStringLiteral("lyricsfile") : QStringLiteral("lrc"); }
+
+    bool canPublish() const;
+    QString publishState() const { return m_pubState; }
+    QString publishMessage() const { return m_pubMessage; }
+    // What would be sent, for the confirmation: title, artist, album, seconds, kind ("synced" | "plain"), lines.
+    Q_INVOKABLE QVariantMap publishPreview() const;
+
+    // Tests point this at a fake server. The default comes from KAIKU_LRCLIB_URL
+    // or https://lrclib.net/api.
+    void setBaseUrl(const QString &url) { m_base = url; }
+    void setDebug(bool on) { m_debug = on; }
+    // Asked for every song that starts: true = marked as instrumental, so nothing is looked up.
+    void setInstrumentalCheck(std::function<bool(const Track &)> check) { m_isInstrumental = std::move(check); }
+
+public slots:
+    void seekToLine(int row);
+    // Writes the lyrics next to the song: <name>.lyricsfile.yaml if they have word timings,
+    // <name>.lrc otherwise. Returns "" or an error.
+    QString saveToFile();
+    void retry();
+    // --- editing by hand ---
+    // The lyrics as text for the editor: "[mm:ss.xx]line" for synced lyrics, plain lines otherwise
+    // (empty when there are none).
+    QString editText() const;
+    // Parses what the editor holds and writes it next to the song, over what is there: the Lyricsfile
+    // if the song has one (its word timings are lost), otherwise <name>.lrc. The panel shows the new
+    // lyrics at once. Returns "" or what went wrong.
+    QString saveEdited(const QString &text);
+    // "[mm:ss.xx]" for a position, as the editor writes stamps.
+    Q_INVOKABLE static QString stampText(qint64 ms);
+    // Uploads the song's lyrics to LRCLIB: asks for a challenge, solves it (seconds of work on a background thread),
+    // then POSTs /publish. Progress and the outcome come through publishState / publishMessage.
+    void publish();
+    void cancelPublish();
+    // The song's instrumental mark changed: look again.
+    void refresh() { resolve(true); }
+
+signals:
+    void changed();
+    void currentLineChanged();
+    void currentWordChanged();
+    void onlineEnabledChanged();
+    void publishChanged();
+
+private slots:
+    void onTrackChanged();
+    void onPosition();
+
+private:
+    void resolve(bool force);
+    void setResult(const QString &status, const Lyrics &l = {});
+    void fetchGet();
+    void fetchSearch(int pass = 0);
+    void finish(QNetworkReply *reply, std::function<void(const QByteArray &)> onOk, std::function<void()> onNotFound);
+    void applyRemote(const QString &text, bool instrumental, const QString &lyricsfile = {});
+    static Lyrics remoteLyrics(const QString &text, const QString &lyricsfile);
+    QString cachePath(const Track &t) const;
+    void storeCache(bool found, const QString &text, bool instrumental, const QString &lyricsfile = {});
+    bool loadCache();
+    QUrl url(const QString &path, const QList<QPair<QString, QString>> &q) const;
+    void debug(const QString &msg) const;
+
+    std::function<bool(const Track &)> m_isInstrumental;
+    Player *m_player;
+    QString m_cacheDir;
+    QString m_base;
+    bool m_online = true;
+    bool m_debug = false;
+    LyricsModel *m_model;
+    QNetworkAccessManager m_net;
+    QPointer<QNetworkReply> m_reply;
+    quint64 m_gen = 0;
+    Track m_track;
+    Lyrics m_lyrics;
+    QString m_status = QStringLiteral("idle");
+    int m_current = -1;
+    int m_currentWord = -1;
+    // what /get found, kept while /search looks for a word-synced version of the same song
+    bool m_haveGet = false;
+    QString m_getText, m_getFile;
+    // --- publishing ---
+    void setPublish(const QString &state, const QString &message);
+    void sendPublish(const QByteArray &body, const QString &token);
+    static QString publishError(QNetworkReply *reply);
+    QString m_pubState = QStringLiteral("idle");
+    QString m_pubMessage;
+    std::shared_ptr<std::atomic_bool> m_pubCancel; // shared with the solver thread, which may outlive this
+    quint64 m_pubGen = 0;
+    QPointer<QNetworkReply> m_pubReply;
+};

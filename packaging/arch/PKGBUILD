@@ -1,0 +1,26 @@
+# Maintainer: you
+# Build from a checkout:  tar czf kaiku.tar.gz -C .. kaiku  (or point `source` at your git repo), then `makepkg -si`
+pkgname=kaiku
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='A music player for your local library (Qt 6 / QML, libmpv)'
+arch=(x86_64 aarch64)
+url='https://example.invalid/kaiku'
+license=(custom)
+depends=(qt6-base qt6-declarative mpv taglib)
+makedepends=(cmake ninja pkgconf)
+optdepends=('yt-dlp: the Downloads page'
+            'ffmpeg: ReplayGain scanning and the Downloads page'
+            'chromaprint: fingerprint matching in the tag editor')
+source=("$pkgname.tar.gz")
+sha256sums=(SKIP)
+
+build() {
+  cmake -S "$srcdir/kaiku" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DKAIKU_BUILD_TESTS=OFF
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

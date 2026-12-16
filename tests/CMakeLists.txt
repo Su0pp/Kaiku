@@ -1,0 +1,65 @@
+find_package(Qt6 REQUIRED COMPONENTS Test)
+
+qt_add_executable(tst_core tst_core.cpp)
+target_link_libraries(tst_core PRIVATE kaiku_core Qt6::Test)
+
+add_test(NAME core COMMAND tst_core)
+set_tests_properties(core PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+    TIMEOUT 120)
+
+# UI tests: the real Main.qml driven by synthetic mouse / wheel events.
+qt_add_executable(tst_ui tst_ui.cpp)
+target_compile_definitions(tst_ui PRIVATE FAKE_FPCALC="${CMAKE_CURRENT_SOURCE_DIR}/fake-fpcalc.sh")
+target_link_libraries(tst_ui PRIVATE kaiku_core Qt6::Test Qt6::QuickControls2)
+target_compile_definitions(tst_ui PRIVATE QML_SOURCE_DIR="${CMAKE_SOURCE_DIR}/qml" FAKE_YTDLP="${CMAKE_CURRENT_SOURCE_DIR}/fake-yt-dlp.sh")
+
+add_test(NAME ui COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/run-ui.sh $<TARGET_FILE:tst_ui>)
+set_tests_properties(ui PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+    TIMEOUT 400)
+
+# The visualizer's GPU drawing against its QPainter drawing, in a real scene graph (Mesa's software
+# OpenGL under a virtual X server). Only when xvfb-run exists.
+find_program(XVFB_RUN xvfb-run)
+if(XVFB_RUN)
+    add_test(NAME ui-gl COMMAND ${XVFB_RUN} -a -s "-screen 0 1920x1080x24"
+             $<TARGET_FILE:tst_ui> zz_visualizerGeometryLooksLikeThePainterDrawing)
+    set_tests_properties(ui-gl PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=xcb;KAIKU_TEST_GL=1"
+        TIMEOUT 200)
+endif()
+
+# Lyrics: parser, local sources, controller against a fake LRCLIB server.
+qt_add_executable(tst_lyrics tst_lyrics.cpp)
+target_link_libraries(tst_lyrics PRIVATE kaiku_core Qt6::Test)
+add_test(NAME lyrics COMMAND tst_lyrics)
+set_tests_properties(lyrics PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
+    TIMEOUT 120)
+
+# The native FFT analysis behind the visualizer.
+qt_add_executable(tst_spectrum tst_spectrum.cpp)
+target_link_libraries(tst_spectrum PRIVATE kaiku_core Qt6::Test)
+add_test(NAME spectrum COMMAND tst_spectrum)
+set_tests_properties(spectrum PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 120)
+
+# The yt-dlp downloader, against a fake yt-dlp script.
+qt_add_executable(tst_downloads tst_downloads.cpp)
+target_link_libraries(tst_downloads PRIVATE kaiku_core Qt6::Test)
+target_compile_definitions(tst_downloads PRIVATE FAKE_YTDLP="${CMAKE_CURRENT_SOURCE_DIR}/fake-yt-dlp.sh")
+add_test(NAME downloads COMMAND tst_downloads)
+set_tests_properties(downloads PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 120)
+
+# MusicBrainz lookups, against a fake server.
+qt_add_executable(tst_musicbrainz tst_musicbrainz.cpp)
+target_link_libraries(tst_musicbrainz PRIVATE kaiku_core Qt6::Test)
+target_compile_definitions(tst_musicbrainz PRIVATE FAKE_FPCALC="${CMAKE_CURRENT_SOURCE_DIR}/fake-fpcalc.sh")
+add_test(NAME musicbrainz COMMAND tst_musicbrainz)
+set_tests_properties(musicbrainz PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 120)
