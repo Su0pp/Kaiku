@@ -42,11 +42,25 @@ Rectangle {
         spacing: 6
 
         RowLayout {
+            id: header
             Layout.fillWidth: true
+            Layout.maximumWidth: root.width - 24 // (a layout widens every child to the widest one: the header went past the panel)
             Layout.leftMargin: 8
             spacing: 8
 
+            // "Clear" with its word only when everything fits (font sizes differ between systems): else just the bin
+            readonly property bool roomForWord: tabs.implicitWidth + clearProbe.implicitWidth + 40 + 3 * spacing <= root.width - 24 - 8
+            PillButton {
+                id: clearProbe // measures the full button, never shown
+                visible: false
+                implicitHeight: 38
+                filled: false
+                icon: "delete"
+                text: qsTr("Clear")
+            }
+
             QueueTabs {
+                id: tabs
                 current: root.tab
                 onPicked: (i) => root.tab = i
             }
@@ -59,7 +73,7 @@ Rectangle {
                 filled: false
                 visible: root.tab === 0 && player.queueLength > 0
                 icon: "delete"
-                text: qsTr("Clear")
+                text: header.roomForWord ? qsTr("Clear") : ""
                 onClicked: player.clearQueue()
             }
             IconButton {
@@ -74,6 +88,7 @@ Rectangle {
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.maximumWidth: root.width - 24
 
             TrackList {
                 id: list

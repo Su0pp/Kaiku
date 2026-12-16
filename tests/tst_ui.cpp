@@ -995,6 +995,13 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isVisible() && named("queuePanel")->isVisible(), 2000);
         QTRY_COMPARE_WITH_TIMEOUT(named("queuePanel")->width(), 380.0, 3000); // fully open before closing it
         QQuickItem *close = named("queueClose");
+        {   // the header fits inside the panel, whatever the fonts (on GitHub's machines the close button was pushed
+            // past the panel and the window's edge, and could not be clicked)
+            QQuickItem *qp = named("queuePanel");
+            const QRectF pr = qp->mapRectToScene(qp->boundingRect()), cr = close->mapRectToScene(close->boundingRect());
+            QVERIFY2(cr.right() <= pr.right() + 0.5 && cr.left() >= pr.left(),
+                     qPrintable(QStringLiteral("close button %1..%2, panel %3..%4").arg(cr.left()).arg(cr.right()).arg(pr.left()).arg(pr.right())));
+        }
         const QPoint at = centerOf(close);
         clickNamed("queueClose");
         QTest::qWaitFor([&] { return !named("queuePanel")->isVisible(); }, 3000);

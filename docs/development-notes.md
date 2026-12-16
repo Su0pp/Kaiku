@@ -293,6 +293,9 @@ differences between versions; `src/YtDlpAndroid.cpp` is the JNI half, and `Downl
   seconds). They now keep the order they were added in (database schema 9 adds a counter).
 - The artist line ("A, B, C, D…") could leave names out without any "…", when only the ", " after the last whole
   name did not fit or the room left was too small for the next name. It now always ends in a cut name.
+- The queue panel's header was wider than the panel: its close button stuck out past the panel's edge (cut off),
+  and with larger fonts past the window's edge, where it could not be clicked. The header now stays inside the panel,
+  and "Clear" shows just the bin when the word does not fit (7.13.6).
 - Tests click a button only once it has stopped moving (panels sliding in), and the GPU visualizer test no longer
   picks up `QT_QUICK_BACKEND=software` from the shell.
 
