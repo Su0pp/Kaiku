@@ -180,12 +180,12 @@ private:
         QVERIFY2(item && item->isVisible(), name);
         // a panel or popup may still be sliding in: click once the item has stopped moving (on a slow machine a
         // click at its first position can miss it)
+        // (still for three looks in a row: on a busy machine an animation can skip a frame or two)
         QRectF was = item->mapRectToScene(item->boundingRect());
-        for (int i = 0; i < 25; ++i) {
+        for (int i = 0, still = 0; i < 40 && still < 3; ++i) {
             QTest::qWait(40);
             const QRectF now = item->mapRectToScene(item->boundingRect());
-            if (now == was)
-                break;
+            still = now == was ? still + 1 : 0;
             was = now;
         }
         QTest::mouseClick(m_window, Qt::LeftButton, {}, centerOf(item));
@@ -993,8 +993,26 @@ private slots:
         // the panels share the slot
         clickNamed("queueButton");
         QTRY_VERIFY_WITH_TIMEOUT(!panel->isVisible() && named("queuePanel")->isVisible(), 2000);
+        QTRY_COMPARE_WITH_TIMEOUT(named("queuePanel")->width(), 380.0, 3000); // fully open before closing it
+        QQuickItem *close = named("queueClose");
+        const QPoint at = centerOf(close);
         clickNamed("queueClose");
-        QTRY_VERIFY_WITH_TIMEOUT(!named("queuePanel")->isVisible(), 2000);
+        QTest::qWaitFor([&] { return !named("queuePanel")->isVisible(); }, 3000);
+        if (named("queuePanel")->isVisible()) { // (it only failed on GitHub's machines: say what was going on)
+            QStringList under;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *it) {
+                for (QQuickItem *k : it->childItems())
+                    walk(k);
+                if (it->isVisible() && it->contains(it->mapFromScene(at)))
+                    under << QStringLiteral("%1(%2) z=%3").arg(QString::fromLatin1(it->metaObject()->className()), it->objectName()).arg(it->z());
+            };
+            walk(m_window->contentItem());
+            QFAIL(qPrintable(QStringLiteral("the queue stayed open: queueOpen=%1 panel width=%2 close at %3,%4 (%5x%6, enabled %7); under the click: %8")
+                                 .arg(m_window->property("queueOpen").toBool())
+                                 .arg(named("queuePanel")->width())
+                                 .arg(at.x()).arg(at.y()).arg(close->width()).arg(close->height()).arg(close->isEnabled())
+                                 .arg(under.mid(0, 12).join(QStringLiteral(", ")))));
+        }
 
         QFile::remove(lrc);
         resetPlayer();
