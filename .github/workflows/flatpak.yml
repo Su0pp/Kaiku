@@ -19,7 +19,20 @@ jobs:
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.9
       options: --privileged
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout cannot fetch SHA-256 repositories yet, so check out with plain git (works for SHA-1 too)
+      - name: Check out
+        shell: bash
+        run: |
+          format=sha1
+          [ "${#GITHUB_SHA}" -eq 64 ] && format=sha256
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q --object-format="$format" "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" \
+              fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
 
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
