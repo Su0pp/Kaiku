@@ -50,7 +50,5 @@ jobs:
 
       - name: Test
         env:
-          KAIKU_TEST_LIBRARY: ${{ runner.temp }}/testlib
-          QT_QPA_PLATFORM: offscreen
-          QT_QUICK_BACKEND: software
+          KAIKU_TEST_LIBRARY: ${{ runner.temp }}/testlib   # (each test sets its own Qt platform)
         run: dbus-run-session -- ctest --test-dir build --output-on-failure

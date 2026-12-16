@@ -28,6 +28,8 @@ if(XVFB_RUN)
              $<TARGET_FILE:tst_ui> zz_visualizerGeometryLooksLikeThePainterDrawing)
     set_tests_properties(ui-gl PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=xcb;KAIKU_TEST_GL=1"
+        # a QT_QUICK_BACKEND=software from the calling shell would turn the GPU scene graph this test is about off
+        ENVIRONMENT_MODIFICATION "QT_QUICK_BACKEND=unset:"
         TIMEOUT 200)
 endif()
 
