@@ -14,10 +14,11 @@ target_compile_definitions(tst_ui PRIVATE FAKE_FPCALC="${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(tst_ui PRIVATE kaiku_core Qt6::Test Qt6::QuickControls2)
 target_compile_definitions(tst_ui PRIVATE QML_SOURCE_DIR="${CMAKE_SOURCE_DIR}/qml" FAKE_YTDLP="${CMAKE_CURRENT_SOURCE_DIR}/fake-yt-dlp.sh")
 
-add_test(NAME ui COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/run-ui.sh $<TARGET_FILE:tst_ui>)
+# every test function in a process of its own (see run-ui-each.sh)
+add_test(NAME ui COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/run-ui-each.sh $<TARGET_FILE:tst_ui>)
 set_tests_properties(ui PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software"
-    TIMEOUT 400)
+    TIMEOUT 1800)
 
 # The visualizer's GPU drawing against its QPainter drawing, in a real scene graph (Mesa's software
 # OpenGL under a virtual X server). Only when xvfb-run exists.

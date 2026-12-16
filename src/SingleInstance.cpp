@@ -12,7 +12,13 @@
 QString SingleInstance::serverName()
 {
     const QString own = qEnvironmentVariable("KAIKU_SOCKET");
-    return own.isEmpty() ? QStringLiteral("kaiku-%1").arg(unsigned(getuid())) : own;
+    if (!own.isEmpty())
+        return own;
+    // Inside a Flatpak /tmp belongs to one sandbox; $XDG_RUNTIME_DIR/app/<id> is shared by every instance of the app
+    const QString flatpak = qEnvironmentVariable("FLATPAK_ID"), run = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (!flatpak.isEmpty() && !run.isEmpty())
+        return QStringLiteral("%1/app/%2/kaiku-ctl").arg(run, flatpak);
+    return QStringLiteral("kaiku-%1").arg(unsigned(getuid()));
 }
 
 SingleInstance::SingleInstance(QObject *parent)

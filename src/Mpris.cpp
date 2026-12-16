@@ -1,5 +1,7 @@
 #include "Mpris.h"
 
+#include "AppId.h"
+
 #include "CoverCache.h"
 #include "Player.h"
 
@@ -44,7 +46,7 @@ public:
     bool canRaise() const { return true; }
     bool hasTrackList() const { return false; }
     QString identity() const { return QStringLiteral("Kaiku"); }
-    QString desktopEntry() const { return QStringLiteral("kaiku"); }
+    QString desktopEntry() const { return kaikuDesktopId(); }
     QStringList supportedUriSchemes() const { return {QStringLiteral("file")}; }
     QStringList supportedMimeTypes() const
     {

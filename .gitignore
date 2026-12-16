@@ -1,4 +1,15 @@
-build/
-.cache/
-compile_commands.json
+# build folders
+/build*/
+/.flatpak-builder/
+/repo/
+*.flatpak
+
+# downloaded during Android builds
+/android/libs/
+/libmpv-aar/
+/.cache/
+
+# editors
+.vscode/
+.idea/
 *.user

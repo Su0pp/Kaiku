@@ -1,0 +1,133 @@
+# Flatpak build of Kaiku.
+#   flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.su0pp.Kaiku.yml
+# needs: flatpak install flathub org.kde.Sdk//6.9 org.kde.Platform//6.9 org.freedesktop.Platform.ffmpeg-full//24.08
+id: io.github.su0pp.Kaiku
+runtime: org.kde.Platform
+runtime-version: '6.9'
+sdk: org.kde.Sdk
+command: kaiku
+
+finish-args:
+  - --share=ipc
+  - --share=network                 # lyrics (LRCLIB), MusicBrainz, covers
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-music          # the library; more folders: flatpak override --user --filesystem=PATH io.github.su0pp.Kaiku
+  - --filesystem=xdg-download
+  - --own-name=org.mpris.MediaPlayer2.kaiku
+  - --own-name=org.mpris.MediaPlayer2.kaiku.*
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.FileManager1   # "Show in folder"
+  # Discord Rich Presence: the sockets of native, Flatpak and Snap Discord clients
+  - --filesystem=xdg-run/discord-ipc-0
+  - --filesystem=xdg-run/discord-ipc-1
+  - --filesystem=xdg-run/discord-ipc-2
+  - --filesystem=xdg-run/discord-ipc-3
+  - --filesystem=xdg-run/app/com.discordapp.Discord:create
+  - --filesystem=xdg-run/snap.discord:create
+
+# Codecs the runtime leaves out (AAC in .m4a, among others)
+add-extensions:
+  org.freedesktop.Platform.ffmpeg-full:
+    directory: lib/ffmpeg
+    version: '24.08'
+    add-ld-path: .
+cleanup-commands:
+  - mkdir -p /app/lib/ffmpeg
+
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /lib/cmake
+  - /share/man
+  - '*.a'
+  - '*.la'
+
+modules:
+  - name: libass
+    buildsystem: autotools
+    config-opts:
+      - --disable-static
+      - --disable-asm
+    sources:
+      - type: git
+        url: https://github.com/libass/libass.git
+        tag: 0.17.3
+
+  - name: libplacebo
+    buildsystem: meson
+    config-opts:
+      - -Dvulkan=disabled
+      - -Dopengl=enabled
+      - -Dd3d11=disabled
+      - -Dglslang=disabled
+      - -Dshaderc=disabled
+      - -Dlcms=disabled
+      - -Ddemos=false
+      - -Dtests=false
+    sources:
+      - type: git
+        url: https://code.videolan.org/videolan/libplacebo.git
+        tag: v7.349.0
+
+  - name: mpv
+    buildsystem: meson
+    config-opts:
+      - -Dlibmpv=true
+      - -Dcplayer=false
+      - -Dlua=disabled
+      - -Djavascript=disabled
+      - -Dmanpage-build=disabled
+      - -Dhtml-build=disabled
+      - -Dpdf-build=disabled
+      - -Dvulkan=disabled
+      - -Duchardet=disabled
+      - -Dlibarchive=disabled
+      - -Dlibbluray=disabled
+      - -Ddvdnav=disabled
+      - -Dcdda=disabled
+      - -Dzimg=disabled
+    sources:
+      - type: git
+        url: https://github.com/mpv-player/mpv.git
+        tag: v0.39.0
+
+  - name: taglib
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=ON
+      - -DBUILD_TESTING=OFF
+      - -DBUILD_EXAMPLES=OFF
+      - -DWITH_ZLIB=ON
+    sources:
+      - type: git
+        url: https://github.com/taglib/taglib.git
+        tag: v2.0.2
+
+  - name: kaiku
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DKAIKU_BUILD_TESTS=OFF
+    post-install:
+      # The desktop knows a Flatpak by its application id: rename the desktop file, icon and metainfo to it
+      - mv ${FLATPAK_DEST}/share/applications/kaiku.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
+      - sed -i "s/^Icon=kaiku$/Icon=${FLATPAK_ID}/; s/^StartupWMClass=kaiku$/StartupWMClass=${FLATPAK_ID}/" ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
+      - mv ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/kaiku.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      - mv ${FLATPAK_DEST}/share/metainfo/kaiku.metainfo.xml ${FLATPAK_DEST}/share/metainfo/${FLATPAK_ID}.metainfo.xml
+      - sed -i "s|<id>kaiku</id>|<id>${FLATPAK_ID}</id>|; s|>kaiku.desktop<|>${FLATPAK_ID}.desktop<|" ${FLATPAK_DEST}/share/metainfo/${FLATPAK_ID}.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - build
+          - build-android
+          - build-flatpak
+          - .flatpak-builder
+          - android/libs
+          - libmpv-aar
+          - .cache

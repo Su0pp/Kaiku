@@ -1,14 +1,19 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Signs the APK that `cmake --build build-android --target apk` made and installs it with adb.
 # Android refuses unsigned APKs, and a release build is unsigned. The key is made once and kept in
 # ~/.config/kaiku/debug.keystore; use the same one every time so updates install over the old app.
 #
 #   tools/android-install.sh [build-android]
+#
+# For CI (GitHub Actions): KAIKU_KEYSTORE / KAIKU_KEYSTORE_PASS / KAIKU_KEY_ALIAS sign with another key, and
+# KAIKU_NO_INSTALL=1 only signs (no adb).
 set -eu
 
 build="${1:-build-android}"
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
-store="$HOME/.config/kaiku/debug.keystore"
+store="${KAIKU_KEYSTORE:-$HOME/.config/kaiku/debug.keystore}"
+storepass="${KAIKU_KEYSTORE_PASS:-android}"
+alias="${KAIKU_KEY_ALIAS:-kaiku}"
 
 # keytool and jar come with the JDK; find it when the shell does not have it on PATH
 if ! command -v keytool >/dev/null 2>&1; then
@@ -27,8 +32,8 @@ tools=$(find "$sdk/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
 
 if [ ! -f "$store" ]; then
     mkdir -p "$(dirname "$store")"
-    keytool -genkeypair -keystore "$store" -alias kaiku -keyalg RSA -keysize 2048 -validity 10000 \
-        -storepass android -keypass android -dname "CN=Kaiku debug" >/dev/null
+    keytool -genkeypair -keystore "$store" -alias "$alias" -keyalg RSA -keysize 2048 -validity 10000 \
+        -storepass "$storepass" -keypass "$storepass" -dname "CN=Kaiku debug" >/dev/null
     echo "made a signing key: $store"
 fi
 
@@ -56,8 +61,9 @@ rm -f "$out" "$aligned"
 # Newer JDKs warn that apksigner's bundled library uses native code; allow it (the warning is harmless) and drop the
 # "Picked up JDK_JAVA_OPTIONS" note that java prints in return. Anything else on stderr still shows.
 JDK_JAVA_OPTIONS="--enable-native-access=ALL-UNNAMED${JDK_JAVA_OPTIONS:+ $JDK_JAVA_OPTIONS}" \
-    "$tools/apksigner" sign --ks "$store" --ks-pass pass:android --key-pass pass:android --out "$out" "$aligned" \
+    "$tools/apksigner" sign --ks "$store" --ks-key-alias "$alias" --ks-pass "pass:$storepass" --key-pass "pass:$storepass" --out "$out" "$aligned" \
     2> >(grep -v '^NOTE: Picked up JDK_JAVA_OPTIONS' >&2)
 rm -f "$aligned" "$patched"
 echo "signed: $out (from $apk)"
+[ "${KAIKU_NO_INSTALL:-0}" = 1 ] && exit 0
 adb install -r "$out"

@@ -3919,6 +3919,15 @@ private slots:
         QCOMPARE(m_lyrics->saveEdited(QStringLiteral("[00:01.00]first line\n[00:02.00]second line")), QString());
         QVERIFY(m_lyrics->canPublish());
         QTRY_VERIFY_WITH_TIMEOUT(shown("lyricsPublish"), 2000);
+        // the panel may still be sliding in: click only once the button has stopped moving
+        QPointF was(-1, -1);
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            const QPointF now = named("lyricsPublish")->mapToScene(QPointF(0, 0));
+            const bool still = now == was;
+            was = now;
+            QTest::qWait(80);
+            return still;
+        }(), 3000);
         QObject *dlg = m_window->findChild<QObject *>(QStringLiteral("appDialog"));
         QVERIFY(dlg);
         clickNamed("lyricsPublish");

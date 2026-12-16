@@ -1,14 +1,48 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Installed as kaiku.metainfo.xml; the Flatpak build renames it and sets <id> to io.github.su0pp.Kaiku -->
 <component type="desktop-application">
   <id>kaiku</id>
   <name>Kaiku</name>
   <summary>A music player for your local library</summary>
+  <developer id="io.github.su0pp">
+    <name>Su0pp</name>
+  </developer>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <description>
-    <p>Kaiku plays the music you already have. It reads your folders, keeps a fast library of songs, albums and artists, and adds playlists, tag editing, synced lyrics, an equalizer and an audio visualizer.</p>
+    <p>Kaiku plays the music you already have. It reads your folders, keeps a fast library of songs, albums and
+    artists, and adds playlists, tag editing, synced and word-synced lyrics, an equalizer and an audio visualizer.</p>
+    <ul>
+      <li>Gapless playback, crossfade, ReplayGain and a 10-band equalizer</li>
+      <li>Tag editor, MusicBrainz matching and file renaming</li>
+      <li>Lyrics from your files or LRCLIB, with line and word timing</li>
+      <li>Full-screen player with a visualizer and cover-coloured accents</li>
+      <li>Statistics, smart playlists and a yearly review</li>
+      <li>MPRIS, tray, notifications and Discord Rich Presence</li>
+    </ul>
   </description>
   <launchable type="desktop-id">kaiku.desktop</launchable>
   <provides><binary>kaiku</binary></provides>
+  <url type="homepage">https://github.com/Su0pp/Kaiku</url>
+  <url type="bugtracker">https://github.com/Su0pp/Kaiku/issues</url>
+  <url type="vcs-browser">https://github.com/Su0pp/Kaiku</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/Su0pp/Kaiku/main/docs/screenshots/home.jpg</image>
+      <caption>Home</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Su0pp/Kaiku/main/docs/screenshots/fullscreen.jpg</image>
+      <caption>Full-screen player with word-synced lyrics</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Su0pp/Kaiku/main/docs/screenshots/stats.jpg</image>
+      <caption>Listening statistics</caption>
+    </screenshot>
+  </screenshots>
   <categories><category>Audio</category><category>Player</category></categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-16"/>
+  </releases>
 </component>

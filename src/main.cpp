@@ -22,6 +22,7 @@
 #include "Tray.h"
 #include "TrackNotifier.h"
 #include "DiscordPresence.h"
+#include "AppId.h"
 #include "SingleInstance.h"
 #include "RemoteControl.h"
 #endif
@@ -79,7 +80,7 @@ int main(int argc, char *argv[])
     app.setApplicationName(QStringLiteral("kaiku"));
     app.setOrganizationName(QStringLiteral("kaiku"));
     app.setApplicationVersion(QStringLiteral(KAIKU_VERSION));
-    QGuiApplication::setDesktopFileName(QStringLiteral("kaiku"));
+    QGuiApplication::setDesktopFileName(kaikuDesktopId());
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     QCommandLineParser parser;

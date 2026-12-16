@@ -1,5 +1,7 @@
 #include "TrackNotifier.h"
 
+#include "AppId.h"
+
 #include "AppSettings.h"
 #include "CoverCache.h"
 #include "Player.h"
@@ -60,7 +62,7 @@ void TrackNotifier::send(const QString &title, const QString &body, const QStrin
     if (!notifications.isValid())
         return;
     QVariantMap hints;
-    hints.insert(QStringLiteral("desktop-entry"), QStringLiteral("kaiku"));
+    hints.insert(QStringLiteral("desktop-entry"), kaikuDesktopId());
     hints.insert(QStringLiteral("category"), QStringLiteral("x-kaiku.nowplaying"));
     hints.insert(QStringLiteral("transient"), true); // not kept in the notification history
     hints.insert(QStringLiteral("urgency"), uchar(0));

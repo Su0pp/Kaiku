@@ -4,6 +4,7 @@
 #
 #   tools/android-build.sh            # everything
 #   tools/android-build.sh --check    # only look at what is installed and say what is missing
+#   tools/android-build.sh --no-install   # build and sign, but do not install (CI)
 #
 # Paths can be overridden with environment variables: QT_ANDROID (the android_arm64_v8a kit), QT_HOST_PATH,
 # ANDROID_SDK_ROOT, ANDROID_NDK_VERSION, JAVA_HOME, BUILD_DIR.
@@ -13,6 +14,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 cd "$here"
 check_only=0
 [ "${1:-}" = "--check" ] && check_only=1
+[ "${1:-}" = "--no-install" ] && export KAIKU_NO_INSTALL=1
 
 build="${BUILD_DIR:-build-android}"
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
@@ -50,7 +52,9 @@ ndk="$sdk/ndk/$ndk_version"
 [ -d "$sdk/platforms" ] && ls "$sdk/platforms" | grep -q . && echo "  platforms: $(ls "$sdk/platforms" | tr '\n' ' ')" || need "Android SDK platform in $sdk (sdkmanager \"platforms;android-36\")"
 [ -d "$sdk/build-tools" ] && echo "  build-tools: $(ls "$sdk/build-tools" | tr '\n' ' ')" || need "build-tools in $sdk (sdkmanager \"build-tools;36.0.0\")"
 [ -d "$ndk" ] && echo "  NDK $ndk_version" || need "NDK $ndk_version (sdkmanager \"ndk;$ndk_version\")"
-command -v adb >/dev/null 2>&1 && echo "  adb: $(command -v adb)" || { [ -x "$sdk/platform-tools/adb" ] && PATH="$sdk/platform-tools:$PATH" && export PATH && echo "  adb: $sdk/platform-tools/adb" || need "adb (sdkmanager \"platform-tools\")"; }
+if [ "${KAIKU_NO_INSTALL:-0}" != 1 ]; then  # adb is only needed to install on the phone
+    command -v adb >/dev/null 2>&1 && echo "  adb: $(command -v adb)" || { [ -x "$sdk/platform-tools/adb" ] && PATH="$sdk/platform-tools:$PATH" && export PATH && echo "  adb: $sdk/platform-tools/adb" || need "adb (sdkmanager \"platform-tools\")"; }
+fi
 
 echo "== Tools"
 for t in cmake ninja python3 unzip curl; do command -v "$t" >/dev/null 2>&1 || need "$t"; done
