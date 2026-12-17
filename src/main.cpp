@@ -1,3 +1,4 @@
+#include "AppId.h"
 #include "AppSettings.h"
 #include "AutoRescan.h"
 #include "CoverProvider.h"
@@ -22,7 +23,6 @@
 #include "Tray.h"
 #include "TrackNotifier.h"
 #include "DiscordPresence.h"
-#include "AppId.h"
 #include "SingleInstance.h"
 #include "RemoteControl.h"
 #endif
