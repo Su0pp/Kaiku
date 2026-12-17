@@ -1,5 +1,9 @@
 #include "LyricsController.h"
 
+#include "Romanizer.h"
+
+#include <algorithm>
+
 #include "Player.h"
 #include "PublishChallenge.h"
 
@@ -39,18 +43,26 @@ QVariant LyricsModel::data(const QModelIndex &index, int role) const
             words.append(QVariantMap{{QStringLiteral("text"), w.text}, {QStringLiteral("timeMs"), w.timeMs}});
         return words;
     }
+    if (role == RomanRole)
+        return m_roman.value(index.row());
     return role == TextRole ? QVariant(l.text) : role == TimeRole ? QVariant(l.timeMs) : QVariant();
 }
 
 QHash<int, QByteArray> LyricsModel::roleNames() const
 {
-    return {{TextRole, "text"}, {TimeRole, "timeMs"}, {WordsRole, "words"}};
+    return {{TextRole, "text"}, {TimeRole, "timeMs"}, {WordsRole, "words"}, {RomanRole, "roman"}};
 }
 
 void LyricsModel::setLines(const QVector<LyricLine> &lines)
 {
     beginResetModel();
     m_lines = lines;
+    QStringList texts;
+    texts.reserve(lines.size());
+    for (const LyricLine &l : lines)
+        texts << l.text;
+    m_roman = Romanizer::romanizeAll(texts);
+    m_hasRoman = std::any_of(m_roman.cbegin(), m_roman.cend(), [](const QString &r) { return !r.isEmpty(); });
     endResetModel();
 }
 
@@ -60,6 +72,7 @@ LyricsController::LyricsController(Player *player, const QString &cacheDir, QObj
     const QByteArray env = qgetenv("KAIKU_LRCLIB_URL");
     m_base = env.isEmpty() ? QStringLiteral("https://lrclib.net/api") : QString::fromUtf8(env);
     m_online = QSettings().value(QStringLiteral("lyrics/online"), true).toBool();
+    m_romanize = QSettings().value(QStringLiteral("lyrics/romanize"), true).toBool();
 
     connect(m_player, &Player::currentChanged, this, &LyricsController::onTrackChanged);
     connect(m_player, &Player::positionChanged, this, &LyricsController::onPosition);
@@ -71,6 +84,15 @@ void LyricsController::debug(const QString &msg) const
 {
     if (m_debug)
         qInfo().noquote() << "lyrics:" << msg;
+}
+
+void LyricsController::setRomanize(bool on)
+{
+    if (m_romanize == on)
+        return;
+    m_romanize = on;
+    QSettings().setValue(QStringLiteral("lyrics/romanize"), on);
+    emit romanizeChanged();
 }
 
 void LyricsController::setOnlineEnabled(bool on)

@@ -124,6 +124,7 @@ add_library(kaiku_core STATIC
     src/PlayTracker.cpp
     src/Player.cpp
     src/Lyrics.cpp
+    src/Romanizer.cpp
     src/PublishChallenge.cpp
     src/Yaml.cpp
     src/SpectrumAnalyzer.cpp
@@ -160,6 +161,11 @@ if(NOT ANDROID)
     target_link_libraries(kaiku_core PUBLIC Qt6::DBus)
 endif()
 target_compile_options(kaiku_core PRIVATE -Wall -Wextra)
+# tables for writing lyrics in Latin letters (made by tools/make-romanize-data.py)
+qt_add_resources(kaiku_core "romanize"
+    PREFIX "/romanize"
+    BASE data/romanize
+    FILES data/romanize/ja-kanji.qz data/romanize/ja-itaiji.qz data/romanize/zh-pinyin.qz)
 
 # ---------------------------------------------------------------------------
 # The application (QML module "Kaiku")

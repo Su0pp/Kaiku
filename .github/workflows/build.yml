@@ -1,0 +1,228 @@
+# Builds and tests Kaiku on every push and pull request: the desktop build with the whole test suite, the Flatpak
+# and the Android APK. When all three pass:
+#   - a push to main updates the "Nightly" pre-release (tag "nightly") with that Flatpak and APK
+#   - a version tag (v1.2.3) makes a release of its own with them
+#
+# Android signing: Android only installs an update signed with the same key as the installed app. To sign with your
+# own key, add these repository secrets (Settings -> Secrets and variables -> Actions):
+#   ANDROID_KEYSTORE        base64 of the keystore file:  base64 -w0 ~/.config/kaiku/debug.keystore
+#   ANDROID_KEYSTORE_PASS   its password (the key made by tools/android-install.sh uses "android")
+#   ANDROID_KEY_ALIAS       the key's alias ("kaiku")
+# Without them a throwaway key is used and the APK only installs where Kaiku is not installed yet.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+# a newer push to the same branch makes the older run pointless
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  QT_VERSION: '6.12.1'      # Android: the Android kit and the host Qt have to be exactly this version
+  NDK_VERSION: '27.2.12479018'
+
+jobs:
+  desktop:
+    name: Desktop build and tests
+    runs-on: ubuntu-24.04
+    steps:
+      # actions/checkout cannot fetch SHA-256 repositories yet, so check out with plain git (works for SHA-1 too)
+      - name: Check out
+        shell: bash
+        run: |
+          format=sha1
+          [ "${#GITHUB_SHA}" -eq 64 ] && format=sha256
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q --object-format="$format" "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" \
+              fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ pkg-config \
+            qt6-base-dev qt6-declarative-dev libqt6sql6-sqlite qt6-qpa-plugins \
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-dialogs qml6-module-qtquick-shapes qml6-module-qtquick-templates \
+            qml6-module-qtquick-window qml6-module-qtqml-workerscript \
+            libtag1-dev libmpv-dev libsqlite3-dev \
+            ffmpeg python3-mutagen dbus libglib2.0-bin
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Make the test library
+        run: python3 tools/make-test-library.py "$RUNNER_TEMP/testlib"
+
+      - name: Test
+        env:
+          KAIKU_TEST_LIBRARY: ${{ runner.temp }}/testlib   # (each test sets its own Qt platform)
+        run: dbus-run-session -- ctest --test-dir build --output-on-failure
+
+  flatpak:
+    name: Flatpak
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.9
+      options: --privileged
+    steps:
+      # actions/checkout cannot fetch SHA-256 repositories yet, so check out with plain git (works for SHA-1 too)
+      - name: Check out
+        shell: bash
+        run: |
+          format=sha1
+          [ "${#GITHUB_SHA}" -eq 64 ] && format=sha256
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q --object-format="$format" "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" \
+              fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: kaiku.flatpak
+          manifest-path: packaging/flatpak/io.github.su0pp.Kaiku.yml
+          cache-key: flatpak-builder-${{ github.sha }}
+          upload-artifact: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: kaiku.flatpak
+          retention-days: 14
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    steps:
+      # actions/checkout cannot fetch SHA-256 repositories yet, so check out with plain git (works for SHA-1 too)
+      - name: Check out
+        shell: bash
+        run: |
+          format=sha1
+          [ "${#GITHUB_SHA}" -eq 64 ] && format=sha256
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q --object-format="$format" "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" \
+              fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Qt for the desktop (host tools)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          dir: ${{ runner.temp }}
+          set-env: false
+
+      - name: Install Qt for Android
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: android
+          arch: android_arm64_v8a
+          dir: ${{ runner.temp }}
+          set-env: false
+
+      - name: Install the NDK
+        run: yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/kaiku.keystore"
+            echo "KAIKU_KEYSTORE=$RUNNER_TEMP/kaiku.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE secret: signing with a throwaway key"
+            echo "KAIKU_KEYSTORE=$RUNNER_TEMP/throwaway.keystore" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build and sign
+        env:
+          KAIKU_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS || 'android' }}
+          KAIKU_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'kaiku' }}
+        run: |
+          export QT_ANDROID="$RUNNER_TEMP/Qt/$QT_VERSION/android_arm64_v8a"
+          export QT_HOST_PATH="$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64"
+          export ANDROID_NDK_VERSION="$NDK_VERSION"
+          tools/android-build.sh --no-install
+          cp build-android/kaiku-signed.apk kaiku.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: kaiku.apk
+          retention-days: 14
+
+  release:
+    name: Release
+    needs: [desktop, flatpak, android]
+    # only for pushes to main and version tags, not pull requests
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Name the files
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; else version="nightly"; fi
+          mv dist/kaiku.flatpak "dist/kaiku-$version.flatpak"
+          mv dist/kaiku.apk "dist/kaiku-$version.apk"
+          ls -l dist
+
+      - name: Nightly pre-release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # the "nightly" tag moves to this commit: the old release and tag go, a new one takes their place
+          gh release delete nightly --cleanup-tag --yes || true
+          sleep 3
+          gh release create nightly dist/* \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Nightly" \
+            --notes "The latest build of \`main\`, made from commit $GITHUB_SHA on $(date -u '+%Y-%m-%d %H:%M UTC'). Replaced by every push that builds and passes the tests; for something steadier, take a numbered release."
+
+      - name: Versioned release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Kaiku ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag

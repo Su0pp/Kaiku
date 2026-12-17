@@ -947,6 +947,48 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(m_player->queueLength(), 0, 2000);
     }
 
+    void lyricsPanel_showsJapaneseLyricsInLatinLettersToo()
+    {
+        resetPlayer();
+        m_player->playModel(m_library->tracks(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(m_player->hasCurrent(), 3000);
+        const Track t = m_player->currentTrack();
+        const QString lrc = QFileInfo(t.path).dir().filePath(QFileInfo(t.path).completeBaseName() + QStringLiteral(".lrc"));
+        const auto cleanup = qScopeGuard([&] {
+            QFile::remove(lrc);
+            m_lyrics->setRomanize(true);
+            m_window->setProperty("lyricsOpen", false);
+        });
+        QFile f(lrc);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QStringLiteral("[00:00.00]\u541B\u306E\u58F0\u304C\u805E\u3053\u3048\u308B\n[00:01.00]Only English here\n").toUtf8());
+        f.close();
+        m_window->setProperty("lyricsOpen", true);
+        m_lyrics->retry();
+        QTRY_COMPARE_WITH_TIMEOUT(m_lyrics->status(), QStringLiteral("ready"), 3000);
+        QVERIFY(m_lyrics->hasRomanization());
+        QCOMPARE(m_lyrics->romanText(0), QStringLiteral("kimi no koe ga kikoeru"));
+        QVERIFY(m_lyrics->romanText(1).isEmpty());
+
+        // under the Japanese line its reading, nothing under the English one
+        QQuickItem *list = named("lyricsList");
+        auto roman = [&](int i) {
+            return find(list, [i](QQuickItem *it) { return it->objectName() == QStringLiteral("lyricRoman_%1").arg(i); });
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(roman(0) && roman(0)->isVisible(), 2000);
+        QCOMPARE(roman(0)->property("text").toString(), QStringLiteral("kimi no koe ga kikoeru"));
+        QVERIFY(roman(1) && !roman(1)->isVisible());
+
+        // the switch in the panel turns it off (and it stays off: it is a setting)
+        QVERIFY(shown("lyricsRomanize"));
+        clickNamed("lyricsRomanize");
+        QTRY_VERIFY_WITH_TIMEOUT(!m_lyrics->romanize(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(!roman(0)->isVisible(), 2000);
+        QCOMPARE(QSettings().value(QStringLiteral("lyrics/romanize")).toBool(), false);
+        clickNamed("lyricsRomanize");
+        QTRY_VERIFY_WITH_TIMEOUT(roman(0)->isVisible(), 2000);
+    }
+
     void lyricsPanel_showsAndFollowsASidecarFile()
     {
         resetPlayer();

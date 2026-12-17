@@ -10,8 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Su0pp/Kaiku/actions/workflows/ci.yml"><img src="https://github.com/Su0pp/Kaiku/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/Su0pp/Kaiku/actions/workflows/flatpak.yml"><img src="https://github.com/Su0pp/Kaiku/actions/workflows/flatpak.yml/badge.svg" alt="Flatpak"></a>
+  <a href="https://github.com/Su0pp/Kaiku/actions/workflows/build.yml"><img src="https://github.com/Su0pp/Kaiku/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
 </p>
 
@@ -75,6 +74,8 @@ on your phone.
   in the tags, then [LRCLIB](https://lrclib.net). Online lookups can be switched off.
 - Line-synced and word-synced (karaoke-style) lyrics. Click a line to seek.
 - Lyrics editor with timestamping while the song plays.
+- Lyrics in other scripts can show their **romanization** under each line: Japanese in Hepburn romaji (kanji
+  included), Chinese in pinyin, Korean in Revised Romanization, and Cyrillic.
 - Batch-fetches lyrics for every song that has none.
 - Submits your own synced lyrics to LRCLIB.
 
@@ -120,7 +121,9 @@ The UI uses the **Google Sans** font if it is installed, and falls back to the d
 
 ## Installing
 
-Ready-made builds are attached to each [release](https://github.com/Su0pp/Kaiku/releases):
+Ready-made builds are attached to each [release](https://github.com/Su0pp/Kaiku/releases). The
+[Nightly](https://github.com/Su0pp/Kaiku/releases/tag/nightly) pre-release is always the latest code that built and
+passed the tests; numbered releases are the steadier choice.
 
 - **Flatpak** (any distribution): download `kaiku.flatpak`, then
   ```sh
@@ -249,7 +252,7 @@ kaiku [--library DIR]...     add folders to the library (remembered)
 
 ```
 kaiku --ctl status                     current song, position, volume, lyric line ... as JSON
-kaiku --ctl lyrics [lrc|lyricsfile]    all lyrics, with line and word timestamps
+kaiku --ctl lyrics [lrc|lyricsfile]    all lyrics, with line and word timestamps (and "roman" for other scripts)
 kaiku --ctl watch [status|lyric|lyrics|queue]   print a new line on every change
 kaiku --ctl play|pause|toggle|stop|next|prev
 kaiku --ctl seek +10|-10|30   volume +5|-5|50   mute [on|off|toggle]   speed 1.25
@@ -322,17 +325,21 @@ docs/           development notes (the full feature history)
 
 ## Continuous integration
 
-GitHub Actions builds every push:
+One GitHub Actions workflow, [Build](.github/workflows/build.yml), runs on every push and pull request:
 
-| Workflow | When | What |
-|---|---|---|
-| [CI](.github/workflows/ci.yml) | every push and pull request | desktop build and the whole test suite |
-| [Flatpak](.github/workflows/flatpak.yml) | pushes to `main`, pull requests, tags | the Flatpak bundle (downloadable from the run) |
-| [Android](.github/workflows/android.yml) | tags, or by hand | the signed APK |
+| Job | What |
+|---|---|
+| Desktop build and tests | the desktop build and the whole test suite |
+| Flatpak | the Flatpak bundle |
+| Android APK | the signed APK (see the comment at the top of the workflow for signing with your own key) |
+| Release | when the other three pass: a push to `main` replaces the **Nightly** pre-release, a version tag makes a release |
 
-To make a release, push a version tag: `git tag v0.1.0 && git push origin v0.1.0`. The Flatpak and the APK are
-attached to the release for that tag.
+To make a numbered release, push a version tag: `git tag v0.1.0 && git push origin v0.1.0`.
 
 ## License
 
 Kaiku is free software, released under the [GNU General Public License v3.0 or later](LICENSE).
+
+The romanization tables in `data/romanize/` are made by `tools/make-romanize-data.py` from
+[pykakasi](https://codeberg.org/miurahr/pykakasi) (GPL-3.0-or-later, from KAKASI) for Japanese and
+[pypinyin](https://github.com/mozillazg/python-pinyin) (MIT) for Chinese.

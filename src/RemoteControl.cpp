@@ -74,8 +74,12 @@ QJsonObject RemoteControl::lyricsDocument() const
         o[QStringLiteral("artist")] = t.displayArtist();
     }
     QJsonArray lines;
-    for (const LyricLine &line : l.lines) {
+    for (int i = 0; i < l.lines.size(); ++i) {
+        const LyricLine &line = l.lines.at(i);
         QJsonObject jl{{QStringLiteral("t"), double(line.timeMs)}, {QStringLiteral("text"), line.text}};
+        const QString roman = m_lyrics->romanText(i); // the line in Latin letters, for lyrics in other scripts
+        if (!roman.isEmpty())
+            jl[QStringLiteral("roman")] = roman;
         if (!line.words.isEmpty()) {
             QJsonArray words;
             for (const LyricWord &w : line.words)
@@ -133,6 +137,7 @@ QJsonObject RemoteControl::status() const
         o[QStringLiteral("favorite")] = m_library->isFavorite(t.id);
         o[QStringLiteral("cover")] = t.hasCover ? QUrl(CoverCache::artUrl(t)).toLocalFile() : QString();
         o[QStringLiteral("lyric")] = lyricLine();
+        o[QStringLiteral("lyricRoman")] = lyricLine().isEmpty() ? QString() : m_lyrics->romanText(m_lyrics->currentLine());
         o[QStringLiteral("lyricIndex")] = m_lyrics->synced() ? m_lyrics->currentLine() : -1;
         o[QStringLiteral("lyricWord")] = m_lyrics->currentWord();
         o[QStringLiteral("lyricsSource")] = m_lyrics->source();

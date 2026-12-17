@@ -287,6 +287,30 @@ The Java side (`android/src/org/kaiku/YtDlp.java`) reaches the library by reflec
 differences between versions; `src/YtDlpAndroid.cpp` is the JNI half, and `Downloader` talks to it through the
 `DownloadRunner` interface (`tests/tst_downloads.cpp` runs the whole download flow against a fake runner).
 
+### Stage 7.14.1: One workflow, nightly releases
+
+The three workflows are now one, `.github/workflows/build.yml`, with a job each for the desktop build and tests, the
+Flatpak and the Android APK (which now builds on every push, not only for tags). A fourth job runs only when all
+three passed: on `main` it replaces the "Nightly" pre-release (tag `nightly`) with the new Flatpak and APK, on a
+version tag it makes that release. Releases are made with the `gh` command, not a third-party action.
+
+### Stage 7.14: Romanized lyrics
+
+Lyrics in other scripts get their Latin spelling under each line, in the lyrics panel and the full-screen player (on
+by default; "Show in Latin letters" in the lyrics panel, or Settings → Lyrics). `src/Romanizer.cpp`:
+
+- **Japanese**: kana to Hepburn romaji (small kana, っ, ー, ん'), kanji from pykakasi's 270 000-word dictionary
+  (longest match wins; word endings after a verb or adjective stem stay with it: 聞こえる kikoeru), a space between
+  words, and the particles は/へ/を said wa/e/o. Common lyric words have their everyday reading (君 kimi, not kun).
+- **Chinese** (a song with Chinese characters and no kana): pinyin with tone marks, one per character.
+- **Korean**: Revised Romanization, with a final consonant carried to a following vowel (한국어 hangugeo).
+- **Cyrillic**: Russian, Ukrainian and Belarusian letters.
+
+The tables (2 MB, `data/romanize/*.qz`, built into the app) are packed text searched in place, about 8 MB in memory,
+loaded the first time a Japanese song needs them. `kaiku --ctl lyrics` adds `roman` to each line, and `status` has
+`lyricRoman`. Limits: it reads words, not sentences, so a kanji with several readings sometimes gets the wrong one,
+and hiragana-only stretches are not split into words.
+
 ### Stage 7.13.4: Fixes found by GitHub Actions
 
 - Favorites hearted within the same second came out in track-id order instead of newest first (the database keeps

@@ -18,16 +18,22 @@ class LyricsModel : public QAbstractListModel
 {
     Q_OBJECT
 public:
-    enum Roles { TextRole = Qt::UserRole + 1, TimeRole, WordsRole }; // WordsRole: [{text, timeMs}], empty if the line has no word timings
+    // WordsRole: [{text, timeMs}], empty if the line has no word timings; RomanRole: the line in Latin letters,
+    // "" when it needs none (see Romanizer)
+    enum Roles { TextRole = Qt::UserRole + 1, TimeRole, WordsRole, RomanRole };
     explicit LyricsModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
     int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : int(m_lines.size()); }
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     void setLines(const QVector<LyricLine> &lines);
     const QVector<LyricLine> &lines() const { return m_lines; }
+    QString roman(int row) const { return m_roman.value(row); }
+    bool hasRoman() const { return m_hasRoman; }
 
 private:
     QVector<LyricLine> m_lines;
+    QStringList m_roman;
+    bool m_hasRoman = false;
 };
 
 // Finds the lyrics of whatever Player is playing:
@@ -48,6 +54,9 @@ class LyricsController : public QObject
     Q_PROPERTY(int currentWord READ currentWord NOTIFY currentWordChanged)
     Q_PROPERTY(bool wordSynced READ wordSynced NOTIFY changed)
     Q_PROPERTY(bool onlineEnabled READ onlineEnabled WRITE setOnlineEnabled NOTIFY onlineEnabledChanged)
+    // lines in other scripts get their Latin spelling under them (a setting); hasRomanization: this song has some
+    Q_PROPERTY(bool romanize READ romanize WRITE setRomanize NOTIFY romanizeChanged)
+    Q_PROPERTY(bool hasRomanization READ hasRomanization NOTIFY changed)
     Q_PROPERTY(bool canSave READ canSave NOTIFY changed)
     // there is a song whose lyrics can be written or fixed by hand
     Q_PROPERTY(bool canEdit READ canEdit NOTIFY changed)
@@ -76,6 +85,11 @@ public:
     bool wordSynced() const { return m_lyrics.hasWords(); }
     bool onlineEnabled() const { return m_online; }
     void setOnlineEnabled(bool on);
+    bool romanize() const { return m_romanize; }
+    void setRomanize(bool on);
+    bool hasRomanization() const { return m_model->hasRoman(); }
+    // one line in Latin letters ("" when it needs none)
+    Q_INVOKABLE QString romanText(int index) const { return m_model->roman(index); }
     bool canEdit() const { return m_track.isValid() && m_status != QLatin1String("idle"); }
     bool canSave() const; // fetched lyrics that are not yet a file next to the song
     QString saveFormat() const { return m_lyrics.hasWords() ? QStringLiteral("lyricsfile") : QStringLiteral("lrc"); }
@@ -121,6 +135,7 @@ signals:
     void currentLineChanged();
     void currentWordChanged();
     void onlineEnabledChanged();
+    void romanizeChanged();
     void publishChanged();
 
 private slots:
@@ -146,6 +161,7 @@ private:
     QString m_cacheDir;
     QString m_base;
     bool m_online = true;
+    bool m_romanize = true;
     bool m_debug = false;
     LyricsModel *m_model;
     QNetworkAccessManager m_net;

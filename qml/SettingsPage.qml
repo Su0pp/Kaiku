@@ -296,6 +296,15 @@ Item {
                         onToggled: lyrics.onlineEnabled = checked
                     }
                 }
+                SettingsRow {
+                    text: qsTr("Show lyrics in Latin letters")
+                    hint: qsTr("Japanese, Chinese, Korean and Cyrillic lyrics get their romanization under each line")
+                    ToggleSwitch {
+                        objectName: "setting_romanize"
+                        checked: lyrics.romanize
+                        onToggled: lyrics.romanize = checked
+                    }
+                }
             }
 
             // ---- sound -------------------------------------------------------------

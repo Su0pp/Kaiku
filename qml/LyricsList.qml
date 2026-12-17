@@ -131,6 +131,8 @@ Item {
             required property int index
             required property string text
             required property var words
+            required property string roman // the line in Latin letters, for lyrics in other scripts ("" = none)
+            readonly property bool showRoman: lyrics.romanize && roman.length > 0
             readonly property bool current: root.synced && index === lyrics.currentLine
             // the current line is drawn word by word when the lyrics carry word timings
             readonly property bool wordSync: current && words.length > 0
@@ -149,7 +151,7 @@ Item {
             readonly property bool past: root.synced && index < lyrics.currentLine
 
             width: list.width
-            height: label.implicitHeight + (root.big ? 28 : 16)
+            height: texts.implicitHeight + (root.big ? 28 : 16)
 
             // fade towards the top and bottom edge of the box
             readonly property real fadeHeight: Math.max(1, Math.min(200, list.height * 0.28))
@@ -157,8 +159,8 @@ Item {
             readonly property real edge: Math.min(middle, list.height - middle) / fadeHeight
             opacity: root.fadeEdges ? Math.max(0, Math.min(1, edge)) * Math.max(0, Math.min(1, edge)) * (3 - 2 * Math.max(0, Math.min(1, edge))) : 1
 
-            Label {
-                id: label
+            Column {
+                id: texts
                 anchors {
                     left: parent.left
                     right: parent.right
@@ -166,6 +168,11 @@ Item {
                     rightMargin: 14
                     verticalCenter: parent.verticalCenter
                 }
+                spacing: root.big ? 4 : 2
+
+            Label {
+                id: label
+                width: parent.width
                 text: line.wordSync ? line.wordHtml : (line.text.length > 0 ? line.text : "♪")
                 textFormat: line.wordSync ? Text.RichText : Text.PlainText
                 wrapMode: Text.Wrap
@@ -175,6 +182,19 @@ Item {
                 Behavior on color {
                     ColorAnimation { duration: 180 }
                 }
+            }
+            // under the line, smaller: how it is read
+            Label {
+                objectName: "lyricRoman_" + line.index
+                width: parent.width
+                visible: line.showRoman
+                text: line.roman
+                wrapMode: Text.Wrap
+                color: label.color
+                opacity: line.current ? 0.8 : 0.75
+                font.pixelSize: root.big ? 22 : (line.current ? 15 : 13)
+                font.weight: line.current ? Font.Medium : Font.Normal
+            }
             }
             HoverHandler {
                 enabled: root.synced

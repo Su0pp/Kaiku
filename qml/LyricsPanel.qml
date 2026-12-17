@@ -168,5 +168,26 @@ Rectangle {
                 contentItem: Item {}
             }
         }
+
+        // only for songs in other scripts: their Latin spelling under each line
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 8
+            spacing: 10
+            visible: lyrics.hasRomanization && lyrics.status === "ready"
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("Show in Latin letters")
+                color: Theme.textDim
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
+            }
+            ToggleSwitch {
+                objectName: "lyricsRomanize"
+                checked: lyrics.romanize
+                onToggled: lyrics.romanize = checked
+            }
+        }
     }
 }

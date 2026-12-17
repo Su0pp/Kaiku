@@ -5,8 +5,10 @@
 #include "Player.h"
 #include "PublishChallenge.h"
 #include "Yaml.h"
+#include "Romanizer.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -157,6 +159,51 @@ class TstLyrics : public QObject
     }
 
 private slots:
+    void romanizer_writesOtherScriptsInLatinLetters()
+    {
+        const QStringList ja = {
+            QStringLiteral("君の声が聞こえる"),
+            QStringLiteral("愛してるよ、ずっと一緒にいたい"),
+            QStringLiteral("夢を見ていた 遠い空の向こうへ"),
+            QStringLiteral("今日はいい天気ですね"),
+            QStringLiteral("私は東京に住んでいます"),
+            QStringLiteral("Baby, 君だけを見つめてる"),
+            QStringLiteral("「さよなら」なんて言わないで"),
+            QStringLiteral("キャッチボール、シェイクとファン"),
+            QStringLiteral("Only English here"),
+            QString()};
+        const QStringList r = Romanizer::romanizeAll(ja);
+        QCOMPARE(r.at(0), QStringLiteral("kimi no koe ga kikoeru"));
+        QCOMPARE(r.at(1), QStringLiteral("aishiteruyo, zutto isshoni itai"));
+        QCOMPARE(r.at(2), QStringLiteral("yume o miteita tooi sora no mukou e")); // を o, へ e
+        QCOMPARE(r.at(3), QStringLiteral("kyou wa ii tenki desu ne"));            // は wa
+        QCOMPARE(r.at(4), QStringLiteral("watashi wa toukyou ni sunde imasu"));
+        QCOMPARE(r.at(5), QStringLiteral("Baby, kimi dake o mitsumeteru"));       // Latin stays as it is
+        QCOMPARE(r.at(6), QStringLiteral("\u201Csayonara\u201D nante iwanai de"));
+        QCOMPARE(r.at(7), QStringLiteral("kyatchibooru, sheiku to fan"));        // small kana, っ, ー
+        QVERIFY(r.at(8).isEmpty()); // nothing to change: nothing to show
+        QVERIFY(r.at(9).isEmpty());
+        QCOMPARE(Romanizer::kanaToRomaji(QStringLiteral("きんえん")), QStringLiteral("kin'en"));
+        QCOMPARE(Romanizer::kanaToRomaji(QStringLiteral("まっちゃ")), QStringLiteral("matcha"));
+
+        // Chinese characters with no kana in the song: pinyin
+        const QStringList zh = Romanizer::romanizeAll({QStringLiteral("我爱你，你爱我吗？"), QStringLiteral("月亮代表我的心")});
+        QCOMPARE(zh.at(0), QStringLiteral("w\u01D2 \u00E0i n\u01D0, n\u01D0 \u00E0i w\u01D2 ma?"));
+        QCOMPARE(zh.at(1), QStringLiteral("yu\u00E8 li\u00E0ng d\u00E0i bi\u01CEo w\u01D2 de x\u012Bn"));
+        QCOMPARE(Romanizer::detect({QStringLiteral("月亮")}), Romanizer::Script::Chinese);
+        QCOMPARE(Romanizer::detect({QStringLiteral("月"), QStringLiteral("ひかり")}), Romanizer::Script::Japanese);
+
+        // Korean, with the final consonant carried over to a following vowel
+        const QStringList ko = Romanizer::romanizeAll({QStringLiteral("사랑해요 너를"), QStringLiteral("한국어 음악이 좋아")});
+        QCOMPARE(ko.at(0), QStringLiteral("saranghaeyo neoreul"));
+        QCOMPARE(ko.at(1), QStringLiteral("hangugeo eumagi joa"));
+
+        // Cyrillic
+        const QStringList ru = Romanizer::romanizeAll({QStringLiteral("Я тебя люблю"), QStringLiteral("Щастя і їжак")});
+        QCOMPARE(ru.at(0), QStringLiteral("Ya tebya lyublyu"));
+        QCOMPARE(ru.at(1), QStringLiteral("Shchastya i yizhak"));
+    }
+
     void initTestCase()
     {
         const QString lib = qEnvironmentVariable("KAIKU_TEST_LIBRARY");
