@@ -141,16 +141,19 @@ jobs:
           arch: linux_gcc_64
           dir: ${{ runner.temp }}
           set-env: false
+          aqtversion: '>=3.2.1'
 
+      # Since Qt 6.7 the Android kits are not listed under a host system any more but under "all_os"
       - name: Install Qt for Android
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          host: linux
+          host: all_os
           target: android
           arch: android_arm64_v8a
           dir: ${{ runner.temp }}
           set-env: false
+          aqtversion: '>=3.2.1'
 
       - name: Install the NDK
         run: yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
