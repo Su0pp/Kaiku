@@ -188,6 +188,7 @@ ApplicationWindow {
     function matchTags(ids) { matchPopup.openFor(ids) }
     function renameFiles(ids) { renamePopup.openFor(ids) }
     function openEqualizer() { equalizerPopup.openIt() }
+    function openOutputs(button) { outputPopup.openAt(button) } // where the sound goes
     function openSpeed() { speedPopup.openIt() }
     function measureLoudness(ids) { gainScanner.start(ids, false); goTo("settings") }
     function openSearch() { globalSearch.openIt() }
@@ -462,6 +463,10 @@ ApplicationWindow {
     SpeedPopup {
         id: speedPopup
         objectName: "speedPopup"
+    }
+    OutputPopup {
+        id: outputPopup
+        objectName: "outputPopup"
     }
     EqualizerPopup {
         id: equalizerPopup
@@ -913,6 +918,7 @@ ApplicationWindow {
         lyricsOpen: win.lyricsOpen
         onQueueClicked: win.queueOpen = !win.queueOpen
         onLyricsClicked: win.lyricsOpen = !win.lyricsOpen
+        onOutputClicked: button => win.openOutputs(button)
         onMiniClicked: win.toggleMini()
         onSpeedClicked: win.openSpeed()
         onArtistClicked: (name) => win.showArtist(name)

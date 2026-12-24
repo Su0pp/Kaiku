@@ -44,6 +44,10 @@ class Player : public QObject
     Q_PROPERTY(int crossfadeSeconds READ crossfadeSeconds WRITE setCrossfadeSeconds NOTIFY modesChanged)
     Q_PROPERTY(bool crossfadeKeepAlbums READ crossfadeKeepAlbums WRITE setCrossfadeKeepAlbums NOTIFY modesChanged)
     Q_PROPERTY(bool crossfading READ crossfading NOTIFY crossfadingChanged)
+    // Where the sound goes: [{name, label, missing}], the first one is the system's default ("auto"). A chosen output
+    // that is not connected right now stays in the list, marked; the sound uses the default meanwhile.
+    Q_PROPERTY(QVariantList audioDevices READ audioDevices NOTIFY audioDevicesChanged)
+    Q_PROPERTY(QString audioDevice READ audioDevice WRITE setAudioDevice NOTIFY audioDevicesChanged)
     Q_PROPERTY(int queueLength READ queueLength NOTIFY queueChanged)
     // The play queue in play order, for the Queue page. Row queuePosition is
     // the track that is playing (-1 if none).
@@ -105,6 +109,22 @@ public:
     bool crossfading() const { return m_fading; }
     // mpv's volume setting (percent) of the playing song, or of the one fading out (for tests); -1 = none.
     double mpvVolume(bool spare = false) const;
+
+    QVariantList audioDevices() const;
+    QString audioDevice() const { return m_audioDevice; }
+    void setAudioDevice(const QString &name);
+    // Asks for the outputs there are now; audioDevicesChanged() follows when the answer is different.
+    Q_INVOKABLE void refreshAudioDevices();
+    struct AudioDevice
+    {
+        QString name, label;
+        bool operator==(const AudioDevice &o) const { return name == o.name && label == o.label; }
+    };
+    // What mpv lists holds every device once per sound system (PipeWire, PulseAudio, ALSA ...): only the ones of the
+    // system in use (`driver`, "" = the first good one) are of interest.
+    static QVector<AudioDevice> usableDevices(const QVector<AudioDevice> &all, const QString &driver);
+    // The list as mpv gives it, whenever it changed (public for the tests).
+    void setKnownDevices(const QVector<AudioDevice> &all);
 
     int queueLength() const { return int(m_queue.size()); }
     int queuePosition() const { return hasCurrent() ? m_pos : -1; }
@@ -178,6 +198,7 @@ signals:
     void seeked(qint64 ms);
     void errorOccurred(const QString &message);
     void crossfadingChanged();
+    void audioDevicesChanged();
 
 private slots:
     void processEvents();
@@ -259,6 +280,12 @@ private:
     bool m_muted = false;
     bool m_shuffle = false;
     int m_repeat = RepeatOff;
+    QString m_audioDevice = QStringLiteral("auto");
+    QString m_audioDeviceLabel; // to name it while it is not connected
+    QVector<AudioDevice> m_devices; // everything mpv lists; empty = not known yet
+    bool deviceMissing() const;
+    void applyAudioDevice();         // tells mpv, the default while the chosen one is missing
+    void watchAudioDevices(bool on); // on the playing handle
     QString m_replayGain = QStringLiteral("track");
     QString m_audioFilter;
 };

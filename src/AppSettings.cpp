@@ -19,6 +19,7 @@ AppSettings::AppSettings(QObject *parent)
     m_discordCover = s.value(QStringLiteral("app/discordCover"), true).toBool();
     m_discordClientId = s.value(QStringLiteral("app/discordClientId")).toString();
     m_autoplay = s.value(QStringLiteral("app/autoplay"), true).toBool();
+    m_waveformSeek = s.value(QStringLiteral("app/waveformSeek"), true).toBool();
     m_sidebarCollapsed = s.value(QStringLiteral("app/sidebarCollapsed"), false).toBool();
     m_resumeOnHeadphones = s.value(QStringLiteral("app/resumeOnHeadphones"), true).toBool();
     m_closeToTray = s.value(QStringLiteral("app/closeToTray"), true).toBool();

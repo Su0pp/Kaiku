@@ -7,6 +7,8 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QTemporaryDir>
+#include <QDataStream>
+#include <QSignalSpy>
 #include <QtTest>
 
 #include <cmath>
@@ -141,6 +143,53 @@ private slots:
         an.levelsAt(60000, lv); // past the end: zeros
         QCOMPARE(lv[0], 0.0f);
         QVERIFY(!QFile::exists(QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("x"))));
+    }
+
+    void waveform_followsTheLoudnessOfTheSong()
+    {
+        // 2 s quiet, 2 s loud, 2 s silence
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("steps.wav"));
+        {
+            QByteArray pcm;
+            const int rate = 22050;
+            for (int i = 0; i < 6 * rate; ++i) {
+                const double amp = i < 2 * rate ? 0.2 : i < 4 * rate ? 0.8 : 0.0;
+                const qint16 v = qint16(32767 * amp * std::sin(2 * M_PI * 440 * i / rate));
+                pcm.append(reinterpret_cast<const char *>(&v), 2);
+            }
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QDataStream o(&f);
+            o.setByteOrder(QDataStream::LittleEndian);
+            o.writeRawData("RIFF", 4);
+            o << quint32(36 + pcm.size());
+            o.writeRawData("WAVEfmt ", 8);
+            o << quint32(16) << quint16(1) << quint16(1) << quint32(rate) << quint32(rate * 2) << quint16(2) << quint16(16);
+            o.writeRawData("data", 4);
+            o << quint32(pcm.size());
+            o.writeRawData(pcm.constData(), int(pcm.size()));
+        }
+        Player player;
+        SpectrumAnalyzer an(&player);
+        QSignalSpy spy(&an, &SpectrumAnalyzer::waveformChanged);
+        for (const QVariant &v : an.waveform(12))
+            QCOMPARE(v.toDouble(), 0.0); // nothing known yet
+        QCOMPARE(an.waveform(0).size(), 0);
+        an.analyze(path);
+        QTRY_VERIFY_WITH_TIMEOUT(an.done(), 15000);
+        QTRY_VERIFY(!spy.isEmpty());
+        QTest::qWait(300);
+        const QVariantList w = an.waveform(12);
+        QCOMPARE(w.size(), 12);
+        QVERIFY2(w.at(1).toDouble() > 0.05 && w.at(1).toDouble() < 0.25, qPrintable(w.at(1).toString()));
+        QVERIFY2(w.at(6).toDouble() > 0.9, qPrintable(w.at(6).toString()));
+        QVERIFY(w.at(10).toDouble() <= 0.02);
+        QCOMPARE(an.waveform(500).size(), 500); // more bars than values is fine
+        // a song shown before is there at once
+        an.analyze(QStringLiteral("/nowhere.wav"));
+        an.analyze(path);
+        QVERIFY(an.waveform(12).at(6).toDouble() > 0.9);
     }
 
     void analyzer_cancelsWhenAskedToStop()

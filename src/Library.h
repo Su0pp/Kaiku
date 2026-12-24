@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QFileSystemWatcher>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QTimer>
 #include <QSet>
@@ -182,7 +183,7 @@ public:
     // for `days` days. The ones you cared about most come first in the pool; which of the pool is shown
     // changes daily. Cards are {key, index, title, subtitle, coverTrackId}; `index` is the place in the list.
     Q_INVOKABLE QVariantList forgottenFavorites(int limit = 20, int days = 30) const;
-    // One album to show off, the same all day: {key, title, artist, year, trackCount, coverTrackId},
+    // One album to show off, another one at each start and every few hours, without repeats until all had their turn: {key, title, artist, year, trackCount, coverTrackId},
     // empty when the library has no album with a cover.
     Q_INVOKABLE QVariantMap featuredAlbum() const;
     // The heart of an album: on when every song of it is a favorite; setting it hearts or un-hearts them all.
@@ -428,4 +429,8 @@ private:
     int m_scanDone = 0;
     int m_scanTotal = 0;
     QString m_summary;
+
+    // the featured album of the moment (see featuredAlbum())
+    mutable QString m_featuredKey;
+    mutable QElapsedTimer m_featuredSince;
 };

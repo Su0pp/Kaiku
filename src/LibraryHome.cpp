@@ -1,6 +1,8 @@
 #include "Library.h"
 
 #include <QDate>
+#include <QRandomGenerator>
+#include <QSettings>
 #include <QDateTime>
 #include <random>
 #include <QHash>
@@ -134,21 +136,40 @@ QVariantList Library::forgottenFavorites(int limit, int days) const
 
 QVariantMap Library::featuredAlbum() const
 {
+    // albums proper first; a library of mostly singles would only ever show the same one or two, so it fills up with
+    // shorter releases
     QVector<Album> candidates;
-    for (const Album &a : m_albums->allAlbums())
-        if (a.coverTrackId > 0 && a.trackCount >= 3)
-            candidates.append(a);
-    if (candidates.isEmpty()) {
+    for (const int atLeast : {3, 2, 1}) {
+        candidates.clear();
         for (const Album &a : m_albums->allAlbums())
-            if (a.coverTrackId > 0)
+            if (a.coverTrackId > 0 && a.trackCount >= atLeast)
                 candidates.append(a);
+        if (candidates.size() >= 8)
+            break;
     }
     if (candidates.isEmpty())
         return {};
-    std::sort(candidates.begin(), candidates.end(), [](const Album &a, const Album &b) { return a.key < b.key; });
-    // the same album all day, another one tomorrow
-    const quint64 day = quint64(QDate::currentDate().toJulianDay());
-    const Album &a = candidates.at(int((day * 2654435761ULL) % quint64(candidates.size())));
+    auto find = [&](const QString &key) {
+        return std::find_if(candidates.cbegin(), candidates.cend(), [&](const Album &a) { return a.key == key; });
+    };
+    // another one each time Kaiku starts, and every few hours while it stays open
+    constexpr qint64 kKeepMs = 3 * 60 * 60 * 1000;
+    if (find(m_featuredKey) == candidates.cend() || !m_featuredSince.isValid() || m_featuredSince.elapsed() > kKeepMs) {
+        // not one that was shown lately: every album gets its turn before one comes back
+        QSettings settings;
+        QStringList shown = settings.value(QStringLiteral("library/featuredShown")).toStringList();
+        while (shown.size() > std::min<qsizetype>(candidates.size() - 1, 200))
+            shown.removeFirst();
+        QStringList fresh;
+        for (const Album &a : std::as_const(candidates))
+            if (!shown.contains(a.key))
+                fresh.append(a.key);
+        m_featuredKey = fresh.at(QRandomGenerator::global()->bounded(int(fresh.size())));
+        m_featuredSince.start();
+        shown.append(m_featuredKey);
+        settings.setValue(QStringLiteral("library/featuredShown"), shown);
+    }
+    const Album &a = *find(m_featuredKey);
     QVariantMap m = albumCard(a);
     m.insert(QStringLiteral("artist"), a.artist);
     m.insert(QStringLiteral("year"), a.year);

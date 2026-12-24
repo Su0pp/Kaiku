@@ -145,6 +145,9 @@ protected:
         mpv_command(h, cmd);
 
         Spectrum::FrameMaker maker;
+        constexpr int perValue = Spectrum::kSampleRate * Spectrum::kLoudMs / 1000;
+        double sum = 0; // of the squares of the samples of the loudness value being made
+        int summed = 0;
         QFile f(tmp);
         QByteArray carry;
         while (!m_cancel) {
@@ -168,11 +171,23 @@ protected:
                 if (!chunk.isEmpty()) {
                     const int samples = int(chunk.size() / 2);
                     QVector<quint8> frames;
-                    maker.feed(reinterpret_cast<const qint16 *>(chunk.constData()), samples, frames);
+                    const auto *pcm = reinterpret_cast<const qint16 *>(chunk.constData());
+                    maker.feed(pcm, samples, frames);
+                    QVector<float> loud;
+                    for (int i = 0; i < samples; ++i) {
+                        const double v = pcm[i] / 32768.0;
+                        sum += v * v;
+                        if (++summed == perValue) {
+                            loud.append(float(std::sqrt(sum / perValue)));
+                            sum = 0;
+                            summed = 0;
+                        }
+                    }
                     carry = chunk.mid(samples * 2);
-                    if (!frames.isEmpty()) {
+                    if (!frames.isEmpty() || !loud.isEmpty()) {
                         QMutexLocker lock(&m_store->mutex);
                         m_store->data += frames;
+                        m_store->loud += loud;
                     }
                     got = f.bytesAvailable() > 0 || samples > 0;
                 }
@@ -202,6 +217,12 @@ SpectrumAnalyzer::SpectrumAnalyzer(Player *player, QObject *parent)
     : QObject(parent), m_player(player), m_store(std::make_shared<Store>())
 {
     connect(m_player, &Player::currentChanged, this, &SpectrumAnalyzer::onTrackChanged);
+    connect(m_player, &Player::durationChanged, this, [this] { // the bars are spread over it
+        ++m_waveRevision;
+        emit waveformChanged();
+    });
+    m_waveTimer.setInterval(200);
+    connect(&m_waveTimer, &QTimer::timeout, this, &SpectrumAnalyzer::checkWave);
 }
 
 SpectrumAnalyzer::~SpectrumAnalyzer()
@@ -231,6 +252,9 @@ void SpectrumAnalyzer::setActive(bool on)
         stopJob();
         m_path.clear();
         m_store = std::make_shared<Store>();
+        m_waveTimer.stop();
+        ++m_waveRevision;
+        emit waveformChanged();
     }
     emit activeChanged();
 }
@@ -246,6 +270,9 @@ void SpectrumAnalyzer::onTrackChanged()
         stopJob();
         m_path.clear();
         m_store = std::make_shared<Store>();
+        m_waveTimer.stop();
+        ++m_waveRevision;
+        emit waveformChanged();
         return;
     }
     analyze(path);
@@ -258,6 +285,58 @@ void SpectrumAnalyzer::analyze(const QString &path)
     m_store = std::make_shared<Store>();
     m_job = new Job(path, m_store);
     m_job->start(QThread::LowPriority);
+    m_waveTimer.start();
+    ++m_waveRevision;
+    emit waveformChanged();
+}
+
+void SpectrumAnalyzer::checkWave()
+{
+    {
+        QMutexLocker lock(&m_store->mutex);
+        if (m_store->done) {
+            m_waveTimer.stop();
+            if (!m_store->loud.isEmpty())
+                m_waves.insert(m_path, new QVector<float>(m_store->loud));
+        }
+    }
+    ++m_waveRevision;
+    emit waveformChanged();
+}
+
+QVariantList SpectrumAnalyzer::waveform(int bars) const
+{
+    QVariantList out;
+    bars = std::clamp(bars, 0, 2000);
+    QVector<float> loud;
+    if (const QVector<float> *known = m_path.isEmpty() ? nullptr : m_waves.object(m_path)) {
+        loud = *known;
+    } else {
+        QMutexLocker lock(&m_store->mutex);
+        loud = m_store->loud;
+    }
+    const double values = std::max<double>(double(m_player->duration()) / Spectrum::kLoudMs, double(loud.size()));
+    QVector<float> raw(bars, 0.0f);
+    float top = 0;
+    for (int i = 0; i < bars; ++i) {
+        const int from = int(values * i / bars), to = std::max(from + 1, int(values * (i + 1) / bars));
+        if (to > loud.size() && from >= loud.size())
+            break;
+        float sum = 0, peak = 0;
+        const int end = std::min<int>(to, int(loud.size()));
+        for (int k = from; k < end; ++k) {
+            sum += loud.at(k);
+            peak = std::max(peak, loud.at(k));
+        }
+        raw[i] = 0.5f * (sum / float(std::max(1, end - from)) + peak); // the mean alone hides beats, the peak alone is a block
+        top = std::max(top, raw.at(i));
+    }
+    // relative to the loudest part, so quiet songs have a shape too; the power brings out the difference between a
+    // verse and a chorus, which loud masters have little of
+    out.reserve(bars);
+    for (const float v : std::as_const(raw))
+        out << (top > 0.0005f && v > 0 ? std::max(0.02, std::pow(double(v / top), 1.6)) : 0.0);
+    return out;
 }
 
 bool SpectrumAnalyzer::done() const

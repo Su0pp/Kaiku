@@ -59,6 +59,7 @@ on your phone.
 
 ### Playback
 - Gapless playback, with an optional crossfade that keeps albums gapless.
+- Choice of audio output on the desktop (right-click the volume button, or Settings).
 - ReplayGain (track or album) and a built-in loudness scanner that writes ReplayGain / R128 tags (needs ffmpeg).
 - 10-band equalizer with presets, and playback speed.
 - Queue panel with play next, add to queue, drag and drop, and undo after clearing.
@@ -90,6 +91,7 @@ on your phone.
 ### Look
 - Full-screen player with a blurred cover backdrop, scrolling lyrics and a spectrum visualizer. The visualizer has
   several styles (Bars, Mirror, Segments, Caps, Wave, Mountains) and colour presets.
+- The seek bar in the full-screen player shows the waveform of the song.
 - Accent colours can follow the cover of the playing song.
 - Mini player, a collapsible sidebar and a Home page with a featured album, continue listening and recently added.
 

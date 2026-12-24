@@ -728,6 +728,127 @@ private slots:
         QCOMPARE(lib.yearInReview(2024, 2).value("plays").toInt(), 0);
     }
 
+    void featuredAlbum_changesAndTakesTurns()
+    {
+        QSettings().clear();
+        const QString music = m_work.filePath(QStringLiteral("featured-music"));
+        QVERIFY(copyTree(m_lib, music));
+        QStringList seen;
+        int candidates = 0;
+        for (int start = 0; start < 12; ++start) { // twelve starts of the app
+            Library lib(m_work.filePath(QStringLiteral("featured-data")));
+            if (start == 0) {
+                lib.addFolderPath(music);
+                QTRY_COMPARE_WITH_TIMEOUT(lib.tracks()->totalCount(), int(m_manifest.size()), 10000);
+                QTRY_VERIFY_WITH_TIMEOUT(!lib.scanning(), 5000);
+                for (const Album &a : lib.albums()->allAlbums())
+                    candidates += a.coverTrackId > 0;
+            }
+            QTRY_VERIFY_WITH_TIMEOUT(lib.tracks()->totalCount() > 0, 5000);
+            const QString key = lib.featuredAlbum().value(QStringLiteral("key")).toString();
+            QVERIFY(!key.isEmpty());
+            QCOMPARE(lib.featuredAlbum().value(QStringLiteral("key")).toString(), key); // the same while the app is open
+            seen << key;
+        }
+        QVERIFY2(candidates >= 2, qPrintable(QString::number(candidates)));
+        const int turns = std::min(candidates, 12);
+        QCOMPARE(QSet<QString>(seen.cbegin(), seen.cbegin() + turns).size(), turns); // nothing twice before all were shown
+        for (int i = 1; i < seen.size(); ++i)
+            QVERIFY(seen.at(i) != seen.at(i - 1));
+    }
+
+    void player_listsAndRemembersAudioOutputs()
+    {
+        using D = Player::AudioDevice;
+        const QVector<D> all{{"auto", "Autoselect device"}, {"pipewire", "Default (pipewire)"}, {"pipewire/speakers", "Speakers"}, {"pipewire/headset", "Headset"},
+                             {"pulse/speakers", "Speakers"}, {"alsa/hw", "Something, Something"}};
+        QCOMPARE(Player::usableDevices(all, QString()), QVector<D>({{"pipewire/speakers", "Speakers"}, {"pipewire/headset", "Headset"}}));
+        QCOMPARE(Player::usableDevices(all, QStringLiteral("pulse")), QVector<D>({{"pulse/speakers", "Speakers"}}));
+        QCOMPARE(Player::usableDevices(all, QStringLiteral("null")).size(), 2);
+        QVERIFY(Player::usableDevices({all.at(0)}, QString()).isEmpty());
+        const auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("player/audioDevice")); });
+        {
+            Player p;
+            QCOMPARE(p.audioDevice(), QStringLiteral("auto"));
+            QCOMPARE(p.audioDevices().size(), 1);
+            p.setKnownDevices(all);
+            QCOMPARE(p.audioDevices().size(), 3);
+            p.setAudioDevice(QStringLiteral("pipewire/headset"));
+            QCOMPARE(p.mpvProperty("audio-device"), QStringLiteral("pipewire/headset"));
+        }
+        Player p; // the next start
+        QCOMPARE(p.audioDevice(), QStringLiteral("pipewire/headset"));
+        QCOMPARE(p.mpvProperty("audio-device"), QStringLiteral("pipewire/headset"));
+        p.setKnownDevices({{"pipewire/speakers", "Speakers"}}); // the headset is not plugged in
+        const QVariantMap last = p.audioDevices().last().toMap();
+        QCOMPARE(last.value("label").toString(), QStringLiteral("Headset"));
+        QVERIFY(last.value("missing").toBool());
+        QCOMPARE(p.mpvProperty("audio-device"), QStringLiteral("auto")); // the default until it is back
+        p.setKnownDevices(all);
+        QCOMPARE(p.mpvProperty("audio-device"), QStringLiteral("pipewire/headset"));
+        QVERIFY(!p.audioDevices().last().toMap().value("missing").toBool());
+        p.setKnownDevices({{"pipewire/speakers", "Speakers"}});
+        p.setAudioDevice(QStringLiteral("auto"));
+        QCOMPARE(p.audioDevices().size(), 2);
+        QSignalSpy spy(&p, &Player::audioDevicesChanged);
+        p.refreshAudioDevices(); // whatever there is on this machine: it answers and nothing breaks
+        QTest::qWait(500);
+        QVERIFY(p.audioDevices().size() >= 1);
+    }
+
+    // On a machine with a PulseAudio (or PipeWire) server and two outputs, given in KAIKU_TEST_SINKS=one,two; by hand only
+    void player_movesTheSoundToAnotherOutput()
+    {
+        const QStringList sinks = QString::fromLocal8Bit(qgetenv("KAIKU_TEST_SINKS")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+        if (sinks.size() < 2)
+            QSKIP("needs KAIKU_TEST_SINKS");
+        const QByteArray ao = qgetenv("KAIKU_AO");
+        qputenv("KAIKU_AO", "pulse");
+        const auto cleanup = qScopeGuard([&] { ao.isNull() ? qunsetenv("KAIKU_AO") : qputenv("KAIKU_AO", ao); QSettings().remove(QStringLiteral("player/audioDevice")); });
+        auto playsOn = [&] {
+            auto run = [](const QStringList &args) {
+                QProcess p;
+                p.start(QStringLiteral("pactl"), args);
+                p.waitForFinished();
+                return QString::fromUtf8(p.readAllStandardOutput());
+            };
+            const QStringList input = run({"list", "short", "sink-inputs"}).split('\n').value(0).split('\t');
+            for (const QString &l : run({"list", "short", "sinks"}).split('\n'))
+                if (l.section('\t', 0, 0) == input.value(1))
+                    return l.section('\t', 1, 1);
+            return QString();
+        };
+        Player p;
+        p.refreshAudioDevices();
+        QTRY_VERIFY_WITH_TIMEOUT(p.audioDevices().size() >= 3, 5000);
+        for (const QVariant &d : p.audioDevices())
+            qInfo() << d;
+        Library lib(m_work.filePath(QStringLiteral("out-data")));
+        lib.addFolderPath(m_lib);
+        QTRY_VERIFY_WITH_TIMEOUT(lib.tracks()->totalCount() == int(m_manifest.size()) && !lib.scanning(), 10000);
+        p.setRepeatMode(Player::RepeatAll);
+        p.setQueue(lib.tracks()->allTracks(), 0);
+        for (const QString &sink : {sinks.at(0), sinks.at(1), sinks.at(0)}) {
+            p.setAudioDevice(QStringLiteral("pulse/") + sink);
+            QTRY_COMPARE_WITH_TIMEOUT(playsOn(), sink, 4000);
+            const qint64 was = p.position();
+            QTRY_VERIFY_WITH_TIMEOUT(p.position() != was && p.playing(), 3000); // and goes on
+        }
+        // unplugged while it plays, and plugged in again
+        QProcess::execute(QStringLiteral("pactl"), {"unload-module", qEnvironmentVariable("KAIKU_TEST_SINK_MODULE")});
+        QTRY_COMPARE_WITH_TIMEOUT(p.mpvProperty("audio-device"), QStringLiteral("auto"), 4000);
+        QTRY_COMPARE_WITH_TIMEOUT(playsOn(), sinks.at(1), 4000);
+        const qint64 was = p.position();
+        QTRY_VERIFY_WITH_TIMEOUT(p.position() != was && p.playing(), 3000);
+        QProcess::execute(QStringLiteral("pactl"), {"load-module", "module-null-sink", "sink_name=" + sinks.at(0)});
+        QTRY_COMPARE_WITH_TIMEOUT(playsOn(), sinks.at(0), 4000);
+        // chosen in an earlier session and not there at all at the next start
+        p.setAudioDevice(QStringLiteral("pulse/not-there"));
+        Player next;
+        next.setQueue(lib.tracks()->allTracks(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(next.playing() && next.position() > 300, 5000);
+    }
+
     void albums_withOneSongAreSingles()
     {
         auto song = [](qint64 id, const QString &title, const QString &album, const QString &artist) {

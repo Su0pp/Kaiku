@@ -90,7 +90,7 @@ void CoverFetcher::later(std::function<void()> fn)
 QNetworkReply *CoverFetcher::get(const QUrl &url, bool image)
 {
     QNetworkRequest req(url);
-    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/kaiku-player)");
+    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/Su0pp/Kaiku)");
     req.setRawHeader("Accept", image ? "image/*" : "application/json");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy); // the archive hands out redirects
     req.setTransferTimeout(15000);

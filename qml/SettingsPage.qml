@@ -227,6 +227,26 @@ Item {
                     }
                 }
                 SettingsRow {
+                    visible: !platform.isMobile // Android decides by itself
+                    text: qsTr("Audio output")
+                    hint: qsTr("Also opens with a right click on the volume button. An output that is not connected is used again when it is back")
+                    onVisibleChanged: if (visible) player.refreshAudioDevices()
+                    Component.onCompleted: if (visible) player.refreshAudioDevices()
+                    PillButton {
+                        id: outputButton
+                        objectName: "setting_output"
+                        Layout.maximumWidth: 260
+                        filled: false
+                        text: {
+                            for (const d of player.audioDevices)
+                                if (d.name === player.audioDevice)
+                                    return d.missing ? qsTr("%1 (not connected)").arg(d.label) : d.label
+                            return qsTr("System default")
+                        }
+                        onClicked: root.app.openOutputs(outputButton)
+                    }
+                }
+                SettingsRow {
                     text: qsTr("Keep playing when the queue ends")
                     hint: qsTr("Goes on with songs from your library that fit: the same artists and genres, and songs you often play together")
                     ToggleSwitch {
@@ -377,6 +397,15 @@ Item {
                 Layout.fillWidth: true
                 title: qsTr("Visualizer")
 
+                SettingsRow {
+                    text: qsTr("Waveform seek bar")
+                    hint: qsTr("The full-screen player shows how loud the song is over its length, instead of a plain line")
+                    ToggleSwitch {
+                        objectName: "setting_waveform"
+                        checked: appSettings.waveformSeek
+                        onToggled: appSettings.waveformSeek = checked
+                    }
+                }
                 SettingsRow {
                     text: qsTr("Spectrum")
                     hint: qsTr("How the full-screen player draws the sound, and in which colours. The same choices are in the chart button there.")

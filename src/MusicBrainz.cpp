@@ -184,7 +184,7 @@ void MusicBrainz::reset()
 void MusicBrainz::enqueue(QUrl url, bool cover, std::function<void(const QByteArray &)> onOk, std::function<void(int)> onFail)
 {
     QNetworkRequest req(url);
-    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/kaiku-player)");
+    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/Su0pp/Kaiku)");
     req.setRawHeader("Accept", cover ? "image/*" : "application/json");
     req.setTransferTimeout(15000);
     m_queue.enqueue({req, m_gen, std::move(onOk), std::move(onFail), cover});

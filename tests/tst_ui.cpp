@@ -3575,7 +3575,7 @@ private slots:
         go("settings");
         QTRY_VERIFY_WITH_TIMEOUT(shown("settingsPage"), 2000);
         QQuickItem *flick = named("settingsPage")->property("flick").value<QQuickItem *>();
-        flick->setProperty("contentY", 330);
+        flick->setProperty("contentY", named("crossfade_6")->mapToItem(flick, QPointF(0, 0)).y() + flick->property("contentY").toReal() - 120);
         QTest::qWait(150);
         QCOMPARE(m_player->crossfadeSeconds(), 0);
         QVERIFY(!named("setting_crossfadeKeepAlbums")->parentItem()->isEnabled()); // nothing to keep gapless while off
@@ -4023,6 +4023,58 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(home->property("color").value<QColor>(), standard, 2000);
         m_appSettings->setCoverTheme(true);
         QTRY_COMPARE_WITH_TIMEOUT(home->property("color").value<QColor>(), m_coverTheme->container(), 3000);
+    }
+
+    void fullPlayer_waveformSeeks()
+    {
+        resetPlayer();
+        const QVector<Track> all = m_library->tracks()->allTracks();
+        m_player->setQueue(all, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(m_player->playing() && m_player->duration() > 3000, 3000);
+        m_player->pause();
+        m_window->setProperty("fullOpen", true);
+        QTRY_VERIFY_WITH_TIMEOUT(shown("fullWaveSeek"), 2000);
+        QVERIFY(!shown("fullSeek"));
+        QQuickItem *seek = named("fullWaveSeek");
+        QTRY_VERIFY_WITH_TIMEOUT(m_spectrum->done(), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(seek->property("levels").toList().size() > 10, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(seek->property("levels").toList().at(5).toDouble() > 0, 2000);
+        QTest::qWait(400);
+        const QPointF at = seek->mapToScene(QPointF(seek->width() / 2, seek->height() / 2));
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, at.toPoint());
+        QTRY_VERIFY2_WITH_TIMEOUT(qAbs(m_player->position() - m_player->duration() / 2) < 200, qPrintable(QString::number(m_player->position())), 2000);
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR")) {
+            QTest::qWait(300);
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/waveform.png"));
+        }
+        m_appSettings->setWaveformSeek(false);
+        QTRY_VERIFY_WITH_TIMEOUT(shown("fullSeek") && !shown("fullWaveSeek"), 2000);
+        m_appSettings->setWaveformSeek(true);
+        m_window->setProperty("fullOpen", false);
+        resetPlayer();
+    }
+
+    void outputPicker_opensOnARightClickAndSwitches()
+    {
+        const auto cleanup = qScopeGuard([&] { m_player->setAudioDevice(QStringLiteral("auto")); });
+        go("songs");
+        QQuickItem *button = named("volumeButton");
+        const bool muted = m_player->muted();
+        QTest::mouseClick(m_window, Qt::RightButton, {}, centerOf(button));
+        QTRY_VERIFY_WITH_TIMEOUT(shown("output_0"), 2000);
+        QCOMPARE(m_player->muted(), muted); // only a left click mutes
+        QTest::qWait(300); // the real answer (this machine has none or odd ones) comes first
+        m_player->setKnownDevices({{"auto", "Autoselect device"}, {"pipewire/speakers", "Speakers"}, {"pipewire/headset", "A headset with a rather long name that has to be cut off somewhere"}});
+        QTRY_VERIFY_WITH_TIMEOUT(shown("output_2"), 2000);
+        QVERIFY2(named("output_0")->property("checked").toBool(), qPrintable(m_player->audioDevice()));
+        QVERIFY(!named("output_1")->property("checked").toBool());
+        QTest::qWait(100);
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/outputs.png"));
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, centerOf(named("output_1")));
+        QCOMPARE(m_player->audioDevice(), QStringLiteral("pipewire/speakers"));
+        QObject *popup = m_window->findChild<QObject *>(QStringLiteral("outputPopup"));
+        QTRY_VERIFY_WITH_TIMEOUT(!popup->property("opened").toBool(), 2000);
     }
 
     void lyricsEditor_timesWordsAsTheyAreSung()

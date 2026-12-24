@@ -8,7 +8,9 @@ Rectangle {
     property bool active: false
     property real iconSize: 22
     property color iconColor: active ? Theme.primary : Theme.textDim
+    property bool secondary: false // it does something on a right click too
     signal clicked
+    signal rightClicked
 
     implicitWidth: 44
     implicitHeight: 44
@@ -42,6 +44,7 @@ Rectangle {
         enabled: root.enabled
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.clicked()
+        acceptedButtons: root.secondary ? Qt.LeftButton | Qt.RightButton : Qt.LeftButton
+        onClicked: (mouse) => mouse.button === Qt.RightButton ? root.rightClicked() : root.clicked()
     }
 }

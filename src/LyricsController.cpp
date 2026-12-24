@@ -287,7 +287,7 @@ void LyricsController::fetchGet()
                              {QStringLiteral("artist_name"), Track::splitNames(m_track.artist).value(0)},
                              {QStringLiteral("album_name"), m_track.album},
                              {QStringLiteral("duration"), QString::number(qRound(m_track.durationMs / 1000.0))}}));
-    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/kaiku-player)");
+    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/Su0pp/Kaiku)");
     req.setTransferTimeout(10000);
     finish(m_net.get(req),
            [this](const QByteArray &body) {
@@ -373,7 +373,7 @@ void LyricsController::fetchSearch(int pass)
             q.append({QStringLiteral("artist_name"), words.mid(0, words.size() / 2).join(QLatin1Char(' '))});
     }
     QNetworkRequest req(url(QStringLiteral("/search"), q));
-    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/kaiku-player)");
+    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/Su0pp/Kaiku)");
     req.setTransferTimeout(10000);
     auto notFound = [this] {
         if (m_haveGet) { // nothing better than what /get gave
@@ -793,7 +793,7 @@ void LyricsController::publish()
     setPublish(QStringLiteral("working"), tr("Asking LRCLIB for a challenge…"));
 
     QNetworkRequest req(QUrl(m_base + QStringLiteral("/request-challenge")));
-    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/kaiku-player)");
+    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/Su0pp/Kaiku)");
     req.setTransferTimeout(15000);
     QNetworkReply *reply = m_net.post(req, QByteArray());
     m_pubReply = reply;
@@ -834,7 +834,7 @@ void LyricsController::sendPublish(const QByteArray &body, const QString &token)
 {
     const quint64 gen = m_pubGen;
     QNetworkRequest req(QUrl(m_base + QStringLiteral("/publish")));
-    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/kaiku-player)");
+    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/Su0pp/Kaiku)");
     req.setRawHeader("X-Publish-Token", token.toUtf8());
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setTransferTimeout(20000);

@@ -71,6 +71,33 @@ mpv_handle *makeMpv()
     return h;
 }
 
+constexpr uint64_t kDeviceListReply = 1; // tells the answer to refreshAudioDevices()
+constexpr uint64_t kDeviceWatch = 2;
+
+QVector<Player::AudioDevice> readDevices(const mpv_node &list)
+{
+    QVector<Player::AudioDevice> out;
+    if (list.format != MPV_FORMAT_NODE_ARRAY)
+        return out;
+    for (int i = 0; i < list.u.list->num; ++i) {
+        const mpv_node &n = list.u.list->values[i];
+        if (n.format != MPV_FORMAT_NODE_MAP)
+            continue;
+        Player::AudioDevice d;
+        for (int k = 0; k < n.u.list->num; ++k) {
+            const mpv_node &v = n.u.list->values[k];
+            if (v.format != MPV_FORMAT_STRING)
+                continue;
+            if (qstrcmp(n.u.list->keys[k], "name") == 0)
+                d.name = QString::fromUtf8(v.u.string);
+            else if (qstrcmp(n.u.list->keys[k], "description") == 0)
+                d.label = QString::fromUtf8(v.u.string);
+        }
+        out.append(d);
+    }
+    return out;
+}
+
 } // namespace
 
 Player::Player(QObject *parent)
@@ -113,6 +140,10 @@ Player::Player(QObject *parent)
     mpv_set_property(m_mpv, "volume", MPV_FORMAT_DOUBLE, &vol);
     mpv_set_property_string(m_mpv, "replaygain", qPrintable(m_replayGain));
     mpv_set_property(m_mpv, "speed", MPV_FORMAT_DOUBLE, &m_speed);
+    if (m_audioDevice != QLatin1String("auto")) {
+        applyAudioDevice();
+        watchAudioDevices(true);
+    }
     setFlag("mute", m_muted);
     applyLoopMode();
 
@@ -153,6 +184,12 @@ void Player::loadSettings()
     m_crossfade = std::clamp(s.value(QStringLiteral("player/crossfade"), 0).toInt(), 0, 12);
     m_crossfadeKeepAlbums = s.value(QStringLiteral("player/crossfadeKeepAlbums"), true).toBool();
     m_speed = std::clamp(std::round(s.value(QStringLiteral("player/speed"), 1.0).toDouble() * 20.0) / 20.0, 0.5, 2.0);
+#ifndef Q_OS_ANDROID // (there the system decides)
+    m_audioDevice = s.value(QStringLiteral("player/audioDevice"), QStringLiteral("auto")).toString();
+    m_audioDeviceLabel = s.value(QStringLiteral("player/audioDeviceLabel")).toString();
+    if (m_audioDevice.isEmpty())
+        m_audioDevice = QStringLiteral("auto");
+#endif
 }
 
 void Player::saveSettings() const
@@ -166,6 +203,8 @@ void Player::saveSettings() const
     s.setValue(QStringLiteral("player/crossfade"), m_crossfade);
     s.setValue(QStringLiteral("player/crossfadeKeepAlbums"), m_crossfadeKeepAlbums);
     s.setValue(QStringLiteral("player/speed"), m_speed);
+    s.setValue(QStringLiteral("player/audioDevice"), m_audioDevice);
+    s.setValue(QStringLiteral("player/audioDeviceLabel"), m_audioDeviceLabel);
 }
 
 // ---------------------------------------------------------------------------
@@ -857,6 +896,104 @@ void Player::setSpeed(double speed)
     emit speedChanged();
 }
 
+// --- where the sound goes ---
+
+QVector<Player::AudioDevice> Player::usableDevices(const QVector<AudioDevice> &all, const QString &driver)
+{
+    auto of = [&](const QString &system) {
+        QVector<AudioDevice> out;
+        for (const AudioDevice &d : all)
+            if (d.name.startsWith(system + QLatin1Char('/')) && !out.contains(d)) // (a bare "pipewire" is its default: "auto" is that)
+                out.append(d);
+        return out;
+    };
+    QStringList systems{QStringLiteral("pipewire"), QStringLiteral("pulse"), QStringLiteral("alsa")};
+    if (!driver.isEmpty())
+        systems.prepend(driver);
+    for (const QString &s : std::as_const(systems))
+        if (const QVector<AudioDevice> found = of(s); !found.isEmpty())
+            return found;
+    return {};
+}
+
+void Player::refreshAudioDevices()
+{
+    // asynchronous: asking the sound system can take a moment
+    if (m_mpv)
+        mpv_get_property_async(m_mpv, kDeviceListReply, "audio-device-list", MPV_FORMAT_NODE);
+}
+
+void Player::setKnownDevices(const QVector<AudioDevice> &all)
+{
+    if (all == m_devices)
+        return;
+    m_devices = all;
+    applyAudioDevice(); // the chosen one may have gone or come back
+    emit audioDevicesChanged();
+}
+
+bool Player::deviceMissing() const
+{
+    return m_audioDevice != QLatin1String("auto") && !m_devices.isEmpty()
+           && std::none_of(m_devices.cbegin(), m_devices.cend(), [this](const AudioDevice &d) { return d.name == m_audioDevice; });
+}
+
+void Player::applyAudioDevice()
+{
+    // mpv would stay silent with an output that is not there
+    const QByteArray name = deviceMissing() ? QByteArray("auto") : m_audioDevice.toUtf8();
+    for (mpv_handle *h : {m_mpv, m_spare}) {
+        if (!h)
+            continue;
+        char *v = mpv_get_property_string(h, "audio-device");
+        const bool same = v && name == v;
+        mpv_free(v);
+        if (!same)
+            mpv_set_property_string(h, "audio-device", name.constData()); // (setting it reopens the output)
+    }
+}
+
+void Player::watchAudioDevices(bool on)
+{
+    if (!m_mpv)
+        return;
+    mpv_unobserve_property(m_mpv, kDeviceWatch);
+    if (on)
+        mpv_observe_property(m_mpv, kDeviceWatch, "audio-device-list", MPV_FORMAT_NODE);
+}
+
+QVariantList Player::audioDevices() const
+{
+    auto entry = [](const QString &name, const QString &label, bool missing) {
+        return QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("label"), label}, {QStringLiteral("missing"), missing}};
+    };
+    QVariantList out{entry(QStringLiteral("auto"), tr("System default"), false)};
+    bool found = m_audioDevice == QLatin1String("auto");
+    const QString driver = found ? mpvProperty("current-ao") : m_audioDevice.section(QLatin1Char('/'), 0, 0);
+    for (const AudioDevice &d : usableDevices(m_devices, driver)) {
+        out << entry(d.name, d.label.isEmpty() ? d.name : d.label, false);
+        found = found || d.name == m_audioDevice;
+    }
+    if (!found)
+        out << entry(m_audioDevice, m_audioDeviceLabel.isEmpty() ? m_audioDevice : m_audioDeviceLabel, deviceMissing());
+    return out;
+}
+
+void Player::setAudioDevice(const QString &name)
+{
+    if (name.isEmpty() || name == m_audioDevice)
+        return;
+    m_audioDevice = name;
+    m_audioDeviceLabel.clear();
+    for (const AudioDevice &d : std::as_const(m_devices))
+        if (d.name == name)
+            m_audioDeviceLabel = d.label;
+    applyAudioDevice();
+    watchAudioDevices(name != QLatin1String("auto")); // to notice when it goes and comes back
+    saveSettings();
+    emit audioDevicesChanged();
+}
+
 void Player::setAudioFilter(const QString &af)
 {
     m_audioFilter = af;
@@ -913,7 +1050,10 @@ void Player::processEvents()
         case MPV_EVENT_PROPERTY_CHANGE: {
             const auto *prop = static_cast<mpv_event_property *>(ev->data);
             const QByteArray name = prop->name;
-            if (name == "playlist-pos") {
+            if (name == "audio-device-list") {
+                if (prop->format == MPV_FORMAT_NODE)
+                    setKnownDevices(readDevices(*static_cast<mpv_node *>(prop->data)));
+            } else if (name == "playlist-pos") {
                 handlePlaylistPos();
             } else if (name == "idle-active") {
                 // Events are queued, so the payload can be stale: mpv sends an
@@ -960,6 +1100,13 @@ void Player::processEvents()
                 const QByteArray secs = QByteArray::number(double(m_pendingSeek) / 1000.0, 'f', 3);
                 command("seek", secs.constData(), "absolute");
                 m_pendingSeek = 0;
+            }
+            break;
+        case MPV_EVENT_GET_PROPERTY_REPLY:
+            if (ev->reply_userdata == kDeviceListReply && ev->error >= 0) {
+                const auto *prop = static_cast<mpv_event_property *>(ev->data);
+                if (prop->format == MPV_FORMAT_NODE)
+                    setKnownDevices(readDevices(*static_cast<mpv_node *>(prop->data)));
             }
             break;
         case MPV_EVENT_SHUTDOWN:
@@ -1125,6 +1272,7 @@ void Player::maybeStartCrossfade(qint64 now)
             return;
         }
         mpv_set_wakeup_callback(m_spare, wakeupSpare, this);
+        applyAudioDevice();
     }
 
     // the incoming song starts silent in the spare mpv ...
@@ -1148,7 +1296,9 @@ void Player::maybeStartCrossfade(qint64 now)
     mpv_command(m_mpv, clear);
     mpv_set_wakeup_callback(m_mpv, wakeupSpare, this);
     mpv_unobserve_property(m_mpv, 0);
+    watchAudioDevices(false);
     std::swap(m_mpv, m_spare);
+    watchAudioDevices(m_audioDevice != QLatin1String("auto"));
     mpv_set_wakeup_callback(m_mpv, wakeup, this);
     mpv_observe_property(m_mpv, 0, "playlist-pos", MPV_FORMAT_INT64);
     mpv_observe_property(m_mpv, 0, "idle-active", MPV_FORMAT_FLAG);

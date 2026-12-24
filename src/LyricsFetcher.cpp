@@ -154,7 +154,7 @@ QNetworkReply *LyricsFetcher::request(const QString &path, const QList<QPair<QSt
         q.addQueryItem(p.first, p.second);
     u.setQuery(q);
     QNetworkRequest req(u);
-    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/kaiku-player)");
+    req.setRawHeader("User-Agent", "Kaiku/" KAIKU_VERSION " (https://github.com/Su0pp/Kaiku)");
     req.setTransferTimeout(10000);
     m_reply = m_net.get(req);
     return m_reply;

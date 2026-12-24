@@ -29,6 +29,7 @@ Rectangle {
     property bool lyricsOpen: false
     signal queueClicked
     signal lyricsClicked
+    signal outputClicked(Item button)
     signal miniClicked
     signal speedClicked
     signal artistClicked(string name)
@@ -337,6 +338,10 @@ Rectangle {
                 onClicked: root.queueClicked()
             }
             IconButton {
+                id: volumeButton
+                objectName: "volumeButton"
+                secondary: true // right click: where the sound goes
+                onRightClicked: root.outputClicked(volumeButton)
                 icon: player.muted || player.volume === 0 ? "mute" : (player.volume < 0.4 ? "volumeLow" : "volume")
                 onClicked: player.toggleMute()
             }

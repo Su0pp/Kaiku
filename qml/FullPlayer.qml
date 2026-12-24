@@ -653,13 +653,32 @@ Item {
                 Label {
                     Layout.preferredWidth: 44
                     horizontalAlignment: Text.AlignRight
-                    text: Theme.fmt(seek.pressed ? seek.value : player.position)
+                    text: Theme.fmt(waveSeek.pressed ? waveSeek.value : seek.pressed ? seek.value : player.position)
                     color: root.inkDim
                     font.pixelSize: 12
+                }
+                WaveSlider {
+                    id: waveSeek
+                    objectName: "fullWaveSeek"
+                    Layout.fillWidth: true
+                    visible: appSettings.waveformSeek
+                    from: 0
+                    to: Math.max(1, player.duration)
+                    enabled: root.ready
+                    trackColor: Qt.rgba(1, 1, 1, 0.38)
+                    fillColor: root.ink
+
+                    Binding on value {
+                        when: !waveSeek.pressed
+                        value: player.position
+                        restoreMode: Binding.RestoreNone
+                    }
+                    onPressedChanged: if (!pressed) player.seek(value)
                 }
                 PillSlider {
                     id: seek
                     objectName: "fullSeek"
+                    visible: !appSettings.waveformSeek
                     Layout.fillWidth: true
                     from: 0
                     to: Math.max(1, player.duration)
@@ -709,6 +728,10 @@ Item {
                 onClicked: root.queueOpen = !root.queueOpen
             }
             IconButton {
+                id: volumeButton
+                objectName: "fullVolumeButton"
+                secondary: true // right click: where the sound goes
+                onRightClicked: root.app.openOutputs(volumeButton)
                 visible: !platform.isMobile // a phone has its volume keys
                 icon: player.muted || player.volume === 0 ? "mute" : (player.volume < 0.4 ? "volumeLow" : "volume")
                 iconColor: root.ink
