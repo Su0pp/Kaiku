@@ -1,15 +1,16 @@
 # Flatpak build of Kaiku.
 #   flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.su0pp.Kaiku.yml
-# needs: flatpak install flathub org.kde.Sdk//6.9 org.kde.Platform//6.9 org.freedesktop.Platform.ffmpeg-full//24.08
+# needs: flatpak install flathub org.kde.Sdk//6.11 org.kde.Platform//6.11
+# (the codecs, AAC in .m4a among them, come with the runtime: org.freedesktop.Platform.codecs-extra)
 id: io.github.su0pp.Kaiku
 runtime: org.kde.Platform
-runtime-version: '6.9'
+runtime-version: '6.11'
 sdk: org.kde.Sdk
 command: kaiku
 
 finish-args:
   - --share=ipc
-  - --share=network                 # lyrics (LRCLIB), MusicBrainz, covers
+  - --share=network                 # lyrics (LRCLIB), MusicBrainz, covers, sync with your phone
   - --socket=wayland
   - --socket=fallback-x11
   - --socket=pulseaudio
@@ -28,15 +29,6 @@ finish-args:
   - --filesystem=xdg-run/discord-ipc-3
   - --filesystem=xdg-run/app/com.discordapp.Discord:create
   - --filesystem=xdg-run/snap.discord:create
-
-# Codecs the runtime leaves out (AAC in .m4a, among others)
-add-extensions:
-  org.freedesktop.Platform.ffmpeg-full:
-    directory: lib/ffmpeg
-    version: '24.08'
-    add-ld-path: .
-cleanup-commands:
-  - mkdir -p /app/lib/ffmpeg
 
 cleanup:
   - /include
@@ -93,7 +85,7 @@ modules:
     sources:
       - type: git
         url: https://github.com/mpv-player/mpv.git
-        tag: v0.39.0
+        tag: v0.40.0
 
   - name: taglib
     buildsystem: cmake-ninja

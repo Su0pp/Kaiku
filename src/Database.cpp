@@ -7,7 +7,7 @@
 #include <QVariant>
 
 namespace {
-constexpr int kSchemaVersion = 9;
+constexpr int kSchemaVersion = 10;
 
 // A missing tag is a null QString, which SQLite would store as NULL and then
 // trip over the NOT NULL columns. Always bind a real (possibly empty) string.
@@ -165,6 +165,11 @@ bool Database::createSchema()
         // the order favorites were added in: added_at is in seconds, and two hearts in the same second used to
         // come out in track-id order (the table's rowid is the track id)
         ok = ok && exec(QStringLiteral("ALTER TABLE favorites ADD COLUMN seq INTEGER NOT NULL DEFAULT 0"));
+    }
+    if (version < 10) {
+        // a name for this database (see SyncMerge)
+        ok = ok && exec(QStringLiteral("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"));
+        ok = ok && exec(QStringLiteral("INSERT OR IGNORE INTO meta (key, value) VALUES ('store', lower(hex(randomblob(16))))"));
     }
     ok = ok && exec(QStringLiteral("PRAGMA user_version = %1").arg(kSchemaVersion));
     if (ok)
@@ -345,7 +350,7 @@ QVector<PlaylistInfo> Database::playlists() const
     QSqlQuery q(QSqlDatabase::database(m_connection, false));
     q.setForwardOnly(true);
     const bool ok = q.exec(QStringLiteral(
-        "SELECT p.id, p.name, COUNT(pt.track_id), COALESCE(SUM(t.duration_ms), 0)"
+        "SELECT p.id, p.name, COUNT(pt.track_id), COALESCE(SUM(t.duration_ms), 0), p.created_at"
         " FROM playlists p"
         " LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id"
         " LEFT JOIN tracks t ON t.id = pt.track_id"
@@ -361,6 +366,7 @@ QVector<PlaylistInfo> Database::playlists() const
         p.name = q.value(1).toString();
         p.trackCount = q.value(2).toInt();
         p.durationMs = q.value(3).toLongLong();
+        p.createdAt = q.value(4).toLongLong();
         out.append(p);
     }
     return out;
@@ -582,4 +588,70 @@ QVector<Database::Play> Database::allPlays() const
     while (q.next())
         out.append({q.value(0).toLongLong(), q.value(1).toLongLong()});
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// sync
+// ---------------------------------------------------------------------------
+
+QString Database::storeId() const
+{
+    QSqlQuery q(QSqlDatabase::database(m_connection, false));
+    if (q.exec(QStringLiteral("SELECT value FROM meta WHERE key = 'store'")) && q.next())
+        return q.value(0).toString();
+    return {};
+}
+
+bool Database::applySync(const SyncChanges &c, SyncMerge::Made *made)
+{
+    if (!transaction())
+        return false;
+    QSqlQuery q(QSqlDatabase::database(m_connection, false));
+    bool ok = true;
+    const auto run = [&](const QString &sql, const QVariantList &values) {
+        if (!ok)
+            return;
+        q.prepare(sql);
+        for (const QVariant &v : values)
+            q.addBindValue(v);
+        ok = q.exec();
+        if (!ok)
+            m_lastError = q.lastError().text();
+    };
+    // (a song that went away in the meantime is passed over: SELECT ... FROM tracks finds nothing)
+    for (const SyncState::Stamp &f : c.heart)
+        run(QStringLiteral("INSERT OR IGNORE INTO favorites (track_id, added_at, seq)"
+                           " SELECT id, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM favorites) FROM tracks WHERE id = ?"), {f.at, f.id});
+    for (qint64 id : c.unheart)
+        run(QStringLiteral("DELETE FROM favorites WHERE track_id = ?"), {id});
+    for (const SyncState::Stamp &p : c.plays)
+        run(QStringLiteral("INSERT INTO plays (track_id, played_at) SELECT id, ? FROM tracks WHERE id = ?"), {p.at, p.id});
+    for (qint64 id : c.dropLists) {
+        run(QStringLiteral("DELETE FROM playlist_tracks WHERE playlist_id = ?"), {id});
+        run(QStringLiteral("DELETE FROM playlists WHERE id = ?"), {id});
+    }
+    SyncMerge::Made created;
+    for (const SyncChanges::List &l : c.lists) {
+        qint64 id = l.id;
+        if (id) {
+            run(QStringLiteral("UPDATE playlists SET name = ? WHERE id = ?"), {l.name, id});
+            run(QStringLiteral("DELETE FROM playlist_tracks WHERE playlist_id = ?"), {id});
+        } else {
+            const qint64 now = QDateTime::currentSecsSinceEpoch();
+            run(QStringLiteral("INSERT INTO playlists (name, created_at) VALUES (?, ?)"), {l.name, now});
+            id = q.lastInsertId().toLongLong();
+            created.insert(l.key, {id, now});
+        }
+        int position = 0;
+        for (qint64 song : l.songs)
+            run(QStringLiteral("INSERT INTO playlist_tracks (playlist_id, position, track_id)"
+                               " SELECT p.id, ?, t.id FROM playlists p, tracks t WHERE p.id = ? AND t.id = ?"), {position++, id, song});
+    }
+    if (ok && commit()) {
+        if (made)
+            *made = created;
+        return true;
+    }
+    QSqlDatabase::database(m_connection, false).rollback();
+    return false;
 }

@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "TrackMatcher.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -26,87 +27,7 @@ QString plainPath(const QString &fileOrUrl)
     return fileOrUrl;
 }
 
-QString norm(const QString &s)
-{
-    return s.simplified().toCaseFolded();
-}
-
-QStringList tailParts(const QString &path)
-{
-    QString p = path;
-    p.replace(QLatin1Char('\\'), QLatin1Char('/'));
-    return p.split(QLatin1Char('/'), Qt::SkipEmptyParts);
-}
-
 } // namespace
-
-// Finds songs of the library from what a file says about them.
-class Library::Matcher
-{
-public:
-    explicit Matcher(const QVector<Track> &all)
-    {
-        for (const Track &t : all) {
-            byPath.insert(t.path, t.id);
-            byName.insert(QFileInfo(t.path).fileName().toCaseFolded(), t);
-            byTags.insert(norm(t.title) + QLatin1Char('\x1f') + norm(t.artist), t);
-        }
-    }
-
-    qint64 find(const QString &path, const QString &title, const QString &artist, const QString &album, qint64 durationMs) const
-    {
-        if (!path.isEmpty()) {
-            const qint64 exact = byPath.value(path, 0);
-            if (exact)
-                return exact;
-            // the same file under another folder: the more of the end of the path agrees, the better
-            const QStringList want = tailParts(path);
-            if (!want.isEmpty()) {
-                qint64 best = 0;
-                int bestScore = 0;
-                bool tie = false;
-                const auto cands = byName.values(want.last().toCaseFolded());
-                for (const Track &c : cands) {
-                    const QStringList have = tailParts(c.path);
-                    int score = 0;
-                    while (score < want.size() && score < have.size()
-                           && have.at(have.size() - 1 - score).compare(want.at(want.size() - 1 - score), Qt::CaseInsensitive) == 0)
-                        ++score;
-                    if (score > bestScore) {
-                        best = c.id;
-                        bestScore = score;
-                        tie = false;
-                    } else if (score == bestScore) {
-                        tie = true;
-                    }
-                }
-                if (best && !tie && (bestScore >= 2 || cands.size() == 1))
-                    return best;
-            }
-        }
-        if (!title.isEmpty()) {
-            qint64 found = 0;
-            int n = 0;
-            const auto cands = byTags.values(norm(title) + QLatin1Char('\x1f') + norm(artist));
-            for (const Track &c : cands) {
-                if (!album.isEmpty() && norm(c.album) != norm(album))
-                    continue;
-                if (durationMs > 0 && qAbs(c.durationMs - durationMs) > 3000)
-                    continue;
-                found = c.id;
-                ++n;
-            }
-            if (n == 1)
-                return found;
-        }
-        return 0;
-    }
-
-private:
-    QHash<QString, qint64> byPath;
-    QMultiHash<QString, Track> byName;
-    QMultiHash<QString, Track> byTags;
-};
 
 QUrl Library::suggestedFile(const QString &where, const QString &name) const
 {
@@ -167,7 +88,7 @@ QVariantMap Library::importPlaylist(const QString &file)
     const QString text = QString::fromUtf8(f.readAll());
     const QDir dir = QFileInfo(source).absoluteDir();
 
-    const Matcher matcher(m_model->allTracks());
+    const TrackMatcher matcher(m_model->allTracks());
     QString name;
     QString extArtist, extTitle;
     qint64 extMs = 0;
@@ -234,7 +155,7 @@ QJsonObject refOf(const Track &t)
             {QStringLiteral("durationMs"), double(t.durationMs)}};
 }
 
-qint64 findRef(const Library::Matcher &m, const QJsonObject &r)
+qint64 findRef(const TrackMatcher &m, const QJsonObject &r)
 {
     return m.find(r.value(QStringLiteral("path")).toString(), r.value(QStringLiteral("title")).toString(),
                   r.value(QStringLiteral("artist")).toString(), r.value(QStringLiteral("album")).toString(),
@@ -321,7 +242,7 @@ QVariantMap Library::backupRead(const QString &file, bool apply)
     if (root.value(QStringLiteral("version")).toInt() > 1)
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), tr("That backup comes from a newer Kaiku")}};
 
-    const Matcher matcher(m_model->allTracks());
+    const TrackMatcher matcher(m_model->allTracks());
     int newPlaylists = 0, playlistSongs = 0, newFavorites = 0, newInstrumental = 0, newPlays = 0, newSmart = 0, unmatched = 0;
     QStringList unmatchedNames;
     auto note = [&](const QJsonObject &r) {

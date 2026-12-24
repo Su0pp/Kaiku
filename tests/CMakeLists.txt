@@ -66,3 +66,11 @@ add_test(NAME musicbrainz COMMAND tst_musicbrainz)
 set_tests_properties(musicbrainz PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 120)
+
+# Sync between two devices: the merge, the sealed connection, two libraries over the loopback network.
+qt_add_executable(tst_sync tst_sync.cpp)
+target_link_libraries(tst_sync PRIVATE kaiku_core Qt6::Test)
+add_test(NAME sync COMMAND tst_sync)
+set_tests_properties(sync PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 180)

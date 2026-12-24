@@ -1,0 +1,144 @@
+#pragma once
+
+#include "SyncMerge.h"
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QHostAddress>
+#include <QJsonObject>
+#include <QObject>
+#include <QStringList>
+#include <QTcpServer>
+#include <QTimer>
+#include <QUdpSocket>
+#include <QVariantList>
+#include <functional>
+
+class Library;
+class SyncSession;
+
+// Keeps plays, favorites and playlists the same on your devices, over the home network and nothing else: no
+// account, no server. Off until it is turned on in Settings; while it is off nothing listens and nothing is sent.
+//
+//   finding    A device asks "who is there?" (UDP, a broadcast plus the addresses it knows) and the others answer
+//              with their name and a revision: a hash that changes when there is something new to sync.
+//   pairing    One device shows a code, it is typed on the other, and both keep a key made from it.
+//   syncing    Over TCP, sealed with that key (SyncChannel). Always the same one of the two merges and keeps the
+//              base (see SyncMerge): the computer if there is a phone, else the one with the smaller id.
+//              The base is only saved once the other side has said that it took its changes over, so a connection
+//              that breaks anywhere leaves both sides in a state the next sync can carry on from.
+//
+// Automatic syncs start when a paired device answers with a revision that was not there after the last sync.
+class SyncService : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY changed)
+    Q_PROPERTY(QString deviceName READ deviceName WRITE setDeviceName NOTIFY changed)
+    // [{id, name, paired, online, syncing, last (ms since epoch, 0 = never), summary, error}], paired ones first
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
+    // the code to type on the other device, empty while none is shown
+    Q_PROPERTY(QString code READ code NOTIFY changed)
+    // the id of the device being paired with right now
+    Q_PROPERTY(QString pairingWith READ pairingWith NOTIFY changed)
+    // this device's addresses in the home network
+    Q_PROPERTY(QStringList addresses READ addresses NOTIFY changed)
+    // something is wrong with this device's side (no port free), else empty
+    Q_PROPERTY(QString problem READ problem NOTIFY changed)
+
+public:
+    static constexpr quint16 kPort = 47817; // UDP and TCP
+
+    SyncService(Library *library, const QString &dataDir, QObject *parent = nullptr);
+    ~SyncService() override;
+
+    bool enabled() const { return m_enabled; }
+    void setEnabled(bool on);
+    QString deviceName() const { return m_name; }
+    void setDeviceName(const QString &name);
+    QVariantList devices() const;
+    QString code() const;
+    QString pairingWith() const { return m_pairingWith; }
+    QStringList addresses() const;
+    QString problem() const { return m_problem; }
+
+    Q_INVOKABLE void showCode();
+    Q_INVOKABLE void hideCode();
+    Q_INVOKABLE void pair(const QString &deviceId, const QString &code);
+    Q_INVOKABLE void syncNow(const QString &deviceId);
+    Q_INVOKABLE void forget(const QString &deviceId);
+    // Asks around. thorough: also asks every address of the home network one by one, which finds devices when
+    // broadcasts are not passed on or a firewall drops the answers to them.
+    Q_INVOKABLE void look(bool thorough = true);
+    // Asks one address ("192.168.1.20", or with ":port").
+    Q_INVOKABLE bool askAddress(const QString &address);
+
+    // for tests
+    QString deviceId() const { return m_id; }
+    quint16 udpPort() const { return m_udp ? m_udp->localPort() : 0; }
+    void setPort(quint16 port) { m_port = port; } // before it is enabled; 0 = any
+    void setMobile(bool on) { m_mobile = on; }
+    void setQuiet(bool on) { m_quiet = on; }      // no broadcasts, only askAddress()
+
+signals:
+    void changed();
+    void paired(const QString &name);
+    void pairingFailed(const QString &message);
+    // asked = started with "Sync now" on this device
+    void synced(const QString &name, const QString &summary, bool asked);
+    void syncFailed(const QString &name, const QString &message, bool asked);
+
+private:
+    friend class SyncSession;
+    struct Peer { // a paired device
+        QString id, name;
+        QByteArray key;
+        QString address;    // where it was last
+        quint16 port = 0;   // UDP
+        qint64 last = 0;
+        QString lastMine, lastTheirs; // the revisions after the last sync
+        QString summary, error;
+        qint64 retryAt = 0; // automatic syncs wait after a failure
+        int failures = 0;
+    };
+    struct Seen { // a device that answered
+        QString name;
+        QHostAddress address;
+        quint16 udpPort = 0, tcpPort = 0;
+        QString revision;
+        qint64 at = 0;
+    };
+
+    void start();
+    void stop();
+    void load();
+    void save() const;
+    QString baseFile(const QString &peerId) const;
+    void readDatagrams();
+    void send(const char *what, const QHostAddress &to, quint16 port);
+    QString revision();
+    void changedHere();
+    void maybeSync(const QString &id);
+    void connectTo(const QString &id, const QString &mode, bool asked);
+    void accept();
+    void finished(SyncSession *s); // the session is over, whatever happened
+    Peer *peer(const QString &id);
+    bool mergesHere(const QString &otherId, bool otherMobile) const;
+
+    Library *m_library;
+    QString m_dataDir;
+    bool m_enabled = false;
+    bool m_mobile = false;
+    bool m_quiet = false;
+    quint16 m_port = kPort;
+    QString m_id, m_name, m_problem;
+    QVector<Peer> m_peers;
+    QHash<QString, Seen> m_seen;
+    QString m_code;
+    int m_codeTries = 0;
+    QString m_codeTyped, m_pairingWith;
+    QUdpSocket *m_udp = nullptr;
+    QTcpServer *m_server = nullptr;
+    SyncSession *m_session = nullptr; // one at a time
+    QTimer m_beat, m_settle, m_codeTimer;
+    QString m_revision; // empty = has to be computed
+};

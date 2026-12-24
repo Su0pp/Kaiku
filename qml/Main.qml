@@ -969,6 +969,13 @@ ApplicationWindow {
             toast.show((updates.message + " " + updates.hint).trim(), qsTr("Show"), () => Qt.openUrlExternally(updates.page), 15000)
         }
     }
+    Connections {
+        target: deviceSync
+        function onPaired(name) { toast.show(qsTr("Paired with %1").arg(name), "", null) }
+        // syncs that start by themselves are quiet; Settings shows how they went
+        function onSynced(name, summary, asked) { if (asked) toast.show(qsTr("Synced with %1").arg(name) + ". " + summary, "", null) }
+        function onSyncFailed(name, message, asked) { if (asked) toast.showError(message, "", null) }
+    }
     // (the lyrics panel shows this itself; the phone has none)
     Connections {
         target: lyrics

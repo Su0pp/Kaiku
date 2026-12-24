@@ -441,6 +441,13 @@ Item {
                 }
             }
 
+            // ---- sync --------------------------------------------------------------
+            SyncSettings {
+                objectName: "syncSettings"
+                Layout.fillWidth: true
+                app: root.app
+            }
+
             // ---- discord -----------------------------------------------------------
             SettingsSection {
                 Layout.fillWidth: true

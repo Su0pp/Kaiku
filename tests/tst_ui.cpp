@@ -18,6 +18,7 @@
 #include "Library.h"
 #include "LyricsController.h"
 #include "LyricsIndex.h"
+#include "SyncService.h"
 #include "UpdateChecker.h"
 #include "CoverFetcher.h"
 #include "Equalizer.h"
@@ -87,6 +88,7 @@ private:
     LyricsController *m_lyrics = nullptr;
     LyricsIndex *m_index = nullptr;
     UpdateChecker *m_updates = nullptr;
+    SyncService *m_sync = nullptr;
     SpectrumAnalyzer *m_spectrum = nullptr;
     Downloader *m_downloader = nullptr;
     AppSettings *m_appSettings = nullptr;
@@ -301,6 +303,11 @@ private slots:
         m_updates = new UpdateChecker({QStringLiteral("0.1.0"), {}, {}, false}, this);
         m_updates->setBaseUrl(QStringLiteral("http://127.0.0.1:1"));
         m_engine->rootContext()->setContextProperty(QStringLiteral("updates"), m_updates);
+        m_sync = new SyncService(m_library, m_work.filePath(QStringLiteral("data")), this);
+        m_sync->setPort(0);
+        m_sync->setQuiet(true); // nothing goes out into the network the tests run in
+        m_sync->setDeviceName(QStringLiteral("This computer"));
+        m_engine->rootContext()->setContextProperty(QStringLiteral("deviceSync"), m_sync);
         m_engine->rootContext()->setContextProperty(QStringLiteral("spectrum"), m_spectrum);
         m_engine->rootContext()->setContextProperty(QStringLiteral("downloader"), m_downloader);
         m_fakeMb = new FakeMusicBrainz;
@@ -2806,6 +2813,87 @@ private slots:
     }
 
     // With smooth scrolling off, a wheel notch jumps.
+    // The Sync section against a second device: found, paired with its code, synced, forgotten.
+    void settings_syncPairsWithAnotherDevice()
+    {
+        Library other(m_work.filePath(QStringLiteral("sync-other")));
+        SyncService phone(&other, m_work.filePath(QStringLiteral("sync-other")));
+        phone.setPort(0);
+        phone.setQuiet(true);
+        phone.setMobile(true);
+        phone.setDeviceName(QStringLiteral("My phone"));
+        phone.setEnabled(true);
+
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE")) {
+            m_platform->pretendToBeAPhone();
+            m_window->resize(411, 890);
+            QTest::qWait(300);
+        }
+        go("settings");
+        QQuickItem *flick = named("settingsPage")->property("flick").value<QQuickItem *>();
+        const auto bring = [&](const char *name) {
+            QTest::qWait(60);
+            QVERIFY2(shown(name), name);
+            QQuickItem *item = named(name);
+            const qreal y = item->mapToItem(flick, QPointF(0, item->height() / 2)).y();
+            const qreal most = flick->property("contentHeight").toReal() - flick->height();
+            flick->setProperty("contentY", qBound<qreal>(0, flick->property("contentY").toReal() + y - flick->height() / 2, most));
+            QTest::qWait(60);
+        };
+        const auto press = [&](const char *name) {
+            bring(name);
+            if (!QTest::currentTestFailed())
+                clickNamed(name);
+        };
+        const auto look = [&](const char *what) { // for looking at the section by eye
+            const QString dir = qEnvironmentVariable("KAIKU_SHOT_DIR");
+            if (dir.isEmpty())
+                return;
+            flick->setProperty("contentY", named("syncSettings")->y() - 20);
+            QTest::qWait(200);
+            m_window->grabWindow().save(dir + QStringLiteral("/sync-%1.png").arg(QLatin1String(what)));
+        };
+        QVERIFY(!shown("syncShowCode")); // off: just the switch
+        press("setting_sync");
+        QVERIFY(m_sync->enabled());
+        QTRY_VERIFY(shown("syncShowCode"));
+        press("syncShowCode");
+        QCOMPARE(named("syncShownCode")->property("text").toString(), m_sync->code());
+        look("code");
+        press("syncShowCode");
+        QVERIFY(m_sync->code().isEmpty());
+
+        // found through its address
+        bring("syncAddress");
+        named("syncAddress")->setProperty("text", QStringLiteral("127.0.0.1:%1").arg(phone.udpPort()));
+        press("syncAsk");
+        QTRY_VERIFY(shown("syncPair"));
+        QCOMPARE(named("syncDevice")->property("text").toString(), QStringLiteral("My phone"));
+        phone.showCode();
+        press("syncPair");
+        QTRY_VERIFY(shown("syncCode"));
+        named("syncCode")->setProperty("text", QStringLiteral("0000-0000-0000"));
+        press("syncPairNow");
+        QTRY_VERIFY(named("syncSettings")->property("message").toString().contains(QStringLiteral("not the code")));
+        look("typing");
+        QVERIFY(shown("syncCode")); // still there, to type it again
+        named("syncCode")->setProperty("text", phone.code());
+        press("syncPairNow");
+        QTRY_VERIFY(shown("syncNow"));
+        QVERIFY(!shown("syncCode"));
+        QTRY_VERIFY(m_sync->devices().value(0).toMap().value(QStringLiteral("last")).toLongLong() > 0);
+        QTRY_VERIFY(named("syncDevice")->property("hint").toString().contains(QStringLiteral("just now")));
+        look("paired");
+        QSignalSpy synced(m_sync, &SyncService::synced);
+        press("syncNow");
+        QTRY_COMPARE(synced.size(), 1);
+        press("syncForget");
+        QTRY_VERIFY(!shown("syncNow"));
+        press("setting_sync");
+        QVERIFY(!m_sync->enabled());
+        QCOMPARE(m_sync->udpPort(), quint16(0));
+    }
+
     void settings_smoothScrollingCanBeTurnedOff()
     {
         m_appSettings->setSmoothScrolling(false);

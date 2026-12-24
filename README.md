@@ -56,6 +56,8 @@ on your phone.
   yearly **Year in review**; click a month in it to see that month on its own, and a day in
   the month to see that day.
 - Backup and restore of your own data: playlists, favorites, play counts and smart playlists.
+- **Sync between devices**: plays, favorites and playlists stay the same on your computer and your phone, directly
+  over the home network without an account or a server (see [Sync](#sync)).
 
 ### Playback
 - Gapless playback, with an optional crossfade that keeps albums gapless.
@@ -188,7 +190,7 @@ sudo cmake --install build --prefix /usr/local
 
 - **Arch**: `cd packaging/arch && makepkg -si` (builds the latest code from GitHub).
 - **Flatpak**: `flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.su0pp.Kaiku.yml`
-  (needs `org.kde.Sdk//6.9`, `org.kde.Platform//6.9` and `org.freedesktop.Platform.ffmpeg-full//24.08` from Flathub).
+  (needs `org.kde.Sdk//6.11` and `org.kde.Platform//6.11` from Flathub).
 - **Debian / Ubuntu**: `cpack -G DEB` in the build folder.
 - **Tarball**: `cpack -G TGZ`.
 
@@ -242,6 +244,27 @@ Notes:
 
 Start Kaiku, then add your music folders in **Settings → Library** or with `--library`. The library is stored in
 `~/.local/share/kaiku`, and settings in `~/.config/kaiku`.
+
+### Sync
+
+Keeps plays, favorites and playlists the same on your devices while both have Kaiku open in the same network. Music
+files are not copied: each device needs its own copies, and a playlist leaves out the songs a device does not have.
+
+1. Turn on **Settings → Sync** on both devices.
+2. Press **Show a code** on one of them.
+3. On the other, press **Pair** next to its name and type the code.
+
+After that they sync by themselves when something changes. Songs are matched by the end of their path (folder and
+file name), then by title, artist, album and length, so the music folders may be in different places. Removing a
+favorite or deleting a playlist on one device removes it on the other too. If both devices changed the same playlist,
+the additions and removals of both are kept.
+
+If the devices do not find each other:
+
+- They have to be in the same network. Guest networks often keep devices apart.
+- A firewall on the computer has to let port 47817 in, for example `sudo ufw allow 47817`. Without that, show the
+  code on the phone and type it on the computer, which then makes the connection.
+- Type the other device's address by hand; each device shows its own in the Sync section.
 
 ### Discord Rich Presence
 
@@ -305,6 +328,8 @@ Kaiku works offline. It only goes online for these features, and only sends what
 - **MusicBrainz and the Cover Art Archive**: the artist, album and title you search for, only when you search.
 - **AcoustID**: audio fingerprints, only when you press *Identify by sound*.
 - **Discord**: talks to your local Discord client, only if you turn it on.
+- **Sync**: talks only to devices in your own network, only if you turn it on. What it sends to a paired device is
+  encrypted; the device's name and address are visible to others in the network.
 
 ## Development
 
@@ -320,6 +345,7 @@ KAIKU_TEST_LIBRARY=/tmp/kaiku-testlib dbus-run-session -- ctest --test-dir build
 
 - `tst_core` covers the scanner, tags, playback, MPRIS, the `--ctl` interface and Discord.
 - `tst_lyrics` covers the lyrics parsers and providers.
+- `tst_sync` covers the merge rules, the sealed connection and two libraries that sync over the loopback network.
 - `tst_ui` drives the real QML offscreen. ctest runs each of its tests in a process of its own
   (`tests/run-ui-each.sh`); to run one by hand: `build/tests/tst_ui <test name>`.
 
@@ -333,7 +359,7 @@ android/        Android manifest additions, Java (media service, widgets), resou
 data/           icon, desktop entry, AppStream metadata
 packaging/      Arch PKGBUILD
 tools/          Android build helpers, test library generator
-tests/          tst_core, tst_lyrics, tst_ui
+tests/          tst_core, tst_lyrics, tst_sync, tst_ui
 docs/           screenshots
 ```
 

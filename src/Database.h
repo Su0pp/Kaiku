@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SyncMerge.h"
 #include "Track.h"
 
 #include <QHash>
@@ -13,6 +14,7 @@ struct PlaylistInfo {
     QString name;
     int trackCount = 0;
     qint64 durationMs = 0;
+    qint64 createdAt = 0;
 };
 
 // SQLite storage for the library. One Database object owns one connection, and
@@ -78,6 +80,12 @@ public:
     };
     bool addPlay(qint64 trackId, qint64 playedAt);
     QVector<Play> allPlays() const; // oldest first
+
+    // --- sync ----------------------------------------------------------------
+    // A random name for this database file, made when it was created.
+    QString storeId() const;
+    // All changes of a sync, or none. `made` gets the new playlists by their key.
+    bool applySync(const SyncChanges &changes, SyncMerge::Made *made);
 
     QString lastError() const { return m_lastError; }
 

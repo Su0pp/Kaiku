@@ -1,0 +1,689 @@
+// Sync between two devices: the merge rules, the sealed connection, and two libraries that really talk to each
+// other over the loopback network. Needs the generated library (KAIKU_TEST_LIBRARY, see tst_core.cpp).
+
+#include "Library.h"
+#include "LibraryModels.h"
+#include "SyncChannel.h"
+#include "SyncMerge.h"
+#include "SyncService.h"
+#include "TrackModel.h"
+
+#include <QDirIterator>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRandomGenerator>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <memory>
+
+namespace {
+
+// Song n of the computer has id n, on the phone id 100 + n, in another folder.
+SyncState::Song song(int n, bool phone, qint64 added = 5)
+{
+    return {phone ? 100 + n : n, added, (phone ? QStringLiteral("/storage/emulated/0/Music/") : QStringLiteral("/home/me/Music/"))
+                                            + QStringLiteral("Artist/Album/%1.opus").arg(n),
+            QStringLiteral("Song %1").arg(n), QStringLiteral("Artist"), QStringLiteral("Album"), 200000 + n * 1000};
+}
+
+SyncState device(bool phone, const QVector<int> &songs)
+{
+    SyncState s;
+    s.store = phone ? QStringLiteral("phone") : QStringLiteral("computer");
+    for (int n : songs)
+        s.songs.append(song(n, phone));
+    return s;
+}
+
+// What Library::applySync does, on a plain state.
+SyncMerge::Made apply(SyncState &s, const SyncChanges &c)
+{
+    SyncMerge::Made made;
+    for (const auto &h : c.heart) {
+        for (const auto &f : std::as_const(s.favorites))
+            if (f.id == h.id)
+                qFatal("hearted twice");
+        s.favorites.append(h);
+    }
+    for (qint64 id : c.unheart)
+        s.favorites.removeIf([id](const auto &f) { return f.id == id; });
+    s.plays += c.plays;
+    for (qint64 id : c.dropLists)
+        s.lists.removeIf([id](const auto &l) { return l.id == id; });
+    static qint64 next = 1000;
+    for (const auto &l : c.lists) {
+        if (l.id) {
+            for (auto &have : s.lists)
+                if (have.id == l.id) {
+                    have.name = l.name;
+                    have.songs = l.songs;
+                }
+        } else {
+            s.lists.append({++next, next * 7, l.name, l.songs});
+            made.insert(l.key, {next, next * 7});
+        }
+    }
+    return made;
+}
+
+struct Two {
+    SyncState pc, phone;
+    QJsonObject base;
+    SyncMerge::Result last;
+    void sync()
+    {
+        last = SyncMerge::merge(pc, SyncState::fromJson(phone.toJson()), base);
+        const auto theirs = apply(phone, SyncChanges::fromJson(last.theirs.toJson()));
+        const auto mine = apply(pc, last.mine);
+        base = SyncMerge::finishBase(last.base, mine, SyncMerge::madeFromJson(SyncMerge::madeToJson(theirs)));
+    }
+    bool quiet() // syncing again changes nothing
+    {
+        sync();
+        return last.mine.isEmpty() && last.theirs.isEmpty();
+    }
+};
+
+QVector<qint64> songsOf(const SyncState &s, const QString &name)
+{
+    for (const auto &l : s.lists)
+        if (l.name == name)
+            return l.songs;
+    return {-1};
+}
+
+QSet<qint64> hearts(const SyncState &s)
+{
+    QSet<qint64> out;
+    for (const auto &f : s.favorites)
+        out.insert(f.id % 100);
+    return out;
+}
+
+using Ids = QVector<qint64>;
+
+} // namespace
+
+class TestSync : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::setOrganizationName(QStringLiteral("KaikuTest"));
+        QCoreApplication::setApplicationName(QStringLiteral("kaiku-sync-test"));
+        m_lib = qEnvironmentVariable("KAIKU_TEST_LIBRARY");
+        QVERIFY(m_work.isValid());
+    }
+
+    // ---- the merge -----------------------------------------------------------
+
+    void merge_firstSyncBringsBothTogether()
+    {
+        Two d{device(false, {1, 2, 3, 4}), device(true, {1, 2, 3, 5}), {}, {}};
+        d.pc.favorites = {{1, 10}, {4, 11}};
+        d.phone.favorites = {{102, 20}, {105, 21}};
+        d.pc.plays = {{1, 1000}, {2, 2000}, {4, 2500}};
+        d.phone.plays = {{101, 1000}, {103, 3000}};
+        d.pc.lists = {{1, 1, QStringLiteral("Road"), {1, 4, 2}}, {2, 2, QStringLiteral("Only four"), {4}}, {3, 3, QStringLiteral("Empty"), {}}};
+        d.phone.lists = {{1, 1, QStringLiteral("road"), {102, 103}}, {2, 9, QStringLiteral("Phone list"), {103, 105}}};
+        d.sync();
+        QCOMPARE(d.last.shared, 3);
+        QCOMPARE(hearts(d.pc), (QSet<qint64>{1, 2, 4}));
+        QCOMPARE(hearts(d.phone), (QSet<qint64>{1, 2, 5}));
+        QCOMPARE(d.pc.favorites.last().at, 20); // keeps when it was hearted
+        QCOMPARE(d.pc.plays.size(), 4);         // the play at 1000 is the same one
+        QCOMPARE(d.phone.plays.size(), 3);
+        QCOMPARE(songsOf(d.pc, QStringLiteral("Road")), (Ids{1, 4, 2, 3}));
+        QCOMPARE(songsOf(d.phone, QStringLiteral("Road")), (Ids{101, 102, 103}));
+        QCOMPARE(songsOf(d.phone, QStringLiteral("Only four")), (Ids{-1})); // the phone has none of its songs
+        QCOMPARE(songsOf(d.phone, QStringLiteral("Empty")), Ids());
+        QCOMPARE(songsOf(d.pc, QStringLiteral("Phone list")), (Ids{3}));
+        QCOMPARE(songsOf(d.phone, QStringLiteral("Phone list")), (Ids{103, 105}));
+        QVERIFY(d.quiet());
+    }
+
+    void merge_removalsTravelToo()
+    {
+        Two d{device(false, {1, 2, 3}), device(true, {1, 2, 3}), {}, {}};
+        d.pc.favorites = {{1, 1}, {2, 2}};
+        d.pc.lists = {{1, 1, QStringLiteral("A"), {1, 2, 3}}, {2, 2, QStringLiteral("B"), {1}}, {3, 3, QStringLiteral("C"), {1}}};
+        d.sync();
+        QCOMPARE(hearts(d.phone), (QSet<qint64>{1, 2}));
+        d.phone.favorites.removeFirst(); // the heart of 1 taken away on the phone
+        d.pc.favorites.append({3, 5});
+        d.phone.lists[0].songs = {103, 101};   // 2 removed and turned round
+        d.pc.lists[1].name = QStringLiteral("B2");
+        d.pc.lists.removeAt(2); // C deleted on the computer
+        d.sync();
+        QCOMPARE(hearts(d.pc), (QSet<qint64>{2, 3}));
+        QCOMPARE(hearts(d.phone), (QSet<qint64>{2, 3}));
+        QCOMPARE(songsOf(d.pc, QStringLiteral("A")), (Ids{3, 1}));
+        QCOMPARE(songsOf(d.phone, QStringLiteral("B2")), (Ids{101}));
+        QCOMPARE(d.phone.lists.size(), 2);
+        QVERIFY(d.quiet());
+    }
+
+    void merge_bothChangedTheSamePlaylist()
+    {
+        Two d{device(false, {1, 2, 3, 4, 5}), device(true, {1, 2, 3, 4, 5}), {}, {}};
+        d.pc.lists = {{1, 1, QStringLiteral("A"), {1, 2, 3}}};
+        d.sync();
+        d.pc.lists[0].songs = {1, 4, 3};           // 2 out, 4 in
+        d.phone.lists[0].songs = {101, 102, 103, 105}; // 5 in at the end
+        d.sync();
+        QCOMPARE(d.pc.lists[0].songs, (Ids{1, 4, 3, 5}));
+        QCOMPARE(d.phone.lists[0].songs, (Ids{101, 104, 103, 105}));
+        // the same song twice stays twice
+        d.phone.lists[0].songs = {101, 104, 103, 105, 101};
+        d.sync();
+        QCOMPARE(d.pc.lists[0].songs, (Ids{1, 4, 3, 5, 1}));
+        // deleted here but changed there: it is still wanted
+        d.pc.lists.clear();
+        d.phone.lists[0].songs = {101, 102};
+        d.sync();
+        QCOMPARE(songsOf(d.pc, QStringLiteral("A")), (Ids{1, 2}));
+        QVERIFY(d.quiet());
+    }
+
+    void merge_songsOnlyOneSideHasKeepTheirPlace()
+    {
+        Two d{device(false, {1, 2, 3, 8, 9}), device(true, {1, 2, 3}), {}, {}};
+        d.pc.lists = {{1, 1, QStringLiteral("A"), {9, 1, 8, 9, 2, 3}}};
+        d.sync();
+        QCOMPARE(d.phone.lists[0].songs, (Ids{101, 102, 103}));
+        d.phone.lists[0].songs = {102, 103}; // 1 removed on the phone
+        d.sync();
+        QCOMPARE(d.pc.lists[0].songs, (Ids{9, 8, 9, 2, 3}));
+        d.phone.lists[0].songs = {103, 102};
+        d.sync();
+        QCOMPARE(d.pc.lists[0].songs, (Ids{9, 8, 9, 3, 2}));
+        QVERIFY(d.quiet());
+        // the phone gets song 8: it joins the playlist there
+        d.phone.songs.append(song(8, true));
+        d.sync();
+        QCOMPARE(d.phone.lists[0].songs, (Ids{108, 103, 102}));
+        QCOMPARE(d.pc.lists[0].songs, (Ids{9, 8, 9, 3, 2}));
+        QVERIFY(d.quiet());
+    }
+
+    // An SD card taken out and put back, or a phone app installed anew, must never empty the computer.
+    void merge_lostFilesAreNotRemovals()
+    {
+        Two d{device(false, {1, 2, 3}), device(true, {1, 2, 3}), {}, {}};
+        d.pc.favorites = {{1, 1}, {2, 2}};
+        d.pc.lists = {{1, 1, QStringLiteral("A"), {1, 2, 3}}};
+        d.pc.plays = {{1, 100}};
+        d.sync();
+        // all files gone (their hearts, plays and playlist places go with them)
+        const auto songs = d.phone.songs;
+        d.phone.songs.clear();
+        d.phone.favorites.clear();
+        d.phone.plays.clear();
+        d.phone.lists[0].songs.clear();
+        Two away = d;
+        away.sync();
+        QCOMPARE(hearts(away.pc), (QSet<qint64>{1, 2}));
+        QCOMPARE(away.pc.lists[0].songs, (Ids{1, 2, 3}));
+        // back again, with the same ids but newly added; with and without a sync in between
+        for (Two *t : {&d, &away}) {
+            t->phone.songs = songs;
+            for (auto &s : t->phone.songs)
+                s.added = 99;
+            t->sync();
+            QCOMPARE(hearts(t->pc), (QSet<qint64>{1, 2}));
+            QCOMPARE(hearts(t->phone), (QSet<qint64>{1, 2}));
+            QCOMPARE(t->pc.lists[0].songs, (Ids{1, 2, 3}));
+            QCOMPARE(t->phone.lists[0].songs, (Ids{101, 102, 103}));
+            QCOMPARE(t->phone.plays.size(), 1);
+        }
+        // a new database that still has the old pairing
+        d.phone = device(true, {1, 2, 3});
+        d.phone.store = QStringLiteral("phone, reinstalled");
+        d.sync();
+        QCOMPARE(hearts(d.pc), (QSet<qint64>{1, 2}));
+        QCOMPARE(hearts(d.phone), (QSet<qint64>{1, 2}));
+        QCOMPARE(d.pc.lists.size(), 1);
+        QCOMPARE(songsOf(d.phone, QStringLiteral("A")), (Ids{101, 102, 103}));
+    }
+
+    // The connection breaks after one side took its changes over: the base stays old, the next sync finishes it.
+    void merge_brokenOffHalfwayCanGoOn()
+    {
+        Two d{device(false, {1, 2, 3, 4}), device(true, {1, 2, 3, 4}), {}, {}};
+        d.pc.favorites = {{1, 1}, {2, 2}};
+        d.pc.lists = {{1, 1, QStringLiteral("A"), {1, 2}}};
+        d.sync();
+        d.pc.favorites.removeFirst();
+        d.phone.favorites.append({103, 9});
+        d.pc.lists.append({5, 5, QStringLiteral("New"), {4}});
+        d.phone.lists[0].songs = {102};
+        const auto r = SyncMerge::merge(d.pc, d.phone, d.base);
+        apply(d.phone, r.theirs); // ... and the "done" never arrives
+        d.sync();
+        QCOMPARE(hearts(d.pc), (QSet<qint64>{2, 3}));
+        QCOMPARE(hearts(d.phone), (QSet<qint64>{2, 3}));
+        QCOMPARE(songsOf(d.pc, QStringLiteral("A")), (Ids{2}));
+        QCOMPARE(d.phone.lists.size(), 2);
+        QCOMPARE(d.pc.lists.size(), 2);
+        QVERIFY(d.quiet());
+    }
+
+    // Whatever happens on both devices: afterwards they agree about every song both have, and stay that way.
+    void merge_alwaysEndsUpTheSame()
+    {
+        QRandomGenerator g(4711);
+        for (int round = 0; round < 150; ++round) {
+            Two d{device(false, {1, 2, 3, 4, 5, 6, 7}), device(true, {3, 4, 5, 6, 7, 8, 9}), {}, {}};
+            qint64 at = 100, listId = 1;
+            for (int step = 0; step < 12; ++step) {
+                for (SyncState *s : {&d.pc, &d.phone}) {
+                    for (int k = g.bounded(5); k > 0; --k) {
+                        const qint64 id = s->songs.at(g.bounded(int(s->songs.size()))).id;
+                        ++at;
+                        switch (g.bounded(8)) {
+                        case 0: case 1:
+                            if (!s->favorites.removeIf([id](const auto &f) { return f.id == id; }))
+                                s->favorites.append({id, at});
+                            break;
+                        case 2: s->plays.append({id, at}); break;
+                        case 3: s->lists.append({++listId, at, QStringLiteral("L%1").arg(g.bounded(6)), {id}}); break;
+                        case 4:
+                            if (!s->lists.isEmpty())
+                                s->lists.removeAt(g.bounded(int(s->lists.size())));
+                            break;
+                        default:
+                            if (!s->lists.isEmpty()) {
+                                auto &l = s->lists[g.bounded(int(s->lists.size()))].songs;
+                                if (l.size() > 1 && g.bounded(3) == 0)
+                                    l.removeAt(g.bounded(int(l.size())));
+                                else if (l.size() > 1 && g.bounded(3) == 0)
+                                    l.move(0, l.size() - 1);
+                                else
+                                    l.insert(g.bounded(int(l.size()) + 1), id);
+                            }
+                        }
+                    }
+                }
+                const auto onlyLocal = [](const SyncState &s) { // list id -> the songs the other side does not have
+                    QHash<qint64, Ids> out;
+                    for (const auto &l : s.lists)
+                        for (qint64 id : l.songs)
+                            if (id % 100 < 3 || id % 100 > 7)
+                                out[l.id].append(id);
+                    return out;
+                };
+                const auto localPc = onlyLocal(d.pc), localPhone = onlyLocal(d.phone);
+                d.sync();
+                const auto shared = [](const Ids &v) {
+                    Ids out;
+                    for (qint64 id : v)
+                        if (id % 100 >= 3 && id % 100 <= 7)
+                            out.append(id % 100);
+                    return out;
+                };
+                // hearts, plays and playlists agree
+                QSet<qint64> a = hearts(d.pc), b = hearts(d.phone);
+                a.subtract({1, 2});
+                b.subtract({8, 9});
+                QCOMPARE(a, b);
+                QSet<QPair<qint64, qint64>> pa, pb;
+                for (const auto &p : std::as_const(d.pc.plays))
+                    if (p.id >= 3) pa.insert({p.id, p.at});
+                for (const auto &p : std::as_const(d.phone.plays))
+                    if (p.id <= 107) pb.insert({p.id - 100, p.at});
+                QCOMPARE(pa, pb);
+                QCOMPARE(pa.size(), qsizetype(std::count_if(d.pc.plays.cbegin(), d.pc.plays.cend(), [](const auto &p) { return p.id >= 3; })));
+                for (const QJsonValue &v : d.base.value(QStringLiteral("lists")).toArray()) {
+                    const SyncState::List *x = nullptr, *y = nullptr;
+                    for (const auto &l : std::as_const(d.pc.lists))
+                        if (l.id == v.toObject().value(QStringLiteral("m")).toInt()) x = &l;
+                    for (const auto &l : std::as_const(d.phone.lists))
+                        if (l.id == v.toObject().value(QStringLiteral("t")).toInt()) y = &l;
+                    QVERIFY(x && y);
+                    QCOMPARE(x->name, y->name);
+                    QCOMPARE(shared(x->songs), shared(y->songs));
+                }
+                // and no song that only one side has was lost, moved among themselves or doubled
+                const auto afterPc = onlyLocal(d.pc), afterPhone = onlyLocal(d.phone);
+                for (auto it = afterPc.cbegin(); it != afterPc.cend(); ++it)
+                    QCOMPARE(it.value(), localPc.value(it.key()));
+                for (auto it = afterPhone.cbegin(); it != afterPhone.cend(); ++it)
+                    QCOMPARE(it.value(), localPhone.value(it.key()));
+                QVERIFY(d.quiet());
+            }
+        }
+    }
+
+    void merge_isQuickEnoughForABigLibrary()
+    {
+        QVector<int> many;
+        for (int i = 1; i <= 8000; ++i)
+            many << i;
+        Two d;
+        d.pc = device(false, many);
+        d.phone = device(true, {});
+        for (int i = 1; i <= 8000; ++i) {
+            auto s = song(i, true);
+            s.id = 100000 + i;
+            d.phone.songs.append(s);
+            d.phone.favorites.append({s.id, i});
+        }
+        for (int i = 0; i < 40000; ++i)
+            d.pc.plays.append({1 + i % 8000, 1700000000 + i * 60});
+        QElapsedTimer t;
+        t.start();
+        const QByteArray json = QJsonDocument(d.pc.toJson()).toJson(QJsonDocument::Compact);
+        const qint64 write = t.restart();
+        const auto r = SyncMerge::merge(d.pc, d.phone, {});
+        const qint64 merge = t.restart();
+        SyncChannel c(QByteArray(32, 'k'), "x", true);
+        const qsizetype size = c.seal(qCompress(json)).size();
+        qInfo("8000 songs, 40000 plays: state %lld ms (%lld KB, %lld KB sent), merge %lld ms, seal %lld ms", write, qint64(json.size() / 1024),
+              qint64(size / 1024), merge, t.elapsed());
+        QCOMPARE(r.shared, 8000);
+        QVERIFY(write + merge < 5000);
+    }
+
+    // ---- the sealed connection --------------------------------------------------
+
+    void channel_onlyTheOtherSideCanReadIt()
+    {
+        const QByteArray key = SyncChannel::randomBytes(32);
+        SyncChannel a(key, "greetings", true), b(key, "greetings", false);
+        const QByteArray text = "every song I ever played " + QByteArray(500, 'z');
+        const QByteArray one = a.seal(text), two = a.seal(text);
+        QVERIFY(!one.contains("song"));
+        QVERIFY(one != two);
+        QVERIFY(b.open(two).isNull()); // not in this order
+        QCOMPARE(b.open(one), text);
+        QVERIFY(b.open(one).isNull()); // not twice
+        QByteArray bent = two;
+        bent[3] = char(bent.at(3) ^ 1);
+        QVERIFY(b.open(bent).isNull());
+        QCOMPARE(b.open(two), text);
+        QVERIFY(a.open(one).isNull()); // not back to the sender
+        QCOMPARE(a.open(b.seal("")), QByteArray(""));
+        QVERIFY(!SyncChannel(key, "greetings", false).open(one).isNull());
+        QVERIFY(SyncChannel(key, "other greetings", false).open(one).isNull());
+        QVERIFY(SyncChannel(QByteArray(32, 'x'), "greetings", false).open(one).isNull());
+        QVERIFY(SyncChannel().open(one).isNull());
+    }
+
+    void channel_codesForgiveHowTheyAreTyped()
+    {
+        const QString code = SyncChannel::newCode();
+        QCOMPARE(code.size(), 12);
+        QVERIFY(code != SyncChannel::newCode());
+        QCOMPARE(SyncChannel::cleanCode(SyncChannel::shownCode(code)), code);
+        QCOMPARE(SyncChannel::cleanCode(QStringLiteral(" abcd ol0i-9999")), QStringLiteral("ABCD01019999"));
+        QVERIFY(SyncChannel::cleanCode(QStringLiteral("ABCD-1234")).isEmpty());
+        QVERIFY(SyncChannel::cleanCode(QStringLiteral("ABCD-1234-12!4")).isEmpty());
+        QVERIFY(SyncChannel::keyFromCode(code, "a") != SyncChannel::keyFromCode(code, "b"));
+    }
+
+    // ---- two real libraries ----------------------------------------------------------
+
+    void service_pairsAndSyncsBothWays()
+    {
+        Pair p;
+        makePair(p, QStringLiteral("e2e"));
+        if (QTest::currentTestFailed()) return;
+
+        // off: nothing listens, nobody is seen
+        QCOMPARE(p.pc->udpPort(), quint16(0));
+        QVERIFY(!p.pc->askAddress(QStringLiteral("127.0.0.1")));
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        QVERIFY(!p.pc->askAddress(QStringLiteral("not an address")));
+        QVERIFY(!p.pc->askAddress(QStringLiteral("192.168.1")));
+        meet(p);
+
+        QVector<Track> pc = p.a->tracks()->allTracks();
+        pc.removeIf([&](const Track &t) { return !idOf(*p.b, t.title); }); // (the one the phone lacks)
+        const auto phoneId = [&](const Track &t) { return idOf(*p.b, t.title); };
+        p.a->setFavorite(pc[0].id, true);
+        p.a->recordPlay(pc[1].id, 1700000000);
+        const qint64 list = p.a->createPlaylist(QStringLiteral("Mix"));
+        p.a->addToPlaylist(list, {pc[2].id, pc[0].id});
+        p.b->setFavorite(phoneId(pc[3]), true);
+        p.b->recordPlay(phoneId(pc[1]), 1700000900);
+
+        // no code shown, a wrong code, the right one
+        QSignalSpy failed(p.phone.get(), &SyncService::pairingFailed);
+        QSignalSpy pairedPhone(p.phone.get(), &SyncService::paired), pairedPc(p.pc.get(), &SyncService::paired);
+        const QString pcId = p.pc->deviceId();
+        p.phone->pair(pcId, QStringLiteral("AAAA-AAAA-AAAA"));
+        QTRY_COMPARE(failed.size(), 1);
+        QVERIFY(failed.at(0).at(0).toString().contains(QStringLiteral("Show a code")));
+        p.pc->showCode();
+        QCOMPARE(p.pc->code().size(), 14);
+        p.phone->pair(pcId, QStringLiteral("AAAA-AAAA-AAAA"));
+        QCOMPARE(p.phone->pairingWith(), pcId);
+        QTRY_COMPARE(failed.size(), 2);
+        QVERIFY(failed.at(1).at(0).toString().contains(QStringLiteral("not the code")));
+        QVERIFY(p.phone->pairingWith().isEmpty());
+        QVERIFY(pairedPc.isEmpty());
+
+        QSignalSpy syncedPhone(p.phone.get(), &SyncService::synced), syncedPc(p.pc.get(), &SyncService::synced);
+        p.phone->pair(pcId, p.pc->code().toLower());
+        QTRY_COMPARE(pairedPhone.size(), 1);
+        QTRY_COMPARE(pairedPc.size(), 1);
+        QVERIFY(p.pc->code().isEmpty()); // a code is good for one pairing
+        QVERIFY(failed.size() == 2);
+
+        // the first sync follows by itself
+        QTRY_COMPARE_WITH_TIMEOUT(syncedPhone.size(), 1, 10000);
+        QTRY_COMPARE(syncedPc.size(), 1);
+        QVERIFY(p.b->isFavorite(phoneId(pc[0])));
+        QVERIFY(p.a->isFavorite(pc[3].id));
+        QCOMPARE(p.a->plays().size(), 2);
+        QCOMPARE(p.b->plays().size(), 2);
+        QCOMPARE(p.b->playlists()->count(), 1);
+        QCOMPARE(titles(*p.b, QStringLiteral("Mix")), (QStringList{pc[2].title, pc[0].title}));
+        QVERIFY2(syncedPhone.at(0).at(1).toString().startsWith(QStringLiteral("Received 1 play, 1 favorite, 1 playlist · sent 1 play, 1 favorite")),
+                 qPrintable(syncedPhone.at(0).at(1).toString()));
+        const QVariantMap row = p.pc->devices().value(0).toMap();
+        QCOMPARE(row.value(QStringLiteral("name")).toString(), QStringLiteral("My phone"));
+        QVERIFY(row.value(QStringLiteral("paired")).toBool() && row.value(QStringLiteral("online")).toBool());
+        QVERIFY(row.value(QStringLiteral("last")).toLongLong() > 0);
+
+        // removals, asked for on the computer this time
+        p.b->setFavorite(phoneId(pc[0]), false);
+        p.a->deletePlaylist(list);
+        p.pc->syncNow(p.phone->deviceId());
+        QTRY_COMPARE(syncedPc.size(), 2);
+        QTRY_COMPARE(syncedPhone.size(), 2);
+        QVERIFY(syncedPc.at(1).at(2).toBool());
+        QVERIFY(!p.a->isFavorite(pc[0].id));
+        QCOMPARE(p.b->playlists()->count(), 0);
+
+        // both ask at the same moment: one of the calls wins, both libraries agree
+        p.a->setFavorite(pc[5].id, true);
+        p.b->recordPlay(phoneId(pc[4]), 1700005000);
+        p.pc->syncNow(p.phone->deviceId());
+        p.phone->syncNow(pcId);
+        QTRY_VERIFY_WITH_TIMEOUT(p.b->isFavorite(phoneId(pc[5])) && p.a->plays().size() == 3, 10000);
+
+        // still paired after a restart; the keys are nobody else's business
+        const QString dir = p.dirA;
+        const int before = p.pc->devices().size();
+        QTRY_VERIFY(!p.pc->devices().value(0).toMap().value(QStringLiteral("syncing")).toBool());
+        QCOMPARE(QFile::permissions(dir + QStringLiteral("/sync.json")) & (QFile::ReadGroup | QFile::ReadOther | QFile::WriteGroup | QFile::WriteOther),
+                 QFile::Permissions());
+        p.pc.reset();
+        p.pc = service(p.a.get(), dir, QStringLiteral("My computer"), false);
+        QVERIFY(p.pc->enabled());
+        QCOMPARE(p.pc->devices().size(), before);
+
+        // the phone forgets the computer: it says so
+        p.phone->forget(pcId);
+        QSignalSpy lost(p.pc.get(), &SyncService::syncFailed);
+        QTRY_VERIFY(p.pc->udpPort() > 0);
+        meet(p);
+        QTRY_VERIFY_WITH_TIMEOUT(!lost.isEmpty(), 10000);
+        QVERIFY(lost.at(0).at(1).toString().contains(QStringLiteral("not paired")));
+        QVERIFY(!p.pc->devices().value(0).toMap().value(QStringLiteral("error")).toString().isEmpty());
+    }
+
+    // A heart on one device shows up on the other without anybody asking for it.
+    void service_syncsByItself()
+    {
+        Pair p;
+        makePair(p, QStringLiteral("auto"));
+        if (QTest::currentTestFailed()) return;
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        QSignalSpy synced(p.pc.get(), &SyncService::synced);
+        p.phone->showCode(); // the other way round
+        p.pc->pair(p.phone->deviceId(), p.phone->code());
+        QTRY_VERIFY_WITH_TIMEOUT(synced.size() >= 1, 10000);
+        QTest::qWait(1500);
+        const int n = int(synced.size());
+        const Track t = p.a->tracks()->allTracks().at(2);
+        p.a->setFavorite(t.id, true);
+        QTRY_VERIFY_WITH_TIMEOUT(p.b->isFavorite(idOf(*p.b, t.title)), 20000);
+        QTRY_COMPARE(synced.size(), n + 1);
+        QVERIFY(!synced.last().at(2).toBool());
+        QTest::qWait(12000); // and then it is quiet: no sync answers a sync
+        QCOMPARE(synced.size(), n + 1);
+    }
+
+    // Garbage, strangers and people who guess.
+    void service_doesNotTalkToStrangers()
+    {
+        Pair p;
+        makePair(p, QStringLiteral("strangers"));
+        if (QTest::currentTestFailed()) return;
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        QUdpSocket udp;
+        udp.bind(QHostAddress::LocalHost, 0);
+        udp.writeDatagram("{\"kaiku\":\"hello\",\"id\":\"x\",\"name\":\"X\"}", QHostAddress::LocalHost, p.pc->udpPort());
+        QTRY_VERIFY(udp.hasPendingDatagrams());
+        QByteArray answer(2000, 0);
+        answer.resize(udp.readDatagram(answer.data(), answer.size()));
+        const int port = QJsonDocument::fromJson(answer).object().value(QStringLiteral("port")).toInt();
+        QVERIFY(port > 0);
+        const auto ask = [&](const QByteArray &bytes) {
+            QTcpSocket s;
+            s.connectToHost(QHostAddress::LocalHost, quint16(port));
+            s.write(bytes);
+            QDeadlineTimer t(3000);
+            while (s.state() != QAbstractSocket::UnconnectedState && !t.hasExpired())
+                QTest::qWait(10);
+            return s.state() == QAbstractSocket::UnconnectedState ? s.readAll() : QByteArray("still open");
+        };
+        const auto frame = [](char type, const QByteArray &b) {
+            QByteArray head(5, 0);
+            qToBigEndian(quint32(b.size()), head.data());
+            head[4] = type;
+            return head + b;
+        };
+        QVERIFY(ask("GET / HTTP/1.1\r\nHost: x\r\n\r\n").size() < 40);
+        QVERIFY(ask(frame('S', QByteArray(100, 'x'))).size() < 40);
+        QVERIFY(ask(frame('H', "{}")).size() < 40);
+        const QByteArray hello = "{\"kaiku\":\"sync\",\"v\":1,\"mode\":\"%1\",\"id\":\"x\",\"name\":\"X\",\"nonce\":\"\"}";
+        QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "sync"))).contains("unknown"));
+        QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "pair"))).contains("nocode"));
+        QVERIFY(ask(frame('H', QByteArray(hello).replace("\"v\":1", "\"v\":2"))).contains("version"));
+        // five wrong guesses use a code up
+        p.pc->showCode();
+        const QString code = p.pc->code();
+        for (int i = 0; i < 5; ++i) {
+            QCOMPARE(p.pc->code(), code);
+            QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "pair")) + frame('S', QByteArray(100, 'x'))).contains("code"));
+        }
+        QVERIFY(p.pc->code() != code && !p.pc->code().isEmpty());
+        p.pc->hideCode();
+        QCOMPARE(p.pc->devices().size(), 2); // the phone and X, neither paired
+        QVERIFY(!p.pc->devices().at(0).toMap().value(QStringLiteral("paired")).toBool());
+    }
+
+private:
+    struct Pair {
+        std::unique_ptr<Library> a, b; // the computer's, the phone's
+        std::unique_ptr<SyncService> pc, phone;
+        QString dirA, dirB;
+    };
+
+    static std::unique_ptr<SyncService> service(Library *lib, const QString &dir, const QString &name, bool mobile)
+    {
+        auto s = std::make_unique<SyncService>(lib, dir);
+        s->setPort(0);
+        s->setQuiet(true);
+        s->setMobile(mobile);
+        s->setDeviceName(name);
+        return s;
+    }
+
+    void makePair(Pair &p, const QString &name)
+    {
+        if (m_lib.isEmpty())
+            QSKIP("KAIKU_TEST_LIBRARY is not set");
+        const auto library = [&](const QString &side, const QString &leaveOut, QString &dir) {
+            QSettings().clear();
+            const QString music = m_work.filePath(name + side + QStringLiteral("/Music"));
+            QDirIterator it(m_lib, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                it.next();
+                if (!leaveOut.isEmpty() && it.fileName().contains(leaveOut))
+                    continue;
+                const QString to = music + it.filePath().mid(m_lib.size());
+                QDir().mkpath(QFileInfo(to).path());
+                QFile::copy(it.filePath(), to);
+            }
+            dir = m_work.filePath(name + side + QStringLiteral("/data"));
+            auto l = std::make_unique<Library>(dir);
+            l->addFolderPath(music);
+            return l;
+        };
+        p.a = library(QStringLiteral("-pc"), QString(), p.dirA);
+        p.b = library(QStringLiteral("-phone"), QStringLiteral("mp3-song"), p.dirB); // one song less
+        QTRY_VERIFY_WITH_TIMEOUT(!p.a->scanning() && p.a->tracks()->totalCount() > 6, 15000);
+        QTRY_COMPARE_WITH_TIMEOUT(p.b->tracks()->totalCount(), p.a->tracks()->totalCount() - 1, 15000);
+        QTRY_VERIFY(!p.b->scanning());
+        p.pc = service(p.a.get(), p.dirA, QStringLiteral("My computer"), false);
+        p.phone = service(p.b.get(), p.dirB, QStringLiteral("My phone"), true);
+    }
+
+    void meet(Pair &p)
+    {
+        QVERIFY(p.pc->askAddress(QStringLiteral("127.0.0.1:%1").arg(p.phone->udpPort())));
+        QTRY_COMPARE(p.pc->devices().size(), 1);
+        QTRY_COMPARE(p.phone->devices().size(), 1);
+    }
+
+    static qint64 idOf(const Library &lib, const QString &title)
+    {
+        for (const Track &t : const_cast<Library &>(lib).tracks()->allTracks())
+            if (t.title == title)
+                return t.id;
+        return 0;
+    }
+
+    static QStringList titles(Library &lib, const QString &playlist)
+    {
+        QStringList out;
+        const SyncState s = lib.syncState();
+        for (const auto &l : s.lists)
+            if (l.name == playlist)
+                for (qint64 id : l.songs)
+                    out << lib.trackById(id).title;
+        return out;
+    }
+
+    QTemporaryDir m_work;
+    QString m_lib;
+};
+
+QTEST_MAIN(TestSync)
+#include "tst_sync.moc"

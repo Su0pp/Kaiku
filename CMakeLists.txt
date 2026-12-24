@@ -134,6 +134,10 @@ add_library(kaiku_core STATIC
     src/Lyrics.cpp
     src/Romanizer.cpp
     src/WordSync.cpp
+    src/SyncMerge.cpp
+    src/SyncChannel.cpp
+    src/SyncService.cpp
+    src/LibrarySync.cpp
     src/AppFont.cpp
     src/HostPath.cpp
     src/UpdateChecker.cpp
@@ -199,7 +203,8 @@ endif()
 
 set(KAIKU_QML
     GlobalSearch.qml RenamePopup.qml Toast.qml AppShortcut.qml ShortcutsPage.qml DuplicatesPopup.qml LyricsEditor.qml RomanEditor.qml WaveSlider.qml OutputPopup.qml BulkTagsPopup.qml EqualizerPopup.qml VisualizerChoices.qml MiniPlayer.qml SpeedPopup.qml
-    StoragePrompt.qml BottomNav.qml Main.qml Theme.qml Icon.qml IconButton.qml PlayButton.qml PillButton.qml
+    StoragePrompt.qml
+    SyncSettings.qml BottomNav.qml Main.qml Theme.qml Icon.qml IconButton.qml PlayButton.qml PillButton.qml
     Sidebar.qml TrackRow.qml PlayerBar.qml EmptyState.qml
     WheelScroll.qml CoverImage.qml MenuEntry.qml AppDialog.qml SheetPopup.qml YearPage.qml AlphaScroller.qml AppLogo.qml AppToolTip.qml SelectionBar.qml TrackMenu.qml PlaylistPicker.qml TagEditor.qml
     TrackList.qml AlbumCard.qml CardGrid.qml

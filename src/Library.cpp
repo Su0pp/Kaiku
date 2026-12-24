@@ -31,7 +31,7 @@ Library::Library(const QString &dataDir, QObject *parent)
     loadSmart();
     m_dbPath = QDir(dataDir).filePath(QStringLiteral("library.db"));
 
-    if (!m_db.open(m_dbPath, QStringLiteral("kaiku-main")))
+    if (!m_db.open(m_dbPath, QStringLiteral("kaiku-main-%1").arg(quintptr(this), 0, 16)))
         qWarning("Library: cannot open database %s: %s", qPrintable(m_dbPath), qPrintable(m_db.lastError()));
 
     QSettings settings;
@@ -627,6 +627,7 @@ void Library::movePlaylistTrack(qint64 playlistId, int from, int to)
     ids.move(from, to);
     if (!m_db.setPlaylistTracks(playlistId, ids))
         return;
+    reloadPlaylists(); // the first cover may be another one now; and sync wants to know
     if (m_detailKind == DetailKind::Playlist && m_detailId == playlistId)
         refreshDetail();
 }

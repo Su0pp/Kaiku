@@ -312,11 +312,15 @@ public:
     Q_INVOKABLE QVariantMap backupRestore(const QString &file);  // adds what is missing, never removes
     // A file URL for a save dialog to start from: the Music or Documents folder plus a name.
     Q_INVOKABLE QUrl suggestedFile(const QString &where, const QString &name) const;
-    class Matcher;
     Q_INVOKABLE bool allInstrumental(const QVariantList &trackIds) const;
     Q_INVOKABLE bool isFavorite(qint64 trackId) const { return m_favoriteSet.contains(trackId); }
     Q_INVOKABLE void setFavorite(qint64 trackId, bool on);
     Q_INVOKABLE void toggleFavorite(qint64 trackId) { setFavorite(trackId, !isFavorite(trackId)); }
+
+    // --- sync with your other devices (LibrarySync.cpp, SyncService) ----------
+    SyncState syncState() const;
+    // Takes over what a sync decided, all of it or nothing; `made` gets the ids of new playlists.
+    bool applySync(const SyncChanges &changes, SyncMerge::Made *made);
 
     // --- playlists -----------------------------------------------------------
     Q_INVOKABLE qint64 createPlaylist(const QString &name); // returns the id, 0 on failure

@@ -14,6 +14,7 @@
 #include "Equalizer.h"
 #include "LyricsFetcher.h"
 #include "LyricsIndex.h"
+#include "SyncService.h"
 #include "UpdateChecker.h"
 #include "MusicBrainz.h"
 #include "SpectrumAnalyzer.h"
@@ -197,6 +198,7 @@ int main(int argc, char *argv[])
 #ifdef Q_OS_ANDROID
     WidgetLyrics widgetLyrics(&lyrics, &appSettings); // the line being sung, for the home-screen widget
 #endif
+    SyncService deviceSync(&library, dataDir); // plays, favorites and playlists with your other devices
     UpdateChecker updates(UpdateChecker::thisBuild());
     LyricsIndex lyricsIndex(dataDir); // the search box also looks in the lyrics
     lyricsIndex.setTracks([&library] { return library.tracks()->allTracks(); });
@@ -275,6 +277,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("lyricsFetcher"), &lyricsFetcher);
     engine.rootContext()->setContextProperty(QStringLiteral("lyricsIndex"), &lyricsIndex);
     engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
+    engine.rootContext()->setContextProperty(QStringLiteral("deviceSync"), &deviceSync);
     if (!parser.isSet(shotOpt))
         QTimer::singleShot(8000, &updates, &UpdateChecker::checkIfDue); // not while starting
     engine.rootContext()->setContextProperty(QStringLiteral("coverFetcher"), &coverFetcher);
