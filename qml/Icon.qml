@@ -77,14 +77,14 @@ Item {
         id: glyph
 
         Shape {
-            width: 24
-            height: 24
-            scale: root.size / 24
-            transformOrigin: Item.TopLeft
+            // drawn at its real size: scaling a finished 24 px picture blurs it and makes equal parts unequal
+            width: root.size
+            height: root.size
             layer.enabled: true
             layer.samples: 4
 
             ShapePath {
+                scale: Qt.size(root.size / 24, root.size / 24)
                 fillColor: root.color
                 strokeColor: "transparent"
                 fillRule: ShapePath.WindingFill
@@ -95,13 +95,42 @@ Item {
         }
     }
 
+    // Two plain bars, a whole number of screen pixels wide and apart, so they always look the same however the button
+    // is placed (as a drawn outline one could come out a pixel wider than the other).
+    Component {
+        id: pauseGlyph
+
+        Item {
+            readonly property real dpr: Screen.devicePixelRatio
+            function whole(v) { return Math.max(1, Math.round(v * dpr)) / dpr }
+            readonly property real bar: whole(root.size / 6)
+            readonly property real gap: whole(root.size / 6)
+            readonly property real tall: whole(root.size * 14 / 24)
+            width: root.size
+            height: root.size
+            Repeater {
+                model: 2
+                delegate: Rectangle {
+                    required property int index
+                    objectName: "pauseBar"
+                    x: Math.round((root.size - 2 * parent.bar - parent.gap) / 2 * parent.dpr) / parent.dpr + index * (parent.bar + parent.gap)
+                    y: Math.round((root.size - parent.tall) / 2 * parent.dpr) / parent.dpr
+                    width: parent.bar
+                    height: parent.tall
+                    color: root.color
+                    antialiasing: false
+                }
+            }
+        }
+    }
+
     Loader {
         id: glyphLoader
-        sourceComponent: glyph
+        sourceComponent: root.name === "pause" ? pauseGlyph : glyph
     }
 
     onNameChanged: {
         glyphLoader.sourceComponent = null
-        glyphLoader.sourceComponent = glyph
+        glyphLoader.sourceComponent = name === "pause" ? pauseGlyph : glyph
     }
 }

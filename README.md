@@ -328,7 +328,7 @@ data/           icon, desktop entry, AppStream metadata
 packaging/      Arch PKGBUILD
 tools/          Android build helpers, test library generator
 tests/          tst_core, tst_lyrics, tst_ui
-docs/           development notes (the full feature history)
+docs/           screenshots
 ```
 
 ## Continuous integration

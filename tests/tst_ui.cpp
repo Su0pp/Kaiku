@@ -1051,7 +1051,7 @@ private slots:
         }
         const QPoint at = centerOf(close);
         clickNamed("queueClose");
-        QTest::qWaitFor([&] { return !named("queuePanel")->isVisible(); }, 3000);
+        (void)QTest::qWaitFor([&] { return !named("queuePanel")->isVisible(); }, 3000);
         if (named("queuePanel")->isVisible()) { // (it only failed on GitHub's machines: say what was going on)
             QStringList under;
             std::function<void(QQuickItem *)> walk = [&](QQuickItem *it) {
@@ -2368,8 +2368,10 @@ private slots:
         go("home");
         const QVector<QQuickItem *> cards = homeCards("addedRow");
         QVERIFY(!cards.isEmpty());
-        // the row sits low on the page: scroll it into view, above the player bar
-        named("homePage")->property("flick").value<QQuickItem *>()->setProperty("contentY", 400);
+        // the row sits low on the page: scroll it to the end, never past it (it would glide back while we click, and the
+        // top of the card could be outside the page)
+        QQuickItem *flick = named("homePage")->property("flick").value<QQuickItem *>();
+        flick->setProperty("contentY", qMax(0.0, flick->property("contentHeight").toReal() - flick->height()));
         QTest::qWait(100);
         const QString title = cards.first()->property("title").toString();
         // the round play button on the card plays the album
@@ -2381,7 +2383,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(m_player->hasCurrent(), 3000);
         QCOMPARE(m_window->property("section").toString(), QStringLiteral("home"));
         // a click on the card opens it
-        QTest::mouseClick(m_window, Qt::LeftButton, {}, cards.first()->mapToScene(QPointF(88, 60)).toPoint());
+        // (in the middle of what shows of it above its play button)
+        const qreal pageTop = flick->mapToScene(QPointF(0, 0)).y(), cardTop = cards.first()->mapToScene(QPointF(0, 0)).y();
+        const qreal playTop = play->mapToScene(QPointF(0, 0)).y();
+        QVERIFY2(playTop - qMax(pageTop, cardTop) > 20, "the card should be in view");
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, QPointF(cards.first()->mapToScene(QPointF(60, 0)).x(), (qMax(pageTop, cardTop) + playTop) / 2).toPoint());
         QTRY_COMPARE_WITH_TIMEOUT(m_window->property("route").toMap().value("type").toString(), QStringLiteral("album"), 2000);
         QCOMPARE(m_library->albumInfo(m_window->property("route").toMap().value("key").toString()).value("title").toString(), title);
         clickNamed("backButton");

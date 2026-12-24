@@ -13,3 +13,6 @@
 .vscode/
 .idea/
 *.user
+
+# working notes, kept locally
+/docs/development-notes.md
