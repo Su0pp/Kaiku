@@ -134,6 +134,7 @@ add_library(kaiku_core STATIC
     src/Lyrics.cpp
     src/Romanizer.cpp
     src/WordSync.cpp
+    src/AppFont.cpp
     src/HostPath.cpp
     src/UpdateChecker.cpp
     src/LyricsIndex.cpp
@@ -173,6 +174,12 @@ if(NOT ANDROID)
     target_link_libraries(kaiku_core PUBLIC Qt6::DBus)
 endif()
 target_compile_options(kaiku_core PRIVATE -Wall -Wextra)
+# the interface's font, for where it is not installed (made by tools/make-fonts.py)
+qt_add_resources(kaiku_core "fonts"
+    PREFIX "/fonts"
+    BASE data/fonts
+    FILES data/fonts/GoogleSans-Regular.ttf data/fonts/GoogleSans-Medium.ttf data/fonts/GoogleSans-Bold.ttf
+)
 # tables for writing lyrics in Latin letters (made by tools/make-romanize-data.py)
 qt_add_resources(kaiku_core "romanize"
     PREFIX "/romanize"

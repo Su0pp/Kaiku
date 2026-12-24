@@ -303,7 +303,7 @@ private slots:
             return QTest::qWaitFor([&] { return !u.checking(); }, 5000);
         };
         {
-            UpdateChecker u({QStringLiteral("0.1.0"), {}, {}});
+            UpdateChecker u({QStringLiteral("0.1.0"), {}, {}, false});
             u.setBaseUrl(srv.url());
             QSignalSpy found(&u, &UpdateChecker::found);
             status = 404; // nothing released yet
@@ -331,7 +331,7 @@ private slots:
             u.setEnabled(true);
             QTRY_VERIFY(u.available());
         }
-        UpdateChecker n({QStringLiteral("0.1.0"), QStringLiteral("nightly"), QStringLiteral("abc123")});
+        UpdateChecker n({QStringLiteral("0.1.0"), QStringLiteral("nightly"), QStringLiteral("abc123"), true});
         n.setBaseUrl(srv.url());
         tag = QStringLiteral("nightly");
         commit = QStringLiteral("abc123");
@@ -341,6 +341,7 @@ private slots:
         commit = QStringLiteral("def456");
         QVERIFY(check(n));
         QVERIFY(n.available());
+        QVERIFY(n.hint().contains(QStringLiteral("flatpak update")));
     }
 
     void wordSync_tapsMoveOnAndCanBeTakenBack()

@@ -48,6 +48,8 @@
 #include <QTemporaryDir>
 #include <QWheelEvent>
 #include <QQmlComponent>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QtTest>
@@ -296,7 +298,7 @@ private slots:
         m_index = new LyricsIndex(m_work.filePath(QStringLiteral("data")), this);
         m_index->setTracks([this] { return m_library->tracks()->allTracks(); });
         m_engine->rootContext()->setContextProperty(QStringLiteral("lyricsIndex"), m_index);
-        m_updates = new UpdateChecker({QStringLiteral("0.1.0"), {}, {}}, this);
+        m_updates = new UpdateChecker({QStringLiteral("0.1.0"), {}, {}, false}, this);
         m_updates->setBaseUrl(QStringLiteral("http://127.0.0.1:1"));
         m_engine->rootContext()->setContextProperty(QStringLiteral("updates"), m_updates);
         m_engine->rootContext()->setContextProperty(QStringLiteral("spectrum"), m_spectrum);
@@ -4030,6 +4032,26 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(home->property("color").value<QColor>(), standard, 2000);
         m_appSettings->setCoverTheme(true);
         QTRY_COMPARE_WITH_TIMEOUT(home->property("color").value<QColor>(), m_coverTheme->container(), 3000);
+    }
+
+    void font_bundledOneHasTheThreeWeights()
+    {
+        for (const auto &[style, weight] : {std::pair{"Regular", QFont::Normal}, {"Medium", QFont::Medium}, {"Bold", QFont::Bold}}) {
+            const int id = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/GoogleSans-%1.ttf").arg(QLatin1String(style)));
+            QVERIFY(id >= 0);
+            QVERIFY2(QFontDatabase::applicationFontFamilies(id).contains(QStringLiteral("Google Sans")), qPrintable(QFontDatabase::applicationFontFamilies(id).join(',')));
+            QCOMPARE(QFontDatabase::weight(QStringLiteral("Google Sans"), QString::fromLatin1(style)), int(weight));
+        }
+        QFont f(QStringLiteral("Google Sans"));
+        f.setPixelSize(100);
+        QVector<qreal> widths;
+        for (QFont::Weight w : {QFont::Normal, QFont::Medium, QFont::Bold}) {
+            f.setWeight(w);
+            QCOMPARE(QFontInfo(f).family(), QStringLiteral("Google Sans"));
+            widths << QFontMetricsF(f).horizontalAdvance(QStringLiteral("Continue listening"));
+        }
+        QVERIFY(widths.at(0) < widths.at(1) && widths.at(1) < widths.at(2)); // three real cuts, none made up
+        QFontDatabase::removeAllApplicationFonts();
     }
 
     void updateNotice_showsUntilItIsClosed()

@@ -1,6 +1,7 @@
 #include "UpdateChecker.h"
 
 #include <QDateTime>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
@@ -31,7 +32,7 @@ QVersionNumber number(QString v)
 
 UpdateChecker::Build UpdateChecker::thisBuild()
 {
-    return {QStringLiteral(KAIKU_VERSION), QStringLiteral(KAIKU_CHANNEL), QStringLiteral(KAIKU_COMMIT)};
+    return {QStringLiteral(KAIKU_VERSION), QStringLiteral(KAIKU_CHANNEL), QStringLiteral(KAIKU_COMMIT), QFile::exists(QStringLiteral("/.flatpak-info"))};
 }
 
 UpdateChecker::UpdateChecker(const Build &build, QObject *parent) : QObject(parent), m_build(build)
@@ -45,6 +46,11 @@ bool UpdateChecker::newer(const QString &a, const QString &b)
 {
     const QVersionNumber x = number(a), y = number(b);
     return !x.isNull() && !y.isNull() && x > y;
+}
+
+QString UpdateChecker::hint() const
+{
+    return m_build.flatpak ? tr("Run “flatpak update” to get it.") : QString();
 }
 
 QString UpdateChecker::current() const

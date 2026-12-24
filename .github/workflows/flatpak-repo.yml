@@ -1,0 +1,79 @@
+# Publishes the Flatpak repository that `flatpak update` gets new versions of Kaiku from, as this repository's GitHub
+# Pages site. It is made from the Flatpaks of the newest nightly and the newest numbered release. The Build workflow
+# starts it after each release; it can also be started by hand (Actions -> Flatpak repository -> Run workflow).
+#
+# Needs one setting: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions".
+name: Flatpak repository
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Is GitHub Pages switched on?
+        id: pages
+        run: |
+          if [ "$(gh api "repos/$GH_REPO/pages" --jq .build_type 2>/dev/null)" = workflow ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::GitHub Pages is off, so 'flatpak update' cannot find new versions. Set Settings -> Pages -> Source to 'GitHub Actions' and run this workflow again."
+          fi
+
+      # actions/checkout cannot fetch SHA-256 repositories yet, so check out with plain git (works for SHA-1 too)
+      - name: Check out
+        if: steps.pages.outputs.on
+        shell: bash
+        run: |
+          format=sha1
+          [ "${#GITHUB_SHA}" -eq 64 ] && format=sha256
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q --object-format="$format" "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" \
+              fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - name: Make the repository
+        if: steps.pages.outputs.on
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak ostree
+          mkdir nightly stable
+          gh release download nightly --pattern '*.flatpak' --dir nightly || true
+          gh release download --pattern '*.flatpak' --dir stable || true   # the newest one that is not a pre-release
+          bundles=()
+          for branch in nightly stable; do
+            for f in "$branch"/*.flatpak; do [ -f "$f" ] && bundles+=("$branch=$f"); done
+          done
+          [ "${#bundles[@]}" -gt 0 ] || { echo "::error::No release has a Flatpak"; exit 1; }
+          packaging/flatpak/make-repo.sh site "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}" "${bundles[@]}"
+          du -sh site
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.pages.outputs.on
+        with:
+          path: site
+
+      - uses: actions/deploy-pages@v4
+        id: deploy
+        if: steps.pages.outputs.on

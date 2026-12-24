@@ -966,7 +966,7 @@ ApplicationWindow {
     Connections {
         target: updates
         function onFound(name) {
-            toast.show(updates.message, qsTr("Show"), () => Qt.openUrlExternally(updates.page), 15000)
+            toast.show((updates.message + " " + updates.hint).trim(), qsTr("Show"), () => Qt.openUrlExternally(updates.page), 15000)
         }
     }
     // (the lyrics panel shows this itself; the phone has none)

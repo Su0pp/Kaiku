@@ -21,12 +21,14 @@ class UpdateChecker : public QObject
     Q_PROPERTY(QUrl page READ page NOTIFY changed)             // where to get it
     Q_PROPERTY(bool checking READ checking NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)    // the outcome of the last check, for the settings page
+    Q_PROPERTY(QString hint READ hint CONSTANT)                // how to get it, where that is one command (Flatpak)
     Q_PROPERTY(QString current READ current CONSTANT)          // what this is: "0.1.0" / "0.1.0 (nightly 1a2b3c4)"
 
 public:
     struct Build
     {
         QString version, channel, commit;
+        bool flatpak = false;
     };
     static Build thisBuild();
     explicit UpdateChecker(const Build &build, QObject *parent = nullptr);
@@ -38,6 +40,7 @@ public:
     QUrl page() const { return m_page; }
     bool checking() const { return m_reply != nullptr; }
     QString message() const { return m_message; }
+    QString hint() const;
     QString current() const;
 
     // Is version a newer than b? "v" in front does not matter, 0.10 is newer than 0.9.

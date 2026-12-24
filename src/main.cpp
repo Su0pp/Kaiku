@@ -37,6 +37,7 @@
 #include "MediaControls.h"
 #include "PlayTracker.h"
 #include "Player.h"
+#include "AppFont.h"
 #include "ReplayGain.h"
 #include "Shortcuts.h"
 
@@ -85,6 +86,7 @@ int main(int argc, char *argv[])
     app.setApplicationVersion(QStringLiteral(KAIKU_VERSION));
     QGuiApplication::setDesktopFileName(kaikuDesktopId());
     QQuickStyle::setStyle(QStringLiteral("Basic"));
+    AppFont::ensure();
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Kaiku - a local-library music player"));

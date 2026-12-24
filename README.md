@@ -128,7 +128,7 @@ Optional at runtime (desktop):
 | `ffmpeg` | ReplayGain scanning |
 | `fpcalc` (Chromaprint) | identify by sound |
 
-The UI uses the **Google Sans** font if it is installed, and falls back to the default sans-serif otherwise.
+The UI uses the **Google Sans** font. It comes with Kaiku; an installed copy is used if there is one.
 
 ## Installing
 
@@ -136,11 +136,14 @@ Ready-made builds are attached to each [release](https://github.com/Su0pp/Kaiku/
 [Nightly](https://github.com/Su0pp/Kaiku/releases/tag/nightly) pre-release is always the latest code that built and
 passed the tests; numbered releases are the steadier choice.
 
-- **Flatpak** (any distribution): download `kaiku.flatpak`, then
+- **Flatpak** (any distribution): install it from Kaiku's own Flatpak repository, and `flatpak update` keeps it up to
+  date:
   ```sh
-  flatpak install --user kaiku.flatpak
+  flatpak install --user https://su0pp.github.io/Kaiku/kaiku-nightly.flatpakref
   flatpak run io.github.su0pp.Kaiku
   ```
+  For the numbered releases, use `kaiku-stable.flatpakref` instead. The `.flatpak` file of a release works too:
+  `flatpak install --user kaiku-*.flatpak`.
   It comes with everything the optional features need (yt-dlp, ffmpeg, fpcalc), which makes it large.
   The Flatpak can read your Music and Downloads folders. To give it another folder:
   `flatpak override --user --filesystem=/path/to/music io.github.su0pp.Kaiku`.
@@ -351,6 +354,9 @@ with the key that `tools/android-install.sh` made, so they can replace each othe
 (Settings > Secrets and variables > Actions). Without it every APK has a new throwaway key. Keep a copy of the file:
 if it is lost, the app has to be uninstalled once more.
 
+After a release, a second workflow, [Flatpak repository](.github/workflows/flatpak-repo.yml), publishes the Flatpaks as a
+repository on GitHub Pages. It needs Settings > Pages > Source set to "GitHub Actions".
+
 To make a numbered release, push a version tag: `git tag v0.1.0 && git push origin v0.1.0`.
 
 ## License
@@ -361,3 +367,6 @@ The romanization tables in `data/romanize/` are made by `tools/make-romanize-dat
 [its own free licence](data/romanize/COPYING.ipadic)), [pykakasi](https://codeberg.org/miurahr/pykakasi)
 (GPL-3.0-or-later, from KAKASI) for single kanji and [pypinyin](https://github.com/mozillazg/python-pinyin) (MIT) for
 Chinese.
+
+The Google Sans font in `data/fonts/` is under the [SIL Open Font License](data/fonts/OFL.txt); `tools/make-fonts.py`
+makes the files from the original.

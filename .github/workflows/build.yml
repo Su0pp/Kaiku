@@ -2,6 +2,7 @@
 # and the Android APK. When all three pass:
 #   - a push to main updates the "Nightly" pre-release (tag "nightly") with that Flatpak and APK
 #   - a version tag (v1.2.3) makes a release of its own with them
+#   - and the Flatpak repository behind `flatpak update` is made again (see flatpak-repo.yml)
 #
 # Android signing: Android only installs an update signed with the same key as the installed app. To sign with your
 # own key, add these repository secrets (Settings -> Secrets and variables -> Actions):
@@ -110,8 +111,21 @@ jobs:
         with:
           bundle: kaiku.flatpak
           manifest-path: packaging/flatpak/io.github.su0pp.Kaiku.yml
+          branch: ${{ startsWith(github.ref, 'refs/tags/v') && 'stable' || github.ref == 'refs/heads/main' && 'nightly' || 'test' }}
           cache-key: flatpak-builder-${{ github.sha }}
           upload-artifact: false
+
+      # the same bundle again, but it knows where updates come from, so one installed by hand is updated too
+      - name: Add the update address
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          BRANCH: ${{ startsWith(github.ref, 'refs/tags/v') && 'stable' || 'nightly' }}
+        run: |
+          rm -f kaiku.flatpak
+          flatpak build-bundle repo kaiku.flatpak io.github.su0pp.Kaiku "$BRANCH" \
+            --repo-url="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/repo/" \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 
       - uses: actions/upload-artifact@v4
         with:
@@ -221,6 +235,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: write   # to start flatpak-repo.yml
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -255,3 +270,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "Kaiku ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+
+      - name: Update the Flatpak repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run flatpak-repo.yml --ref main

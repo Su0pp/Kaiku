@@ -567,7 +567,7 @@ Item {
                 }
                 SettingsRow {
                     text: qsTr("Kaiku %1").arg(updates.current)
-                    hint: updates.checking ? qsTr("Checking…") : updates.message
+                    hint: updates.checking ? qsTr("Checking…") : updates.page.toString().length > 0 ? (updates.message + " " + updates.hint).trim() : updates.message
                     PillButton {
                         objectName: "updatesShow"
                         visible: updates.page.toString().length > 0
