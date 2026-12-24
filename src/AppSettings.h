@@ -39,6 +39,8 @@ class AppSettings : public QObject
     Q_PROPERTY(QString discordClientId READ discordClientId WRITE setDiscordClientId NOTIFY changed)
     Q_PROPERTY(QString discordStatus READ discordStatus NOTIFY changed) // what the Discord line says is going on (set by the app)
     Q_PROPERTY(bool discordCover READ discordCover WRITE setDiscordCover NOTIFY changed)
+    // when the queue ends, songs from the library that go with it play on (see Autoplay)
+    Q_PROPERTY(bool autoplay READ autoplay WRITE setAutoplay NOTIFY changed)
     Q_PROPERTY(bool sidebarCollapsed READ sidebarCollapsed WRITE setSidebarCollapsed NOTIFY changed)
     Q_PROPERTY(bool resumeOnHeadphones READ resumeOnHeadphones WRITE setResumeOnHeadphones NOTIFY changed)
     // the mini player stays above other windows (a compositor may ignore this)
@@ -81,6 +83,8 @@ public:
     void setDiscordCover(bool on) { set(m_discordCover, on, "discordCover"); }
     QString discordClientId() const { return m_discordClientId; }
     void setDiscordClientId(const QString &id);
+    bool autoplay() const { return m_autoplay; }
+    void setAutoplay(bool on) { set(m_autoplay, on, "autoplay"); }
     bool sidebarCollapsed() const { return m_sidebarCollapsed; }
     void setSidebarCollapsed(bool on) { set(m_sidebarCollapsed, on, "sidebarCollapsed"); }
     bool resumeOnHeadphones() const { return m_resumeOnHeadphones; }
@@ -109,6 +113,7 @@ private:
     bool m_noticeBackgroundOnly = true;
     bool m_widgetLyrics = false;
     bool m_coverTheme = true;
+    bool m_autoplay = true;
     bool m_sidebarCollapsed = false;
     bool m_discordPresence = false;
     bool m_discordCover = true;

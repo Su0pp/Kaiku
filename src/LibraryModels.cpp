@@ -105,6 +105,9 @@ QVector<Artist> buildArtists(const QVector<Track> &tracks)
         QSet<QString> albums;
     };
     QHash<QString, Acc> groups;
+    QHash<QString, int> albumSizes;
+    for (const Track &t : tracks)
+        ++albumSizes[t.albumKey()];
 
     for (const Track &t : tracks) {
         // a song with several credited artists counts for each of them
@@ -128,6 +131,7 @@ QVector<Artist> buildArtists(const QVector<Track> &tracks)
     for (auto it = groups.begin(); it != groups.end(); ++it) {
         Artist a = it->artist;
         a.albumCount = int(it->albums.size());
+        a.singleCount = int(std::count_if(it->albums.cbegin(), it->albums.cend(), [&](const QString &k) { return albumSizes.value(k) == 1; }));
         a.searchKey = TrackModel::normalize(a.name);
         out.append(std::move(a));
     }
@@ -166,6 +170,7 @@ QVariant AlbumModel::data(const QModelIndex &index, int role) const
     case TrackCountRole:   return a.trackCount;
     case DurationRole:     return a.durationMs;
     case CoverTrackIdRole: return a.coverTrackId;
+    case SingleRole:       return a.single();
     default:               return {};
     }
 }
@@ -180,6 +185,7 @@ QHash<int, QByteArray> AlbumModel::roleNames() const
         {TrackCountRole, "trackCount"},
         {DurationRole, "duration"},
         {CoverTrackIdRole, "coverTrackId"},
+        {SingleRole, "single"},
     };
 }
 
@@ -193,20 +199,37 @@ void AlbumModel::setFilter(const QString &text)
     emit filterChanged();
 }
 
+void AlbumModel::setKind(const QString &kind)
+{
+    const QString k = kind == QLatin1String("albums") || kind == QLatin1String("singles") ? kind : QStringLiteral("all");
+    if (k == m_kind)
+        return;
+    m_kind = k;
+    rebuildView();
+    emit kindChanged();
+    emit countChanged(); // kindCount
+}
+
 void AlbumModel::setAlbums(QVector<Album> albums)
 {
     m_all = std::move(albums);
+    const int singles = int(std::count_if(m_all.cbegin(), m_all.cend(), [](const Album &a) { return a.single(); }));
+    const bool changed = singles != m_singles;
+    m_singles = singles;
     rebuildView();
+    if (changed)
+        emit countChanged();
 }
 
 void AlbumModel::rebuildView()
 {
     QVector<Album> view;
-    if (m_terms.isEmpty()) {
+    if (m_terms.isEmpty() && m_kind == QLatin1String("all")) {
         view = m_all;
     } else {
+        const bool all = m_kind == QLatin1String("all"), singles = m_kind == QLatin1String("singles");
         for (const Album &a : std::as_const(m_all)) {
-            if (matchesAll(a.searchKey, m_terms))
+            if ((all || a.single() == singles) && (m_terms.isEmpty() || matchesAll(a.searchKey, m_terms)))
                 view.append(a);
         }
     }
@@ -241,6 +264,7 @@ QVariant ArtistModel::data(const QModelIndex &index, int role) const
     case KeyRole:          return a.key;
     case NameRole:         return a.name;
     case AlbumCountRole:   return a.albumCount;
+    case SingleCountRole:  return a.singleCount;
     case TrackCountRole:   return a.trackCount;
     case CoverTrackIdRole: return a.coverTrackId;
     default:               return {};
@@ -253,6 +277,7 @@ QHash<int, QByteArray> ArtistModel::roleNames() const
         {KeyRole, "artistKey"},
         {NameRole, "name"},
         {AlbumCountRole, "albumCount"},
+        {SingleCountRole, "singleCount"},
         {TrackCountRole, "trackCount"},
         {CoverTrackIdRole, "coverTrackId"},
     };

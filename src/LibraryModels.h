@@ -20,12 +20,14 @@ struct Album {
     qint64 durationMs = 0;
     qint64 coverTrackId = 0; // a track of this album to take the cover from, 0 = none
     QString searchKey;
+    bool single() const { return trackCount == 1; } // one song: a single, more: an album
 };
 
 struct Artist {
     QString key;       // Track::artistKey(), may be empty ("Unknown Artist")
     QString name;      // key, or "Unknown Artist"
-    int albumCount = 0;
+    int albumCount = 0;  // albums and singles
+    int singleCount = 0; // the singles among them
     int trackCount = 0;
     qint64 coverTrackId = 0;
     QString searchKey;
@@ -46,6 +48,10 @@ class AlbumModel : public QAbstractListModel
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(int count READ count NOTIFY countChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countChanged)
+    // what is shown: "all", "albums" (two songs or more) or "singles" (one song)
+    Q_PROPERTY(QString kind READ kind WRITE setKind NOTIFY kindChanged)
+    Q_PROPERTY(int kindCount READ kindCount NOTIFY countChanged) // how many there are of that kind, whatever the search
+    Q_PROPERTY(int singleCount READ singleCount NOTIFY countChanged)
 public:
     enum Role {
         KeyRole = Qt::UserRole + 1,
@@ -55,6 +61,7 @@ public:
         TrackCountRole,
         DurationRole,
         CoverTrackIdRole,
+        SingleRole,
     };
 
     explicit AlbumModel(QObject *parent = nullptr);
@@ -67,6 +74,10 @@ public:
     void setFilter(const QString &text);
     int count() const { return int(m_view.size()); }
     int totalCount() const { return int(m_all.size()); }
+    QString kind() const { return m_kind; }
+    void setKind(const QString &kind);
+    int singleCount() const { return m_singles; }
+    int kindCount() const { return m_kind == QLatin1String("singles") ? m_singles : m_kind == QLatin1String("albums") ? totalCount() - m_singles : totalCount(); }
 
     // [{letter, row}] for the A-Z scroll bar (see TrackModel::letterIndex); albums are in title order
     Q_INVOKABLE QVariantList letterIndex() const;
@@ -78,12 +89,15 @@ public:
 signals:
     void filterChanged();
     void countChanged();
+    void kindChanged();
 
 private:
     void rebuildView();
 
     QVector<Album> m_all;
     QVector<Album> m_view;
+    QString m_kind = QStringLiteral("all");
+    int m_singles = 0;
     QString m_filter;
     QStringList m_terms;
 };
@@ -99,6 +113,7 @@ public:
         KeyRole = Qt::UserRole + 1,
         NameRole,
         AlbumCountRole,
+        SingleCountRole,
         TrackCountRole,
         CoverTrackIdRole,
     };

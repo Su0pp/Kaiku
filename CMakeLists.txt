@@ -122,6 +122,7 @@ add_library(kaiku_core STATIC
     src/LibraryPortable.cpp
     src/LibraryFolders.cpp
     src/PlayTracker.cpp
+    src/Autoplay.cpp
     src/Player.cpp
     src/Lyrics.cpp
     src/Romanizer.cpp

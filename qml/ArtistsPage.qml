@@ -16,7 +16,7 @@ Item {
             side: GridView.view.cellWidth
             coverTrackId: model.coverTrackId
             title: model.name
-            subtitle: model.albumCount === 1 ? qsTr("1 album") : qsTr("%1 albums").arg(model.albumCount)
+            subtitle: Theme.releases(model.albumCount, model.singleCount)
             circle: true
             fallbackIcon: "person"
             showPlay: true

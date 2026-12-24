@@ -143,7 +143,8 @@ QVariantMap Library::stats() const
     }
 
     return {{QStringLiteral("songs"), int(tracks.size())},
-            {QStringLiteral("albums"), m_albums->totalCount()},
+            {QStringLiteral("albums"), m_albums->totalCount() - m_albums->singleCount()},
+            {QStringLiteral("singles"), m_albums->singleCount()},
             {QStringLiteral("artists"), m_artists->totalCount()},
             {QStringLiteral("durationMs"), duration},
             {QStringLiteral("sizeBytes"), bytes},
@@ -215,8 +216,10 @@ QVariantList Library::topArtists(int limit) const
     return toList(rows, limit);
 }
 
-QVariantMap Library::yearInReview(int year) const
+QVariantMap Library::yearInReview(int year, int month) const
 {
+    if (month < 1 || month > 12)
+        month = 0;
     // the years that have listens (of songs that are still in the library)
     QSet<int> yearSet;
     for (const Database::Play &p : m_plays)
@@ -256,6 +259,9 @@ QVariantMap Library::yearInReview(int year) const
         const QDateTime when = QDateTime::fromSecsSinceEpoch(p.playedAt);
         if (when.date().year() != year)
             continue;
+        ++months[when.date().month() - 1];
+        if (month > 0 && when.date().month() != month)
+            continue;
         ++plays;
         listening += t.durationMs;
         ++songCounts[t.id];
@@ -264,7 +270,6 @@ QVariantMap Library::yearInReview(int year) const
             ++artistCounts[name];
         if (!t.genre.trimmed().isEmpty())
             ++genreCounts[t.genre.trimmed()];
-        ++months[when.date().month() - 1];
         ++hours[when.time().hour()];
         ++perDay[when.date()];
         if (firstAt == 0 || p.playedAt < firstAt) {
@@ -275,7 +280,7 @@ QVariantMap Library::yearInReview(int year) const
 
     int discoveries = 0;
     for (auto it = songCounts.cbegin(); it != songCounts.cend(); ++it)
-        if (QDateTime::fromSecsSinceEpoch(firstHeard.value(it.key())).date().year() == year)
+        if (const QDate d = QDateTime::fromSecsSinceEpoch(firstHeard.value(it.key())).date(); d.year() == year && (month == 0 || d.month() == month))
             ++discoveries;
 
     QVector<Counted> songRows, albumRows, artistRows;
@@ -319,6 +324,11 @@ QVariantMap Library::yearInReview(int year) const
     for (int c : std::as_const(hours))
         hourList.append(c);
 
+    QVariantList dayList;
+    if (month > 0)
+        for (QDate d(year, month, 1); d.month() == month; d = d.addDays(1))
+            dayList.append(perDay.value(d));
+
     // busiest day, and the most days in a row with a listen
     QVariantMap busiest;
     QList<QDate> days = perDay.keys();
@@ -343,6 +353,8 @@ QVariantMap Library::yearInReview(int year) const
     }
 
     return {{QStringLiteral("year"), year},
+            {QStringLiteral("month"), month},
+            {QStringLiteral("days"), dayList},
             {QStringLiteral("years"), yearList},
             {QStringLiteral("plays"), plays},
             {QStringLiteral("listeningMs"), listening},

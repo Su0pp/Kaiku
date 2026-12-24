@@ -60,6 +60,16 @@ QtObject {
         return h + " hr" + (m > 0 ? " " + m + " min" : "")
     }
 
+    // "3 albums · 5 singles"; `all` counts both
+    function releases(all, singles) {
+        const albums = all - singles
+        const parts = []
+        if (albums > 0 || singles === 0)
+            parts.push(albums === 1 ? qsTr("1 album") : qsTr("%1 albums").arg(albums))
+        if (singles > 0)
+            parts.push(singles === 1 ? qsTr("1 single") : qsTr("%1 singles").arg(singles))
+        return parts.join(" · ")
+    }
     function songs(n) {
         return n + (n === 1 ? " song" : " songs")
     }

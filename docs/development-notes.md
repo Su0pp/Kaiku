@@ -287,6 +287,19 @@ The Java side (`android/src/org/kaiku/YtDlp.java`) reaches the library by reflec
 differences between versions; `src/YtDlpAndroid.cpp` is the JNI half, and `Downloader` talks to it through the
 `DownloadRunner` interface (`tests/tst_downloads.cpp` runs the whole download flow against a fake runner).
 
+### Stage 8.1: Singles, month view, autoplay, album banner
+
+- **Singles.** A release with one song in the library is a single (`Album::single()`, no tag needed). `AlbumModel::kind`
+  filters all / albums / singles and is remembered; `artistInfo` and `stats()` count the two separately.
+- **Month view.** `Library::yearInReview(year, month)` limits everything to one month and adds `days` (plays per day).
+  `months` and `topMonth` always describe the whole year, so the month chart stays usable for moving around.
+- **Autoplay** (`src/Autoplay.cpp`). While the last song of the queue plays and repeat is off, one fitting library song
+  is added, and never more than one, so songs queued by hand come right after it. The score is made of artist, genre,
+  album, year and what was played within 30 minutes of the last songs before; the pick is a weighted draw from the
+  best twelve. Songs taken out of the queue again are not suggested a second time.
+- **Album banner.** The cover image provider understands `sq=1` (cut to the middle square) and `fade=0..1` (the left
+  part fades in), so the banner shows the sharp square cover melting into its own blurred copy without a shader.
+
 ### Stage 7.14.1: One workflow, nightly releases
 
 The three workflows are now one, `.github/workflows/build.yml`, with a job each for the desktop build and tests, the

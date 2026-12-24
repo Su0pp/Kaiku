@@ -3917,6 +3917,28 @@ private slots:
         resetPlayer();
     }
 
+    void albums_canShowOnlyAlbumsOrOnlySingles()
+    {
+        resetPlayer();
+        go("albums");
+        const auto restore = qScopeGuard([&] { m_library->albums()->setKind(QStringLiteral("all")); go("home"); });
+        const int total = m_library->albums()->totalCount(), singles = m_library->albums()->singleCount();
+        QVERIFY(singles > 0 && singles < total);
+        QTRY_VERIFY_WITH_TIMEOUT(shown("albumKind_singles"), 2000);
+        QCOMPARE(named("albumGrid")->property("count").toInt(), total);
+        clickNamed("albumKind_singles");
+        QTRY_COMPARE_WITH_TIMEOUT(named("albumGrid")->property("count").toInt(), singles, 2000);
+        clickNamed("albumKind_albums");
+        QTRY_COMPARE_WITH_TIMEOUT(named("albumGrid")->property("count").toInt(), total - singles, 2000);
+
+        // the page of each says what it is
+        for (const Album &a : m_library->albums()->allAlbums()) {
+            QVERIFY(QMetaObject::invokeMethod(m_window, "showAlbum", Q_ARG(QVariant, a.key)));
+            QTRY_COMPARE_WITH_TIMEOUT(named("detailKind")->property("text").toString(),
+                                      a.trackCount == 1 ? QStringLiteral("SINGLE") : QStringLiteral("ALBUM"), 2000);
+        }
+    }
+
     void sidebar_logoShrinksItToIconsAndBack()
     {
         resetPlayer();
@@ -4854,6 +4876,15 @@ private slots:
             go(s);
             shot(QString::fromLatin1(s));
         }
+        go("year");
+        for (const char *arrow : {"yearOlder", "yearNewer"}) { // to 2025, where the listening above is
+            if (named("yearLabel")->property("text").toString().contains(QLatin1String("2025")))
+                break;
+            QMetaObject::invokeMethod(named(arrow), "clicked");
+            QTest::qWait(300);
+        }
+        clickNamed("yearBarArea_2");
+        shot("yearMonth");
         go("songs");
         QMetaObject::invokeMethod(m_window->findChild<QObject *>("drawer"), "open");
         shot("drawer");
@@ -5464,6 +5495,37 @@ private slots:
         QCOMPARE(page->property("info").toMap().value("topMonth").toInt(), 5); // June
         QCOMPARE(page->property("info").toMap().value("longestStreak").toInt(), 3);
         QVERIFY(shown("yearBar_5"));
+
+        // a click on June: that month alone, day by day; the arrows step between months with listens
+        QVERIFY(!shown("yearDays"));
+        auto flick = page->property("flick").value<QQuickItem *>();
+        QVERIFY(flick);
+        auto scrollTo = [&](const char *name) { // into the middle of the page
+            const qreal y = named(name)->mapToItem(flick, QPointF(0, 0)).y() + flick->property("contentY").toReal();
+            flick->setProperty("contentY", qBound(0.0, y - 100, qMax(0.0, flick->property("contentHeight").toReal() - flick->height())));
+            QTest::qWait(100);
+        };
+        scrollTo("yearMonths");
+        clickNamed("yearBarArea_5");
+        QTRY_COMPARE_WITH_TIMEOUT(yearText(), QStringLiteral("Jun 2021"), 2000);
+        QCOMPARE(page->property("info").toMap().value("plays").toInt(), 3);
+        QVERIFY(shown("yearDays"));
+        QVERIFY(shown("yearDay_30") && !named("yearDay_31"));
+        QVERIFY(!named("yearOlder")->isEnabled());
+        flick->setProperty("contentY", 0);
+        clickNamed("yearNewer");
+        QTRY_COMPARE_WITH_TIMEOUT(yearText(), QStringLiteral("Nov 2021"), 2000);
+        QCOMPARE(page->property("info").toMap().value("plays").toInt(), 1);
+        clickNamed("yearWhole");
+        QTRY_COMPARE_WITH_TIMEOUT(yearText(), QStringLiteral("2021"), 2000);
+        QVERIFY(!shown("yearDays"));
+        // and a second click on the month goes back too
+        scrollTo("yearMonths");
+        clickNamed("yearBarArea_5");
+        QTRY_COMPARE_WITH_TIMEOUT(yearText(), QStringLiteral("Jun 2021"), 2000);
+        clickNamed("yearBarArea_5");
+        QTRY_COMPARE_WITH_TIMEOUT(yearText(), QStringLiteral("2021"), 2000);
+        flick->setProperty("contentY", 0);
 
         // one year back: a single song
         QVERIFY(named("yearOlder")->isEnabled());

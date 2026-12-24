@@ -63,25 +63,43 @@ Item {
                     anchors.fill: parent
                     color: Theme.card
                 }
+                // the cover's own colours, blurred, over the whole width ...
+                readonly property string cover: root.hasFeatured ? "image://cover/" + root.featured.coverTrackId + "?sq=1&v=" + library.coverVersion(root.featured.coverTrackId) : ""
                 Image {
+                    objectName: "homeHeroBackdrop"
                     anchors.fill: parent
-                    source: root.hasFeatured ? "image://cover/" + root.featured.coverTrackId + "?r=0&v=" + library.coverVersion(root.featured.coverTrackId) : ""
-                    sourceSize: Qt.size(900, 900)
+                    source: hero.cover.length > 0 ? hero.cover + "&blur=1" : ""
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                }
-                // darken the picture, and fade it out under the text on the left
-                Rectangle {
-                    anchors.fill: parent
-                    color: Theme.alpha(Theme.bg, 0.35)
+                    smooth: true
                 }
                 Rectangle {
                     anchors.fill: parent
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: Theme.alpha(Theme.bg, 0.96) }
-                        GradientStop { position: 0.45; color: Theme.alpha(Theme.bg, 0.78) }
-                        GradientStop { position: 0.8; color: Theme.alpha(Theme.bg, 0.0) }
+                        GradientStop { position: 0.0; color: Theme.alpha(Theme.bg, 0.82) }
+                        GradientStop { position: 1.0; color: Theme.alpha(Theme.bg, 0.3) }
+                    }
+                }
+                // ... and the whole cover, sharp, at the right, melting into them
+                Image {
+                    objectName: "homeHeroCover"
+                    anchors.right: parent.right
+                    height: parent.height
+                    width: height
+                    source: hero.cover.length > 0 ? hero.cover + (hero.width < 700 ? "&fade=0.6" : "&fade=0.35") : ""
+                    sourceSize: Qt.size(600, 600)
+                    asynchronous: true
+                }
+                // narrow (a phone): the text runs over the cover, which needs to be darker there
+                Rectangle {
+                    anchors.fill: parent
+                    visible: hero.width < 700
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: Theme.alpha(Theme.bg, 0.55) }
+                        GradientStop { position: 0.55; color: Theme.alpha(Theme.bg, 0.5) }
+                        GradientStop { position: 1.0; color: Theme.alpha(Theme.bg, 0.1) }
                     }
                 }
                 // rounded corners: paint the page colour over everything outside the rounded rectangle

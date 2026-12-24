@@ -227,6 +227,15 @@ Item {
                     }
                 }
                 SettingsRow {
+                    text: qsTr("Keep playing when the queue ends")
+                    hint: qsTr("Goes on with songs from your library that fit: the same artists and genres, and songs you often play together")
+                    ToggleSwitch {
+                        objectName: "setting_autoplay"
+                        checked: appSettings.autoplay
+                        onToggled: appSettings.autoplay = checked
+                    }
+                }
+                SettingsRow {
                     text: qsTr("Crossfade")
                     hint: qsTr("The end of a song fades out while the next one fades in. Without it, songs follow each other gaplessly")
                     Repeater {

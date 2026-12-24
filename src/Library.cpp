@@ -46,6 +46,9 @@ Library::Library(const QString &dataDir, QObject *parent)
         m_libraryView = view == QLatin1String("folders") ? view : QStringLiteral("list");
     }
 
+    m_albums->setKind(settings.value(QStringLiteral("library/albumKind")).toString());
+    connect(m_albums, &AlbumModel::kindChanged, this, [this] { QSettings().setValue(QStringLiteral("library/albumKind"), m_albums->kind()); });
+
     qRegisterMetaType<QStringList>("QStringList");
     m_scanner = new Scanner(m_dbPath);
     m_scanner->moveToThread(&m_thread);
@@ -454,6 +457,10 @@ QVariantMap Library::artistInfo(const QString &artistKey) const
     m.insert(QStringLiteral("found"), true);
     m.insert(QStringLiteral("name"), artistKey.isEmpty() ? QStringLiteral("Unknown Artist") : artistKey);
     m.insert(QStringLiteral("albumCount"), int(albums.size()));
+    int singles = 0;
+    for (const Album &a : m_albums->allAlbums())
+        singles += a.single() && albums.contains(a.key);
+    m.insert(QStringLiteral("singleCount"), singles);
     m.insert(QStringLiteral("trackCount"), tracks);
     m.insert(QStringLiteral("coverTrackId"), cover);
     return m;

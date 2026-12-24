@@ -1,6 +1,7 @@
 #include "AppId.h"
 #include "AppSettings.h"
 #include "AutoRescan.h"
+#include "Autoplay.h"
 #include "CoverProvider.h"
 #include "Downloader.h"
 #ifdef Q_OS_ANDROID
@@ -181,6 +182,7 @@ int main(int argc, char *argv[])
     // pick up where the last session ended (not for one-shot runs that choose their own song)
     if (!parser.isSet(shotOpt) && !parser.isSet(playRowOpt))
         player.restoreSession(appSettings.resumeSession());
+    Autoplay autoplay(&player, &library, &appSettings);
     ReplayGainScanner gainScanner(&library);
     Shortcuts shortcuts;
     MusicBrainz musicbrainz(dataDir);

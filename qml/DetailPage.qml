@@ -95,7 +95,8 @@ Item {
                     spacing: 4
 
                     Label {
-                        text: root.isAlbum ? qsTr("ALBUM") : root.isArtist ? qsTr("ARTIST") : root.isSmart ? qsTr("SMART PLAYLIST") : root.isHealth ? qsTr("LIBRARY HEALTH") : qsTr("PLAYLIST")
+                        objectName: "detailKind"
+                        text: root.isAlbum ? (root.info.trackCount === 1 ? qsTr("SINGLE") : qsTr("ALBUM")) : root.isArtist ? qsTr("ARTIST") : root.isSmart ? qsTr("SMART PLAYLIST") : root.isHealth ? qsTr("LIBRARY HEALTH") : qsTr("PLAYLIST")
                         color: Theme.textMuted
                         font.pixelSize: 12
                         font.letterSpacing: 1.2
@@ -148,7 +149,7 @@ Item {
                         visible: !root.isAlbum
                         Layout.fillWidth: true
                         text: root.isArtist
-                              ? (root.info.albumCount === 1 ? qsTr("1 album") : qsTr("%1 albums").arg(root.info.albumCount || 0))
+                              ? Theme.releases(root.info.albumCount || 0, root.info.singleCount || 0)
                                 + " · " + Theme.songs(root.info.trackCount || 0)
                               : Theme.songs(root.info.trackCount || 0) + " · " + Theme.fmtLong(root.info.duration || 0)
                         color: Theme.textMuted
@@ -266,28 +267,40 @@ Item {
                 }
             }
 
-            // artist: their albums, as a wrapping row of cards
-            Label {
-                visible: root.isArtist && library.artistAlbums.count > 0
-                leftPadding: 12
-                text: qsTr("Albums")
-                color: Theme.text
-                font.pixelSize: 20
-                font.weight: Font.DemiBold
-            }
-            Flow {
-                visible: root.isArtist
-                width: parent.width
-                readonly property int columns: Math.max(2, Math.floor(width / 190))
+            // artist: their albums, then their singles, each as a wrapping row of cards
+            Repeater {
+                model: root.isArtist ? [{singles: false, title: qsTr("Albums")}, {singles: true, title: qsTr("Singles")}] : []
+                delegate: Column {
+                    id: releases
+                    required property var modelData
+                    readonly property int amount: modelData.singles ? (root.info.singleCount || 0)
+                                                                    : (root.info.albumCount || 0) - (root.info.singleCount || 0)
+                    objectName: modelData.singles ? "artistSingles" : "artistAlbums"
+                    visible: amount > 0
+                    width: list.width
+                    spacing: 16
 
-                Repeater {
-                    model: root.isArtist ? library.artistAlbums : null
-                    delegate: AlbumCard {
-                        side: Math.floor(list.width / Math.max(2, Math.floor(list.width / 190)))
-                        coverTrackId: model.coverTrackId
-                        title: model.title
-                        subtitle: (model.year > 0 ? model.year + " · " : "") + Theme.songs(model.trackCount)
-                        onClicked: root.app.showAlbum(model.albumKey)
+                    Label {
+                        leftPadding: 12
+                        text: releases.modelData.title
+                        color: Theme.text
+                        font.pixelSize: 20
+                        font.weight: Font.DemiBold
+                    }
+                    Flow {
+                        width: parent.width
+                        Repeater {
+                            model: library.artistAlbums
+                            delegate: AlbumCard {
+                                visible: model.single === releases.modelData.singles
+                                side: Math.floor(list.width / Math.max(2, Math.floor(list.width / 190)))
+                                coverTrackId: model.coverTrackId
+                                title: model.title
+                                subtitle: (model.year > 0 ? model.year + (model.single ? "" : " · ") : "")
+                                          + (model.single ? (model.year > 0 ? "" : qsTr("Single")) : Theme.songs(model.trackCount))
+                                onClicked: root.app.showAlbum(model.albumKey)
+                            }
+                        }
                     }
                 }
             }

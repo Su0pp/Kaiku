@@ -45,13 +45,15 @@ on your phone.
 - Embedded covers or `cover.jpg` / `folder.png` next to the files.
 - Multiple artists per song: repeated artist tags, or one tag split on `;` / ` / `. `AC/DC` stays one artist.
 - Views: songs (sortable), albums, artists, a folder view (two-pane tree on desktop), favorites and recently played.
+- Albums and singles are told apart: a release with one song in your library is a single. The albums page can show
+  all, albums or singles, and artist pages list them separately.
 - Playlists with drag-and-drop reordering, plus smart playlists built from rules (most played, never played,
   recently added, forgotten favorites, or your own). Import and export as `.m3u8`.
 - Search that ignores case and accents (`bjork` finds *Björk*), and a global search across everything (`Ctrl+K`).
 - **Library health**: lists songs with missing tags, covers or lyrics, songs not matched on MusicBrainz, and possible
   duplicates. Duplicate cleanup sends the extra copies to the trash.
 - Statistics: listening activity, hours of the day, formats and top songs, albums and artists. There is also a
-  yearly **Year in review**.
+  yearly **Year in review**; click a month in it to see that month on its own.
 - Backup and restore of your own data: playlists, favorites, play counts and smart playlists.
 
 ### Playback
@@ -59,6 +61,8 @@ on your phone.
 - ReplayGain (track or album) and a built-in loudness scanner that writes ReplayGain / R128 tags (needs ffmpeg).
 - 10-band equalizer with presets, and playback speed.
 - Queue panel with play next, add to queue, drag and drop, and undo after clearing.
+- Keeps playing when the queue ends, with songs from your library that fit what you just heard (artist, genre and
+  what you usually play together). Can be switched off.
 - Restores the queue and position on the next start.
 
 ### Tags and files

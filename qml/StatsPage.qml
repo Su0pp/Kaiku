@@ -108,13 +108,14 @@ Item {
                 id: tiles
                 Layout.fillWidth: true
                 spacing: 12
-                readonly property int columns: column.width >= 880 ? 5 : column.width >= 560 ? 3 : 2
+                readonly property int columns: column.width >= 880 ? 6 : column.width >= 560 ? 3 : 2
                 readonly property real cellW: Math.floor((column.width - (columns - 1) * spacing) / columns)
 
                 Repeater {
                     model: [
                         {id: "songs", label: qsTr("Songs"), icon: "note", parts: [{value: root.info.songs || 0, unit: ""}]},
                         {id: "albums", label: qsTr("Albums"), icon: "album", parts: [{value: root.info.albums || 0, unit: ""}]},
+                        {id: "singles", label: qsTr("Singles"), icon: "note", parts: [{value: root.info.singles || 0, unit: ""}]},
                         {id: "artists", label: qsTr("Artists"), icon: "person", parts: [{value: root.info.artists || 0, unit: ""}]},
                         {id: "duration", label: qsTr("Total duration"), icon: "clock", parts: root.durationParts(root.info.durationMs || 0)},
                         {id: "size", label: qsTr("Total size"), icon: "storage", parts: root.sizeParts(root.info.sizeBytes || 0)}

@@ -149,6 +149,23 @@ static QImage blurred(const QImage &src)
     return img;
 }
 
+// Lets the left part of a square picture fade out (for a cover that melts into a backdrop on its left).
+static QImage fadedLeft(QImage img, double part)
+{
+    img = img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const int n = int(img.width() * part);
+    for (int y = 0; y < img.height(); ++y) {
+        QRgb *line = reinterpret_cast<QRgb *>(img.scanLine(y));
+        for (int x = 0; x < n; ++x) {
+            const double t = double(x) / n;
+            const int a = int(255 * t * t * (3 - 2 * t) + 0.5);
+            const QRgb c = line[x];
+            line[x] = qRgba(qRed(c) * a / 255, qGreen(c) * a / 255, qBlue(c) * a / 255, qAlpha(c) * a / 255);
+        }
+    }
+    return img;
+}
+
 int CoverProvider::requestCount()
 {
     return g_requests.load();
@@ -161,6 +178,10 @@ QImage CoverProvider::requestImage(const QString &id, QSize *size, const QSize &
     const QString idPart = id.section(QLatin1Char('?'), 0, 0);
     const QUrlQuery query(id.section(QLatin1Char('?'), 1));
     const double round = std::clamp(query.queryItemValue(QStringLiteral("r")).toDouble(), 0.0, 0.5);
+    // "sq=1": the square middle of the cover, as everywhere else (wide pictures often have plain bars at the sides);
+    // "fade=0.6": the left 60% fades in from nothing
+    const bool squareOnly = query.queryItemValue(QStringLiteral("sq")) == QLatin1String("1");
+    const double fade = std::clamp(query.queryItemValue(QStringLiteral("fade")).toDouble(), 0.0, 1.0);
     const bool blur = query.queryItemValue(QStringLiteral("blur")) == QLatin1String("1");
 
     bool ok = false;
@@ -181,12 +202,14 @@ QImage CoverProvider::requestImage(const QString &id, QSize *size, const QSize &
         entry = *found;
     }
 
-    const QString key = QStringLiteral("%1@%2x%3r%4%5")
+    const QString key = QStringLiteral("%1@%2x%3r%4%5%6f%7")
                             .arg(entry.albumKey)
                             .arg(requestedSize.width())
                             .arg(requestedSize.height())
                             .arg(round)
-                            .arg(blur ? QStringLiteral("b") : QString());
+                            .arg(blur ? QStringLiteral("b") : QString())
+                            .arg(squareOnly ? QStringLiteral("s") : QString())
+                            .arg(fade);
     {
         QMutexLocker lock(&g_cacheLock);
         if (QImage *cached = g_cache.object(key)) {
@@ -200,6 +223,10 @@ QImage CoverProvider::requestImage(const QString &id, QSize *size, const QSize &
     if (img.isNull())
         return {};
 
+    if (squareOnly && img.width() != img.height()) {
+        const int edge = std::min(img.width(), img.height());
+        img = img.copy((img.width() - edge) / 2, (img.height() - edge) / 2, edge, edge);
+    }
     if (blur) {
         img = blurred(img);
     } else if (round > 0.0) {
@@ -209,6 +236,8 @@ QImage CoverProvider::requestImage(const QString &id, QSize *size, const QSize &
                && (img.width() > requestedSize.width() || img.height() > requestedSize.height())) {
         img = img.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
+    if (fade > 0.0)
+        img = fadedLeft(img, fade);
 
     {
         QMutexLocker lock(&g_cacheLock);

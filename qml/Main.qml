@@ -588,8 +588,8 @@ ApplicationWindow {
                 Layout.bottomMargin: 8
                 visible: !win.compact && !win.inDetail && win.searchTarget !== null && win.searchTarget.totalCount > 0
                 text: win.searchTarget === null ? "" : win.searchTarget.filter.length > 0
-                      ? qsTr("%1 of %2").arg(win.searchTarget.count).arg(win.searchTarget.totalCount)
-                      : win.searchTarget.totalCount
+                      ? qsTr("%1 of %2").arg(win.searchTarget.count).arg(win.searchTarget.kindCount ?? win.searchTarget.totalCount)
+                      : (win.searchTarget.kindCount ?? win.searchTarget.totalCount)
                 color: Theme.textMuted
                 font.pixelSize: 14
             }

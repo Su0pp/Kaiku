@@ -12,6 +12,7 @@
 #include "CoverTheme.h"
 #include "DiscordPresence.h"
 #include "AppSettings.h"
+#include "Autoplay.h"
 #include "LyricsController.h"
 #include "RemoteControl.h"
 #include "FakeMusicBrainz.h"
@@ -698,6 +699,138 @@ private slots:
         QCOMPARE(lib.yearInReview(2024).value("discoveries").toInt(), 1);
         QCOMPARE(lib.yearInReview().value("year").toInt(), 2025);
         QCOMPARE(lib.yearInReview(1999).value("plays").toInt(), 0);
+        QCOMPARE(y.value("month").toInt(), 0);
+        QVERIFY(y.value("days").toList().isEmpty());
+
+        // one month of it: only its listens, but the bars of the whole year
+        const QVariantMap march = lib.yearInReview(2025, 3);
+        QCOMPARE(march.value("month").toInt(), 3);
+        QCOMPARE(march.value("plays").toInt(), 3);
+        QCOMPARE(march.value("songs").toInt(), 2);
+        QCOMPARE(march.value("discoveries").toInt(), 1); // song 2; song 1 was new in January
+        QCOMPARE(march.value("months").toList(), y.value("months").toList());
+        QCOMPARE(march.value("topMonth").toInt(), 0);
+        QCOMPARE(march.value("days").toList().size(), 31);
+        QCOMPARE(march.value("days").toList().at(0).toInt(), 3);
+        QCOMPARE(march.value("topSongs").toList().first().toMap().value("key").toString(), QString::number(all[2].id));
+        QCOMPARE(march.value("firstSong").toMap().value("date").toString(), QStringLiteral("2025-03-01"));
+        QCOMPARE(lib.yearInReview(2024, 2).value("days").toList().size(), 29);
+        QCOMPARE(lib.yearInReview(2024, 2).value("plays").toInt(), 0);
+    }
+
+    void albums_withOneSongAreSingles()
+    {
+        auto song = [](qint64 id, const QString &title, const QString &album, const QString &artist) {
+            Track t;
+            t.id = id;
+            t.path = QStringLiteral("/m/%1.opus").arg(id);
+            t.title = title;
+            t.album = album;
+            t.artist = artist;
+            return t;
+        };
+        const QVector<Track> tracks = {song(1, "a", "Long One", "Kai"), song(2, "b", "Long One", "Kai"), song(3, "c", "Alone", "Kai"),
+                                       song(4, "d", "Mix", "Kai"), song(5, "e", "Mix", "Mio")};
+        AlbumModel m;
+        m.setAlbums(buildAlbums(tracks));
+        QCOMPARE(m.count(), 3);
+        QCOMPARE(m.singleCount(), 1);
+        QSignalSpy counts(&m, &AlbumModel::countChanged);
+        m.setKind(QStringLiteral("singles"));
+        QVERIFY(!counts.isEmpty());
+        QCOMPARE(m.count(), 1);
+        QCOMPARE(m.kindCount(), 1);
+        QCOMPARE(m.totalCount(), 3);
+        QCOMPARE(m.viewAlbums()[0].title, QStringLiteral("Alone"));
+        m.setKind(QStringLiteral("albums"));
+        QCOMPARE(m.count(), 2);
+        m.setFilter(QStringLiteral("mix"));
+        QCOMPARE(m.count(), 1);
+        QCOMPARE(m.kindCount(), 2);
+        m.setKind(QStringLiteral("nonsense"));
+        QCOMPARE(m.kind(), QStringLiteral("all"));
+
+        // Mio has one song on "Mix": that is still an album, not a single of hers
+        for (const Artist &a : buildArtists(tracks)) {
+            QCOMPARE(a.albumCount, a.name == QLatin1String("Kai") ? 3 : 1);
+            QCOMPARE(a.singleCount, a.name == QLatin1String("Kai") ? 1 : 0);
+        }
+    }
+
+    void autoplay_scoresWhatFits()
+    {
+        auto song = [](qint64 id, const QString &artist, const QString &genre) {
+            Track t;
+            t.id = id;
+            t.path = QStringLiteral("/m/%1/%1.opus").arg(id);
+            t.title = QString::number(id);
+            t.album = QStringLiteral("Album %1").arg(id);
+            t.artist = artist;
+            t.genre = genre;
+            return t;
+        };
+        const QVector<Track> lib = {song(1, "Kai", "Metal"), song(2, "Kai", "Metal"), song(3, "Mio", "metal"), song(4, "Ada", "Jazz"),
+                                    song(5, "Bo", "Folk"), song(6, "Kai", "Metal")};
+        // 5 has nothing in common with 1 in its tags, but was heard right after it, again and again
+        QVector<Autoplay::Heard> heard;
+        for (int d = 0; d < 6; ++d)
+            heard << Autoplay::Heard{1, d * 86400} << Autoplay::Heard{5, d * 86400 + 240} << Autoplay::Heard{4, d * 86400 + 40000};
+        const auto s = Autoplay::scores(lib, {lib[0]}, heard, {1, 6});
+        QVERIFY(!s.contains(1) && !s.contains(6)); // skipped
+        QVERIFY(!s.contains(4));                   // another genre, heard hours apart
+        QVERIFY(s.contains(5));
+        QVERIFY(s.value(2) > s.value(3));          // the same artist beats the same genre
+        QVERIFY(s.value(3) > 0);
+        QVERIFY(Autoplay::scores(lib, {}, heard, {}).isEmpty());
+    }
+
+    void autoplay_addsOneSongWhenTheLastOneStarts()
+    {
+        const QString music = m_work.filePath(QStringLiteral("autoplay-music"));
+        QVERIFY(copyTree(m_lib, music));
+        QSettings().clear();
+        Library lib(m_work.filePath(QStringLiteral("autoplay-data")));
+        lib.addFolderPath(music);
+        QTRY_COMPARE_WITH_TIMEOUT(lib.tracks()->totalCount(), int(m_manifest.size()), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.scanning(), 5000);
+        const QVector<Track> all = lib.tracks()->allTracks();
+        Player player;
+        player.setTrackLookup([&](qint64 id) { return lib.trackById(id); });
+        AppSettings settings;
+        settings.setAutoplay(false);
+        Autoplay autoplay(&player, &lib, &settings);
+
+        // off: the queue stays as it is
+        player.setQueue({all[0], all[1]}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(player.playing(), 5000);
+        player.pause();
+        player.jumpTo(1);
+        QTRY_VERIFY_WITH_TIMEOUT(player.playing(), 5000);
+        QTest::qWait(150);
+        QCOMPARE(player.queueLength(), 2);
+
+        // on, at the last song: one more, that is not in the queue yet
+        settings.setAutoplay(true);
+        QTRY_COMPARE_WITH_TIMEOUT(player.queueLength(), 3, 2000);
+        QTest::qWait(150);
+        QCOMPARE(player.queueLength(), 3); // one, not many
+        const qint64 added = player.queueInPlayOrder().last().id;
+        QVERIFY(added != all[0].id && added != all[1].id);
+
+        // taken out: something else comes
+        player.removeFromQueue(2);
+        QTRY_COMPARE_WITH_TIMEOUT(player.queueLength(), 3, 2000);
+        QVERIFY(player.queueInPlayOrder().last().id != added);
+
+        // on to it: the next one follows; with repeat nothing is added
+        player.next();
+        QTRY_COMPARE_WITH_TIMEOUT(player.queueLength(), 4, 5000);
+        player.setRepeatMode(Player::RepeatAll);
+        player.next();
+        QTest::qWait(400);
+        QCOMPARE(player.queueLength(), 4);
+        player.stop();
+        QSettings().clear();
     }
 
     void portable_backupBringsYourThingsBackAndNeverDoublesThem()
@@ -2489,6 +2622,22 @@ private slots:
         QVERIFY(QColor(soft.pixel(w - 3, h / 2)).blue() > 200);         // far right stays blue
         const QColor mid(soft.pixel(w / 2, h / 2));
         QVERIFY(mid.red() > 40 && mid.blue() > 40);                      // the edge is a gradient, not a step
+
+        // a wide picture with plain bars at the sides: "sq" takes the square middle, "fade" lets its left melt away
+        QImage wide(800, 400, QImage::Format_RGB32);
+        wide.fill(qRgb(120, 60, 20));
+        for (int y = 0; y < 400; ++y)
+            for (int x = 200; x < 600; ++x)
+                wide.setPixel(x, y, qRgb(0, 200, 0));
+        QVERIFY(wide.save(dir.filePath(QStringLiteral("cover.png"))));
+        CoverProvider::setEntries({t});
+        const QImage sq = provider.requestImage(QStringLiteral("4242?sq=1&fade=0.5"), &size, QSize());
+        QCOMPARE(sq.size(), QSize(400, 400));
+        QCOMPARE(qAlpha(sq.pixel(0, 200)), 0);
+        QVERIFY(qAlpha(sq.pixel(100, 200)) > 100 && qAlpha(sq.pixel(100, 200)) < 160);
+        QCOMPARE(sq.pixel(399, 200), qRgb(0, 200, 0)); // no bar left
+        const QImage back = provider.requestImage(QStringLiteral("4242?sq=1&blur=1"), &size, QSize());
+        QVERIFY(QColor(back.pixel(1, back.height() / 2)).green() > 180);
     }
 
     // ------------------------------------------------------------ tag editing
