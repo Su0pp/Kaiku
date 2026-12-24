@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Runs yt-dlp in the Kaiku Flatpak: the copy that came with Kaiku, or a newer one fetched by kaiku-ytdlp-update."""
+import os
+import sys
+
+BUNDLED = os.environ.get("KAIKU_YTDLP_BUNDLED", "/app/lib/yt-dlp")
+DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "yt-dlp")
+
+
+def number(name):
+    try:
+        return tuple(int(p) for p in name.split("."))
+    except ValueError:
+        return ()
+
+
+def newest():
+    """The folder to load yt_dlp from."""
+    with open(os.path.join(BUNDLED, "VERSION")) as f:
+        best, path = number(f.read().strip()), BUNDLED
+    for name in os.listdir(DATA) if os.path.isdir(DATA) else []:
+        if number(name) > best and os.path.isdir(os.path.join(DATA, name, "yt_dlp")):
+            best, path = number(name), os.path.join(DATA, name)
+    return path
+
+
+if __name__ == "__main__":
+    sys.path[0] = BUNDLED  # mutagen is only there
+    sys.path.insert(0, newest())
+    sys.dont_write_bytecode = sys.path[0] == BUNDLED
+    from yt_dlp import main
+
+    main()

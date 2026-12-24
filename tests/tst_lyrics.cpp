@@ -2,6 +2,7 @@
 #include "Lyrics.h"
 #include "LyricsController.h"
 #include "LyricsIndex.h"
+#include "UpdateChecker.h"
 #include "LyricsFetcher.h"
 #include "Player.h"
 #include "PublishChallenge.h"
@@ -239,6 +240,107 @@ private slots:
         QCOMPARE(Romanizer::romanize(line, Romanizer::Script::Japanese), QStringLiteral("sadame no tobira"));
         QCOMPARE(Romanizer::romanize(QStringLiteral("君の声"), Romanizer::Script::Japanese), QStringLiteral("KIMI NO KOE"));
         QCOMPARE(Romanizer::romanize(QStringLiteral("君の声が"), Romanizer::Script::Japanese), QStringLiteral("kimi no koe ga"));
+    }
+
+    void romanizer_leavesDisguisedEnglishAlone()
+    {
+        // Cyrillic е, а, о and У inside English lines, as some lyrics sites put them there
+        const QString masked = QStringLiteral("(Lif\u0435, ha-h\u0430-ha; Yeah)");
+        QCOMPARE(Romanizer::unmask(masked), QStringLiteral("(Life, ha-ha-ha; Yeah)"));
+        const QStringList english = {masked, QStringLiteral("Unreleased, but it's just \u0430 nightmar\u0435"), QStringLiteral("plain")};
+        QCOMPARE(Romanizer::detect(english), Romanizer::Script::None);
+        QCOMPARE(Romanizer::romanizeAll(english), QStringList({QString(), QString(), QString()}));
+        // the same line in a Korean song
+        const QStringList mixed = Romanizer::romanizeAll({QStringLiteral("Show th\u0435m that we mean business"), QStringLiteral("놀자 \u0430ll day")});
+        QCOMPARE(mixed.at(0), QString());
+        QCOMPARE(mixed.at(1), QStringLiteral("nolja all day"));
+        // real Cyrillic is still spelled out, next to English too
+        const QStringList russian = Romanizer::romanizeAll({QStringLiteral("Я люблю тебя, baby"), QStringLiteral("а он уехал")});
+        QCOMPARE(russian.at(0), QStringLiteral("Ya lyublyu tebya, baby"));
+        QCOMPARE(russian.at(1), QStringLiteral("a on uekhal"));
+    }
+
+    void romanizer_spellingFollowsTheTimedWords()
+    {
+        auto over = [](const QString &line, const QStringList &words) {
+            const Romanizer::Script s = Romanizer::detect({line});
+            const QString latin = Romanizer::romanize(line, s);
+            const QStringList out = Romanizer::overWords(line, latin, words, s);
+            return out.join(QString()) == latin && out.size() == words.size() ? out : QStringList{QStringLiteral("does not add up"), out.join('|'), latin};
+        };
+        QCOMPARE(over(QStringLiteral("君の声が聞こえる"), {"君の", "声が", "聞こえる"}), QStringList({"kimi no ", "koe ga ", "kikoeru"}));
+        QCOMPARE(over(QStringLiteral("君の声"), {"君", "の", "声"}), QStringList({"kimi ", "no ", "koe"}));
+        // a word sung in parts lights up in parts
+        const QStringList parts = over(QStringLiteral("聞こえる"), {"聞", "こ", "え", "る"});
+        QCOMPARE(parts.size(), 4);
+        for (const QString &p : parts)
+            QVERIFY(!p.isEmpty());
+        QCOMPARE(over(QStringLiteral("사랑해요 너를 baby"), {"사랑해요 ", "너를 ", "baby"}), QStringList({"saranghaeyo ", "neoreul ", "baby"}));
+        QCOMPARE(over(QStringLiteral("我爱你"), {"我", "爱", "你"}).size(), 3);
+        QCOMPARE(over(QStringLiteral("「夢」を見る (yeah)"), {"「夢」を", "見る ", "(yeah)"}).size(), 3);
+        QCOMPARE(over(QStringLiteral("Я люблю тебя"), {"Я ", "люблю ", "тебя"}), QStringList({"Ya ", "lyublyu ", "tebya"}));
+        // spelled by hand with another number of words: still all of it, in order
+        QCOMPARE(Romanizer::overWords(QStringLiteral("君の声"), QStringLiteral("a b c d e"), {"君の", "声"}, Romanizer::Script::Japanese).join(QString()), QStringLiteral("a b c d e"));
+        QCOMPARE(Romanizer::overWords(QStringLiteral("君"), QString(), {"君"}, Romanizer::Script::Japanese), QStringList({QString()}));
+    }
+
+    void updates_areFoundByVersionOrCommit()
+    {
+        QVERIFY(UpdateChecker::newer(QStringLiteral("v0.10.0"), QStringLiteral("0.9.3")));
+        QVERIFY(!UpdateChecker::newer(QStringLiteral("v0.1"), QStringLiteral("0.1.0")));
+        QVERIFY(!UpdateChecker::newer(QStringLiteral("nightly"), QStringLiteral("0.1.0")));
+        QSettings().remove(QStringLiteral("updates"));
+        const auto cleanup = qScopeGuard([] { QSettings().remove(QStringLiteral("updates")); });
+
+        FakeLrclib srv;
+        QString tag = QStringLiteral("v0.2.0"), commit = QStringLiteral("main");
+        int status = 200;
+        srv.handler = [&](const FakeLrclib::Request &) -> QPair<int, QByteArray> {
+            return {status, json({{"tag_name", tag}, {"target_commitish", commit}, {"html_url", "https://github.com/Su0pp/Kaiku/releases/tag/" + tag}, {"body", ""}})};
+        };
+        auto check = [&](UpdateChecker &u) {
+            u.checkNow();
+            return QTest::qWaitFor([&] { return !u.checking(); }, 5000);
+        };
+        {
+            UpdateChecker u({QStringLiteral("0.1.0"), {}, {}});
+            u.setBaseUrl(srv.url());
+            QSignalSpy found(&u, &UpdateChecker::found);
+            status = 404; // nothing released yet
+            QVERIFY(check(u));
+            QVERIFY(!u.available() && !u.message().isEmpty());
+            status = 200;
+            QVERIFY(check(u));
+            QVERIFY(u.available());
+            QCOMPARE(u.name(), QStringLiteral("0.2.0"));
+            QCOMPARE(u.page().host(), QStringLiteral("github.com"));
+            QVERIFY(srv.requests.last().path.endsWith(QLatin1String("/latest")));
+            QVERIFY(check(u));
+            QCOMPARE(found.count(), 1); // said once
+            u.dismiss();
+            QVERIFY(check(u));
+            QVERIFY(!u.available()); // and stays away
+            const int asked = int(srv.requests.size());
+            u.checkIfDue(); // it was just asked
+            QSettings().setValue(QStringLiteral("updates/checkedAt"), 0);
+            u.setEnabled(false);
+            u.checkIfDue();
+            QTest::qWait(200);
+            QCOMPARE(int(srv.requests.size()), asked);
+            tag = QStringLiteral("v0.3.0"); // the next one counts again
+            u.setEnabled(true);
+            QTRY_VERIFY(u.available());
+        }
+        UpdateChecker n({QStringLiteral("0.1.0"), QStringLiteral("nightly"), QStringLiteral("abc123")});
+        n.setBaseUrl(srv.url());
+        tag = QStringLiteral("nightly");
+        commit = QStringLiteral("abc123");
+        QVERIFY(check(n));
+        QVERIFY(!n.available());
+        QVERIFY(srv.requests.last().path.endsWith(QLatin1String("/tags/nightly")));
+        commit = QStringLiteral("def456");
+        QVERIFY(check(n));
+        QVERIFY(n.available());
     }
 
     void wordSync_tapsMoveOnAndCanBeTakenBack()

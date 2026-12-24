@@ -551,12 +551,37 @@ Item {
                 }
             }
 
-            Label {
-                Layout.topMargin: 4
-                Layout.leftMargin: 8
-                text: qsTr("Kaiku %1").arg(Qt.application.version)
-                color: Theme.textMuted
-                font.pixelSize: 12
+            // ---- updates -----------------------------------------------------------
+            SettingsSection {
+                Layout.fillWidth: true
+                title: qsTr("Updates")
+
+                SettingsRow {
+                    text: qsTr("Tell me about new versions")
+                    hint: qsTr("Asks GitHub once a day. Nothing is downloaded or installed by itself")
+                    ToggleSwitch {
+                        objectName: "setting_updates"
+                        checked: updates.enabled
+                        onToggled: updates.enabled = checked
+                    }
+                }
+                SettingsRow {
+                    text: qsTr("Kaiku %1").arg(updates.current)
+                    hint: updates.checking ? qsTr("Checking…") : updates.message
+                    PillButton {
+                        objectName: "updatesShow"
+                        visible: updates.page.toString().length > 0
+                        text: qsTr("Show")
+                        onClicked: Qt.openUrlExternally(updates.page)
+                    }
+                    PillButton {
+                        objectName: "updatesCheck"
+                        filled: false
+                        enabled: !updates.checking
+                        text: qsTr("Check now")
+                        onClicked: updates.checkNow()
+                    }
+                }
             }
         }
     }

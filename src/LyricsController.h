@@ -21,12 +21,13 @@ class LyricsModel : public QAbstractListModel
 public:
     // WordsRole: [{text, timeMs}], empty if the line has no word timings; RomanRole: the line in Latin letters,
     // "" when it needs none (see Romanizer)
-    enum Roles { TextRole = Qt::UserRole + 1, TimeRole, WordsRole, RomanRole };
+    enum Roles { TextRole = Qt::UserRole + 1, TimeRole, WordsRole, RomanRole, RomanWordsRole };
     explicit LyricsModel(QObject *parent = nullptr) : QAbstractListModel(parent) {}
     int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : int(m_lines.size()); }
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     void setLines(const QVector<LyricLine> &lines);
+    QStringList romanWords(int row) const { return m_romanWords.value(row); }
     void refreshRoman(); // the corrections changed: spell the lines again
     const QVector<LyricLine> &lines() const { return m_lines; }
     QString roman(int row) const { return m_roman.value(row); }
@@ -35,6 +36,7 @@ public:
 private:
     QVector<LyricLine> m_lines;
     QStringList m_roman;
+    QVector<QStringList> m_romanWords; // the spelling cut at the word times, for lines that have them
     bool m_hasRoman = false;
     void spell();
 };
@@ -96,6 +98,7 @@ public:
     bool hasRomanization() const { return m_model->hasRoman(); }
     // one line in Latin letters ("" when it needs none)
     Q_INVOKABLE QString romanText(int index) const { return m_model->roman(index); }
+    QStringList romanWords(int index) const { return m_model->romanWords(index); }
     bool canEdit() const { return m_track.isValid() && m_status != QLatin1String("idle"); }
     bool canSave() const; // fetched lyrics that are not yet a file next to the song
     QString saveFormat() const { return m_lyrics.hasWords() ? QStringLiteral("lyricsfile") : QStringLiteral("lrc"); }

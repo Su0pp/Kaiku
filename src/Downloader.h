@@ -27,7 +27,8 @@ class Downloader : public QAbstractListModel
     // yt-dlp / ffmpeg were found (checked when the page is shown, see check())
     Q_PROPERTY(bool available READ available NOTIFY toolsChanged)
     Q_PROPERTY(bool ffmpegAvailable READ ffmpegAvailable NOTIFY toolsChanged)
-    // Android: yt-dlp comes inside the app and can be replaced by the newest release (see DownloadRunner)
+    // yt-dlp comes with Kaiku and can be replaced by the newest release: Android (see DownloadRunner), and the
+    // Flatpak, which has a program for it next to yt-dlp (kaiku-ytdlp-update)
     Q_PROPERTY(bool canUpdate READ canUpdate NOTIFY toolsChanged)
     Q_PROPERTY(bool updating READ updating NOTIFY updatingChanged)
     // why yt-dlp is not available, when the runner knows
@@ -64,6 +65,7 @@ public:
     // The yt-dlp arguments for one link.
     static QStringList buildArgs(const Options &options, const QString &url);
     static QString findYtDlp();
+    static QString findUpdater();
     // The links in a pasted text (whitespace separated, http / https only).
     static QStringList parseLinks(const QString &text);
 

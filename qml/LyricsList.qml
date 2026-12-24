@@ -132,23 +132,25 @@ Item {
             required property int index
             required property string text
             required property var words
+            required property var romanWords // its part for each of `words`, when they have times
             required property string roman // the line in Latin letters, for lyrics in other scripts ("" = none)
             readonly property bool showRoman: lyrics.romanize && roman.length > 0
             readonly property bool current: root.synced && index === lyrics.currentLine
             // the current line is drawn word by word when the lyrics carry word timings
             readonly property bool wordSync: current && words.length > 0
-            readonly property string wordHtml: {
-                if (!wordSync)
-                    return ""
+            function litUp(parts) {
                 const sung = String(root.sungColor), coming = String(root.comingColor)
                 const now = lyrics.currentWord
                 let html = ""
-                for (let i = 0; i < words.length; ++i) {
-                    const t = words[i].text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                for (let i = 0; i < parts.length; ++i) {
+                    const t = parts[i].replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
                     html += "<span style=\"color:" + (i <= now ? sung : coming) + "\">" + t + "</span>"
                 }
                 return html
             }
+            readonly property string wordHtml: wordSync ? litUp(words.map(w => w.text)) : ""
+            // the spelling follows along with the words
+            readonly property bool romanSync: wordSync && showRoman && romanWords.length > 0
             readonly property bool past: root.synced && index < lyrics.currentLine
 
             width: list.width
@@ -189,7 +191,8 @@ Item {
                 objectName: "lyricRoman_" + line.index
                 width: parent.width
                 visible: line.showRoman
-                text: line.roman
+                text: line.romanSync ? line.litUp(line.romanWords) : line.roman
+                textFormat: line.romanSync ? Text.RichText : Text.PlainText
                 wrapMode: Text.Wrap
                 color: label.color
                 opacity: line.current ? 0.8 : 0.75

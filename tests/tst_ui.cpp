@@ -18,6 +18,7 @@
 #include "Library.h"
 #include "LyricsController.h"
 #include "LyricsIndex.h"
+#include "UpdateChecker.h"
 #include "CoverFetcher.h"
 #include "Equalizer.h"
 #include "LyricsFetcher.h"
@@ -47,6 +48,8 @@
 #include <QTemporaryDir>
 #include <QWheelEvent>
 #include <QQmlComponent>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QtTest>
 #include <QScopeGuard>
 
@@ -81,6 +84,7 @@ private:
     Player *m_player = nullptr;
     LyricsController *m_lyrics = nullptr;
     LyricsIndex *m_index = nullptr;
+    UpdateChecker *m_updates = nullptr;
     SpectrumAnalyzer *m_spectrum = nullptr;
     Downloader *m_downloader = nullptr;
     AppSettings *m_appSettings = nullptr;
@@ -292,6 +296,9 @@ private slots:
         m_index = new LyricsIndex(m_work.filePath(QStringLiteral("data")), this);
         m_index->setTracks([this] { return m_library->tracks()->allTracks(); });
         m_engine->rootContext()->setContextProperty(QStringLiteral("lyricsIndex"), m_index);
+        m_updates = new UpdateChecker({QStringLiteral("0.1.0"), {}, {}}, this);
+        m_updates->setBaseUrl(QStringLiteral("http://127.0.0.1:1"));
+        m_engine->rootContext()->setContextProperty(QStringLiteral("updates"), m_updates);
         m_engine->rootContext()->setContextProperty(QStringLiteral("spectrum"), m_spectrum);
         m_engine->rootContext()->setContextProperty(QStringLiteral("downloader"), m_downloader);
         m_fakeMb = new FakeMusicBrainz;
@@ -4023,6 +4030,67 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(home->property("color").value<QColor>(), standard, 2000);
         m_appSettings->setCoverTheme(true);
         QTRY_COMPARE_WITH_TIMEOUT(home->property("color").value<QColor>(), m_coverTheme->container(), 3000);
+    }
+
+    void updateNotice_showsUntilItIsClosed()
+    {
+        // a fake GitHub that answers every request with version 9.0.0
+        QTcpServer srv;
+        QVERIFY(srv.listen(QHostAddress::LocalHost));
+        connect(&srv, &QTcpServer::newConnection, &srv, [&srv] {
+            QTcpSocket *s = srv.nextPendingConnection();
+            connect(s, &QTcpSocket::readyRead, s, [s] {
+                const QByteArray body = R"({"tag_name":"v9.0.0","html_url":"https://github.com/Su0pp/Kaiku/releases/tag/v9.0.0"})";
+                s->readAll();
+                s->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                s->disconnectFromHost();
+            });
+        });
+        go("home");
+        QVERIFY(!shown("nav_update"));
+        m_updates->setBaseUrl(QStringLiteral("http://127.0.0.1:%1").arg(srv.serverPort()));
+        m_updates->checkNow();
+        QTRY_VERIFY_WITH_TIMEOUT(shown("nav_update"), 5000);
+        QCOMPARE(named("toastText")->property("text").toString(), QStringLiteral("Kaiku 9.0.0 is out."));
+        QQuickItem *scroll = named("nav_scroll"); // it is at the very bottom of the sidebar, which this low window cuts off
+        scroll->setProperty("contentY", scroll->property("contentHeight").toReal() - scroll->height());
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR")) {
+            QTest::qWait(300);
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/update.png"));
+        }
+        clickNamed("nav_updateClose");
+        QTRY_VERIFY_WITH_TIMEOUT(!shown("nav_update"), 2000);
+        scroll->setProperty("contentY", 0);
+        m_updates->setBaseUrl(QStringLiteral("http://127.0.0.1:1"));
+        QSettings().remove(QStringLiteral("updates"));
+    }
+
+    void lyrics_spellingLightsUpWithTheWords()
+    {
+        resetPlayer();
+        const Track t = m_library->tracks()->allTracks().first();
+        const QString yf = QFileInfo(t.path).dir().filePath(QFileInfo(t.path).completeBaseName() + QStringLiteral(".lyricsfile.yaml"));
+        m_player->setQueue({t}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(m_lyrics->canEdit(), 3000);
+        QCOMPARE(m_lyrics->saveEdited(QStringLiteral("[00:00.00]<00:00.00>君の<00:01.00>声が<00:06.00>聞こえる")), QString());
+        QVERIFY(m_lyrics->wordSynced());
+        m_window->setProperty("fullOpen", true);
+        m_player->seek(1500);
+        QTRY_COMPARE_WITH_TIMEOUT(m_lyrics->currentWord(), 1, 3000);
+        m_player->pause();
+        QTest::qWait(400);
+        const QList<QQuickItem *> romans = allShown("lyricRoman_0");
+        QVERIFY(!romans.isEmpty());
+        const QString html = romans.first()->property("text").toString();
+        // two of three parts in the bright colour
+        QCOMPARE(html.count(QStringLiteral("<span")), 3);
+        QVERIFY2(html.contains(QStringLiteral(">kimi no </span>")) && html.contains(QStringLiteral(">kikoeru</span>")), qPrintable(html));
+        QCOMPARE(html.count(QStringLiteral("#ffffff")), 2);
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/roman-words.png"));
+        m_window->setProperty("fullOpen", false);
+        QFile::remove(yf);
+        resetPlayer();
     }
 
     void fullPlayer_waveformSeeks()

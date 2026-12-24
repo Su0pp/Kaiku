@@ -108,6 +108,86 @@ modules:
         url: https://github.com/taglib/taglib.git
         tag: v2.0.2
 
+  # ---- the programs Kaiku starts: identify songs by sound (fpcalc), measure loudness (ffmpeg), download (yt-dlp) ----
+  - name: chromaprint
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_TOOLS=ON
+    sources:
+      - type: archive
+        url: https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-1.6.2.tar.gz
+        sha256: d54ada62c16b2db396d3251ec54fc7a58909c163131a1cfcf7fa6407dbc14360
+
+  # A static ffmpeg with the encoders yt-dlp converts to (GPL build by BtbN, as packed for Python by imageio-ffmpeg)
+  - name: ffmpeg-program
+    buildsystem: simple
+    build-options:
+      strip: false
+      no-debuginfo: true
+    build-commands:
+      - python3 -m zipfile -e ffmpeg.whl .
+      - install -Dm755 imageio_ffmpeg/binaries/ffmpeg-linux* /app/bin/ffmpeg
+      - ffmpeg -hide_banner -version
+    sources:
+      - type: file
+        only-arches: [x86_64]
+        dest-filename: ffmpeg.whl
+        url: https://files.pythonhosted.org/packages/5d/14/3b70aad546d18016d41ab45f41046ea0ab857a9b353fdf12f3f07a7a6f15/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl
+        sha256: 4749aa8d7c46c0c194373e97d0dba0b8cee66cd1c4fcea84a91ac37d46f79dc1
+      - type: file
+        only-arches: [aarch64]
+        dest-filename: ffmpeg.whl
+        url: https://files.pythonhosted.org/packages/1f/bb/215ed2738b3bc7ecfd2021d6017fcecfdd596615ff2ee4316e04ddd34868/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_aarch64.whl
+        sha256: adc2265a001ea60b92b11898c01e47a4d1f3ff8443d7d5992c8e907dbfe8da92
+
+  # yt-dlp runs the scripts of some sites (YouTube) in it
+  - name: deno
+    buildsystem: simple
+    build-options:
+      strip: false            # (its scripts are appended to the program: stripping breaks it)
+      no-debuginfo: true
+    build-commands:
+      - python3 -m zipfile -e deno.whl .
+      - install -Dm755 deno-*.data/scripts/deno /app/bin/deno
+      - deno --version
+    sources:
+      - type: file
+        only-arches: [x86_64]
+        dest-filename: deno.whl
+        url: https://files.pythonhosted.org/packages/b9/60/b309b581879accc4eaabe136e21e2093d30e93b672de74be22f221a0164e/deno-2.9.10-py3-none-manylinux_2_27_x86_64.whl
+        sha256: 566703b777f84e58031c46df743d02f98d76ddd25af11081b65ee103599a8dee
+      - type: file
+        only-arches: [aarch64]
+        dest-filename: deno.whl
+        url: https://files.pythonhosted.org/packages/c3/8f/fabfd21a58f06b6f8836d1b64e6fe6deb740b4f2064f73267ead97720248/deno-2.9.10-py3-none-manylinux_2_27_aarch64.whl
+        sha256: 6dcde5c5c489a82498b476d1ae05e2fab320f87d2f6cad87863576f9927f9007
+
+  # "Update yt-dlp" on the Downloads page puts newer versions into the app's data folder (see the two scripts)
+  - name: yt-dlp
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/yt-dlp
+      - for w in *.whl; do python3 -m zipfile -e "$w" /app/lib/yt-dlp; done
+      - ls yt_dlp-*.whl | cut -d- -f2 > /app/lib/yt-dlp/VERSION
+      - install -Dm755 -t /app/bin yt-dlp kaiku-ytdlp-update
+      - yt-dlp --version
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/c8/b0/648ddb4e9c0a03af66f85e363f8034def1ca281c48e73118238e00676299/yt_dlp-2026.12.12-py3-none-any.whl
+        sha256: 76b13e5485f34841bf10807be1103bb9d8e0551c0aef9aedbfd0e8eb69d9d974
+      - type: file
+        url: https://files.pythonhosted.org/packages/96/5b/283da7401a1450e3da44781dc95c6877ffb66769094e4cccf2a3f5443a66/yt_dlp_ejs-0.9.0-py3-none-any.whl
+        sha256: 26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b
+      - type: file
+        url: https://files.pythonhosted.org/packages/47/d8/a29e4e3991765e7ce4ed1f7e4074fe1ba9da03e0048639734de60f9cadb9/mutagen-1.48.1-py3-none-any.whl
+        sha256: 4f077fe87d3fc7fba259aa63d8c026b18382ca6a42ef37c61e16f1b1b5b82fe7
+      - type: file
+        path: yt-dlp
+      - type: file
+        path: kaiku-ytdlp-update
+
   - name: kaiku
     buildsystem: cmake-ninja
     config-opts:

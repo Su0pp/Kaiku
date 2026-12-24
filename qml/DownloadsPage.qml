@@ -122,7 +122,7 @@ Item {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: downloader.canUpdate || downloader.toolProblem.length > 0
+                    text: downloader.toolProblem.length > 0
                           ? qsTr("yt-dlp is not part of this build of Kaiku: %1").arg(downloader.toolProblem)
                           : qsTr("yt-dlp was not found. Install it (for example with your package manager, or “pip install yt-dlp”) and Kaiku will pick it up.")
                     color: Theme.text
@@ -165,7 +165,7 @@ Item {
                 }
             }
         }
-        // Android: yt-dlp is inside the app; sites change, so the newest release can be fetched
+        // Android and Flatpak: yt-dlp comes with Kaiku; sites change, so the newest release can be fetched
         Rectangle {
             objectName: "ytdlpUpdate"
             visible: downloader.available && downloader.canUpdate

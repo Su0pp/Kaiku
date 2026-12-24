@@ -16,3 +16,6 @@
 
 # working notes, kept locally
 /docs/development-notes.md
+
+# written by the GitHub workflow
+/build-info.cmake

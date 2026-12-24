@@ -48,6 +48,39 @@ class TstDownloads : public QObject
     QString state(Downloader &d, int row) const { return d.data(d.index(row), Downloader::StateRole).toString(); }
 
 private slots:
+    void updaterProgramRunsAndReports()
+    {
+        // (the Flatpak has one next to yt-dlp; a normal install does not)
+        qputenv("KAIKU_YTDLP_UPDATER", "/nonexistent/updater");
+        const auto cleanup = qScopeGuard([] { qunsetenv("KAIKU_YTDLP_UPDATER"); });
+        Downloader d(m_dir.filePath(QStringLiteral("upd")), m_dir.path());
+        QVERIFY(!d.canUpdate());
+        auto script = [&](const QByteArray &body) {
+            const QString path = m_dir.filePath(QStringLiteral("updater"));
+            QFile::remove(path);
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#!/bin/sh\n" + body);
+            f.close();
+            QVERIFY(f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+            qputenv("KAIKU_YTDLP_UPDATER", path.toUtf8());
+        };
+        QSignalSpy over(&d, &Downloader::updateFinished);
+        script("echo 'yt-dlp was updated to 2030.01.01'\n");
+        QVERIFY(d.canUpdate());
+        d.updateTool();
+        QVERIFY(d.updating());
+        QTRY_COMPARE(over.count(), 1);
+        QVERIFY(!d.updating());
+        QVERIFY(over.first().at(0).toBool());
+        QCOMPARE(over.first().at(1).toString(), QStringLiteral("yt-dlp was updated to 2030.01.01"));
+        script("echo 'no network'; exit 1\n");
+        d.updateTool();
+        QTRY_COMPARE(over.count(), 2);
+        QVERIFY(!over.last().at(0).toBool());
+        QCOMPARE(over.last().at(1).toString(), QStringLiteral("no network"));
+    }
+
     void initTestCase()
     {
         QVERIFY(m_dir.isValid());

@@ -17,13 +17,13 @@
 
 namespace {
 
-constexpr quint32 kMagic = 0x4B4C4931; // "KLI1": a new number when the format or the spelling changes
+constexpr quint32 kMagic = 0x4B4C4932; // "KLI2": a new number when the format or the spelling changes
 
 // "Don't Stop!" -> "dont stop": one space between words, no punctuation
 QString plainLine(const QString &line)
 {
     QString out;
-    for (const QChar c : TrackModel::normalize(line)) {
+    for (const QChar c : TrackModel::normalize(Romanizer::unmask(line))) {
         if (c.isLetterOrNumber())
             out += c;
         else if (c != QLatin1Char('\'') && c.unicode() != 0x2019 && !out.isEmpty() && !out.endsWith(QLatin1Char(' ')))

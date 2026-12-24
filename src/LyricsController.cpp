@@ -45,12 +45,14 @@ QVariant LyricsModel::data(const QModelIndex &index, int role) const
     }
     if (role == RomanRole)
         return m_roman.value(index.row());
+    if (role == RomanWordsRole)
+        return m_romanWords.value(index.row());
     return role == TextRole ? QVariant(l.text) : role == TimeRole ? QVariant(l.timeMs) : QVariant();
 }
 
 QHash<int, QByteArray> LyricsModel::roleNames() const
 {
-    return {{TextRole, "text"}, {TimeRole, "timeMs"}, {WordsRole, "words"}, {RomanRole, "roman"}};
+    return {{TextRole, "text"}, {TimeRole, "timeMs"}, {WordsRole, "words"}, {RomanRole, "roman"}, {RomanWordsRole, "romanWords"}};
 }
 
 void LyricsModel::setLines(const QVector<LyricLine> &lines)
@@ -68,6 +70,16 @@ void LyricsModel::spell()
     for (const LyricLine &l : std::as_const(m_lines))
         texts << l.text;
     m_roman = Romanizer::romanizeAll(texts);
+    const Romanizer::Script script = Romanizer::detect(texts);
+    m_romanWords.fill({}, m_lines.size());
+    for (int i = 0; i < m_lines.size(); ++i) {
+        if (m_roman.at(i).isEmpty() || m_lines.at(i).words.isEmpty())
+            continue;
+        QStringList words;
+        for (const LyricWord &w : m_lines.at(i).words)
+            words << w.text;
+        m_romanWords[i] = Romanizer::overWords(m_lines.at(i).text, m_roman.at(i), words, script);
+    }
     m_hasRoman = std::any_of(m_roman.cbegin(), m_roman.cend(), [](const QString &r) { return !r.isEmpty(); });
 }
 
@@ -76,7 +88,7 @@ void LyricsModel::refreshRoman()
     if (m_lines.isEmpty())
         return;
     spell();
-    emit dataChanged(index(0), index(int(m_lines.size()) - 1), {RomanRole});
+    emit dataChanged(index(0), index(int(m_lines.size()) - 1), {RomanRole, RomanWordsRole});
 }
 
 LyricsController::LyricsController(Player *player, const QString &cacheDir, QObject *parent)

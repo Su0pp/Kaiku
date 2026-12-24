@@ -93,6 +93,7 @@ on your phone.
   several styles (Bars, Mirror, Segments, Caps, Wave, Mountains) and colour presets.
 - The seek bar in the full-screen player shows the waveform of the song.
 - Accent colours can follow the cover of the playing song.
+- A notice when there is a new version (asks GitHub once a day; can be switched off).
 - Mini player, a collapsible sidebar and a Home page with a featured album, continue listening and recently added.
 
 ### Desktop integration
@@ -140,10 +141,10 @@ passed the tests; numbered releases are the steadier choice.
   flatpak install --user kaiku.flatpak
   flatpak run io.github.su0pp.Kaiku
   ```
+  It comes with everything the optional features need (yt-dlp, ffmpeg, fpcalc), which makes it large.
   The Flatpak can read your Music and Downloads folders. To give it another folder:
   `flatpak override --user --filesystem=/path/to/music io.github.su0pp.Kaiku`.
-  It does not include yt-dlp, ffmpeg or fpcalc yet, so the Downloads page, loudness scanning and identify by sound
-  are not available there. Its library and settings are kept apart from a normal install, in
+  Its library and settings are kept apart from a normal install, in
   `~/.var/app/io.github.su0pp.Kaiku`.
 - **Android**: download the `.apk` and open it on your phone (allow installing from your browser or file manager).
 - **Arch Linux**: build the package with `packaging/arch/PKGBUILD` (see below).
@@ -341,8 +342,14 @@ One GitHub Actions workflow, [Build](.github/workflows/build.yml), runs on every
 |---|---|
 | Desktop build and tests | the desktop build and the whole test suite |
 | Flatpak | the Flatpak bundle |
-| Android APK | the signed APK (see the comment at the top of the workflow for signing with your own key) |
+| Android APK | the signed APK |
 | Release | when the other three pass: a push to `main` replaces the **Nightly** pre-release, a version tag makes a release |
+
+Android only installs an update that is signed with the same key as the installed app. To sign the APKs of the workflow
+with the key that `tools/android-install.sh` made, so they can replace each other and your own builds, print it with
+`base64 -w0 ~/.config/kaiku/debug.keystore` and save the output as a repository secret named `ANDROID_KEYSTORE`
+(Settings > Secrets and variables > Actions). Without it every APK has a new throwaway key. Keep a copy of the file:
+if it is lost, the app has to be uninstalled once more.
 
 To make a numbered release, push a version tag: `git tag v0.1.0 && git push origin v0.1.0`.
 

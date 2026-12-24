@@ -40,6 +40,14 @@ public:
     // A space belongs to the piece before it.
     static QVector<Piece> pieces(const QString &line, Script script);
 
+    // Lyrics sites hide Cyrillic letters that look like Latin ones in English text (е for e, а for a). This puts the
+    // Latin ones back, in words and lines that are otherwise Latin; real Cyrillic stays. Same length as `line`.
+    static QString unmask(const QString &line);
+
+    // Spreads the spelling of a line over its timed words, for lighting it up word by word: one piece per word, ""
+    // where a word has none of its own; together they are `latin`.
+    static QStringList overWords(const QString &line, const QString &latin, const QStringList &words, Script script);
+
     // Corrections made by the user: a word (as written, "君") or a whole line -> how it is to be spelled.
     // Used by romanize() and pieces() from then on, on any thread.
     static void setCorrections(const QHash<QString, QString> &words, const QHash<QString, QString> &lines);

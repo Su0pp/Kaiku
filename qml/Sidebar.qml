@@ -155,6 +155,59 @@ Rectangle {
             Layout.fillHeight: true
         }
 
+        // a newer Kaiku: stays until it is opened or closed
+        Rectangle {
+            objectName: root.namePrefix + "update"
+            visible: updates.available
+            Layout.fillWidth: true
+            Layout.preferredHeight: 44
+            radius: 14
+            color: Theme.alpha(Theme.primary, updateArea.containsMouse ? 0.24 : 0.16)
+
+            MouseArea {
+                id: updateArea
+                objectName: root.namePrefix + "updateArea"
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Qt.openUrlExternally(updates.page)
+            }
+            AppToolTip {
+                visible: root.collapsed && updateArea.containsMouse
+                text: updates.message
+            }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: root.collapsed ? 0 : 12
+                anchors.rightMargin: root.collapsed ? 0 : 6
+                spacing: 8
+                Icon {
+                    Layout.fillWidth: root.collapsed
+                    Layout.alignment: Qt.AlignCenter
+                    name: "download"
+                    color: Theme.primary
+                    size: 20
+                }
+                Label {
+                    visible: !root.collapsed
+                    Layout.fillWidth: true
+                    text: updates.message
+                    color: Theme.text
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                }
+                IconButton {
+                    objectName: root.namePrefix + "updateClose"
+                    visible: !root.collapsed
+                    implicitWidth: 30
+                    implicitHeight: 30
+                    iconSize: 16
+                    icon: "close"
+                    onClicked: updates.dismiss()
+                }
+            }
+        }
+
         // scan status
         ColumnLayout {
             Layout.fillWidth: true

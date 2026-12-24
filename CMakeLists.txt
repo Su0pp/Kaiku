@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.21)
 project(Kaiku VERSION 0.1.0 LANGUAGES CXX)
 
+# What the update notice compares with the releases on GitHub (src/UpdateChecker.h). The GitHub workflow writes
+# build-info.cmake: KAIKU_VERSION from a version tag, or KAIKU_CHANNEL "nightly" with KAIKU_COMMIT.
+set(KAIKU_VERSION "${PROJECT_VERSION}")
+set(KAIKU_CHANNEL "")
+set(KAIKU_COMMIT "")
+include("${CMAKE_CURRENT_SOURCE_DIR}/build-info.cmake" OPTIONAL)
+
 # Without a build type CMake compiles with no optimisation at all, which makes the spectrum
 # analysis, the library scan and the drawing several times slower. Release unless told otherwise.
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -127,6 +134,7 @@ add_library(kaiku_core STATIC
     src/Lyrics.cpp
     src/Romanizer.cpp
     src/WordSync.cpp
+    src/UpdateChecker.cpp
     src/LyricsIndex.cpp
     src/PublishChallenge.cpp
     src/Yaml.cpp
@@ -230,7 +238,9 @@ if(NOT ANDROID)
     target_link_libraries(kaiku PRIVATE Qt6::Widgets)
 endif()
 target_compile_options(kaiku PRIVATE -Wall -Wextra)
-target_compile_definitions(kaiku PRIVATE KAIKU_VERSION="${PROJECT_VERSION}")
+foreach(_target kaiku kaiku_core)
+    target_compile_definitions(${_target} PRIVATE KAIKU_VERSION="${KAIKU_VERSION}" KAIKU_CHANNEL="${KAIKU_CHANNEL}" KAIKU_COMMIT="${KAIKU_COMMIT}")
+endforeach()
 
 # ---------------------------------------------------------------------------
 # Android (Qt for Android kit, arm64): see the README for the exact commands
@@ -238,7 +248,7 @@ target_compile_definitions(kaiku PRIVATE KAIKU_VERSION="${PROJECT_VERSION}")
 if(ANDROID)
     set_property(TARGET kaiku PROPERTY QT_ANDROID_ABIS arm64-v8a)
     set_property(TARGET kaiku PROPERTY QT_ANDROID_MIN_SDK_VERSION 30) # Environment.isExternalStorageManager()
-    set_property(TARGET kaiku PROPERTY QT_ANDROID_VERSION_NAME ${PROJECT_VERSION})
+    set_property(TARGET kaiku PROPERTY QT_ANDROID_VERSION_NAME ${KAIKU_VERSION})
     set_property(TARGET kaiku PROPERTY QT_ANDROID_VERSION_CODE 1)
     if(KAIKU_ANDROID_EXTRA_LIBS)
         set_property(TARGET kaiku PROPERTY QT_ANDROID_EXTRA_LIBS ${KAIKU_ANDROID_EXTRA_LIBS})

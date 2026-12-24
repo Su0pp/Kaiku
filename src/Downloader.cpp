@@ -69,6 +69,14 @@ QString Downloader::findYtDlp()
     return QStandardPaths::findExecutable(QStringLiteral("yt-dlp"));
 }
 
+QString Downloader::findUpdater()
+{
+    const QString env = qEnvironmentVariable("KAIKU_YTDLP_UPDATER");
+    if (!env.isEmpty())
+        return QFileInfo(env).isExecutable() ? env : QString();
+    return QStandardPaths::findExecutable(QStringLiteral("kaiku-ytdlp-update"));
+}
+
 QStringList Downloader::parseLinks(const QString &text)
 {
     QStringList out;
@@ -171,7 +179,7 @@ void Downloader::setRunner(DownloadRunner *runner)
 
 bool Downloader::canUpdate() const
 {
-    return m_runner && m_runner->canUpdate();
+    return m_runner ? m_runner->canUpdate() : !findUpdater().isEmpty();
 }
 
 QString Downloader::toolProblem() const
@@ -185,7 +193,31 @@ void Downloader::updateTool()
         return;
     m_updating = true;
     emit updatingChanged();
-    m_runner->update();
+    if (m_runner) {
+        m_runner->update();
+        return;
+    }
+    // it prints one line for the user and ends with 0 when all is well
+    auto *p = new QProcess(this);
+    p->setProcessChannelMode(QProcess::MergedChannels);
+    auto over = [this, p](bool ok, const QString &message) {
+        if (!m_updating)
+            return;
+        m_updating = false;
+        p->deleteLater();
+        emit updatingChanged();
+        emit updateFinished(ok, message);
+        check();
+    };
+    connect(p, &QProcess::errorOccurred, this, [p, over](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart)
+            over(false, p->errorString());
+    });
+    connect(p, &QProcess::finished, this, [p, over](int code, QProcess::ExitStatus st) {
+        const QStringList lines = QString::fromUtf8(p->readAll()).trimmed().split(QLatin1Char('\n'));
+        over(st == QProcess::NormalExit && code == 0, lines.last().trimmed());
+    });
+    p->start(findUpdater(), QStringList());
 }
 
 void Downloader::check()

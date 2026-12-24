@@ -612,16 +612,52 @@ QString chinese(const QString &line)
 
 } // namespace
 
+QString Romanizer::unmask(const QString &line)
+{
+    if (std::none_of(line.cbegin(), line.cend(), isCyrillic))
+        return line;
+    static const QString masks = QStringLiteral("аеорсухіјѕһԁԛԝАВЕКМНОРСТХУІЈЅԌԚԜ");
+    static const QString plain = QStringLiteral("aeopcyxijshdqwABEKMHOPCTXYIJSGQW");
+    auto isLatin = [](QChar c) { return c.isLetter() && c.unicode() < 0x250; };
+    // a line with even one letter that has no Latin twin is a mix of languages: only words that mix both are mended
+    bool latinLine = false, realCyrillic = false;
+    for (QChar c : line) {
+        latinLine = latinLine || isLatin(c);
+        realCyrillic = realCyrillic || (isCyrillic(c) && !masks.contains(c));
+    }
+    QString out = line;
+    for (int i = 0; i < line.size();) {
+        if (!line.at(i).isLetter()) {
+            ++i;
+            continue;
+        }
+        int end = i;
+        bool latin = false, real = false;
+        for (; end < line.size() && line.at(end).isLetter(); ++end) {
+            latin = latin || isLatin(line.at(end));
+            real = real || (isCyrillic(line.at(end)) && !masks.contains(line.at(end)));
+        }
+        if (!real && (latin || (latinLine && !realCyrillic)))
+            for (int k = i; k < end; ++k)
+                if (const auto at = masks.indexOf(line.at(k)); at >= 0)
+                    out[k] = plain.at(at);
+        i = end;
+    }
+    return out;
+}
+
 Romanizer::Script Romanizer::detect(const QStringList &lines)
 {
     bool kana = false, han = false, hangul = false, cyr = false;
-    for (const QString &l : lines)
+    for (const QString &masked : lines) {
+        const QString l = unmask(masked);
         for (QChar c : l) {
             kana = kana || isKana(c);
             han = han || isHan(c);
             hangul = hangul || isHangul(c);
             cyr = cyr || isCyrillic(c);
         }
+    }
     if (kana)
         return Script::Japanese;
     if (hangul)
@@ -633,8 +669,9 @@ Romanizer::Script Romanizer::detect(const QStringList &lines)
     return Script::None;
 }
 
-QString Romanizer::romanize(const QString &line, Script script)
+QString Romanizer::romanize(const QString &masked, Script script)
 {
+    const QString line = unmask(masked);
     bool foreign = false;
     for (QChar c : line)
         if (isKana(c) || isHan(c) || isHangul(c) || isCyrillic(c)) {
@@ -703,5 +740,79 @@ QVector<Romanizer::Piece> Romanizer::pieces(const QString &line, Script script)
             flush();
     }
     flush();
+    return out;
+}
+
+QStringList Romanizer::overWords(const QString &lineIn, const QString &latin, const QStringList &words, Script script)
+{
+    const QString line = unmask(lineIn);
+    QStringList out(words.size());
+    if (words.isEmpty() || latin.isEmpty())
+        return out;
+    // what each word of the spelling stands for: the characters [from, to) of the line
+    struct Range
+    {
+        int from, to;
+    };
+    QVector<Range> sources;
+    if (script == Script::Japanese || script == Script::Chinese) {
+        int at = 0;
+        bool open = false;
+        for (const Piece &p : pieces(line, script)) {
+            const int end = at + int(p.text.size());
+            const bool said = script == Script::Chinese ? !p.text.trimmed().isEmpty() : !p.latin.isEmpty();
+            if (said) {
+                if (open)
+                    sources.last().to = end; // an opening sign is written with the word after it
+                else
+                    sources.append({at, end});
+                open = isOpening(p.latin);
+            }
+            at = end;
+        }
+    }
+    const QStringList tokens = latin.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (sources.size() != tokens.size()) {
+        // Korean and Cyrillic keep their spaces; so do mixed lines
+        QVector<Range> spaced;
+        for (int i = 0; i < line.size();) {
+            if (line.at(i).isSpace()) {
+                ++i;
+                continue;
+            }
+            int end = i;
+            while (end < line.size() && !line.at(end).isSpace())
+                ++end;
+            spaced.append({i, end});
+            i = end;
+        }
+        if (spaced.size() == tokens.size() || sources.isEmpty())
+            sources = spaced;
+    }
+    if (sources.isEmpty())
+        return out;
+
+    QVector<int> ends; // where each timed word ends in the line
+    int length = 0;
+    for (const QString &w : words)
+        ends.append(length += int(w.size()));
+    auto wordAt = [&](int pos) {
+        const int w = int(std::upper_bound(ends.cbegin(), ends.cend(), pos) - ends.cbegin());
+        return std::min<int>(w, int(words.size()) - 1);
+    };
+    int last = 0;
+    for (int t = 0; t < tokens.size(); ++t) {
+        // (a line spelled by hand may have more or fewer words: spread them evenly)
+        const Range r = sources.at(int(qint64(t) * sources.size() / tokens.size()));
+        const QString &token = tokens.at(t);
+        // a word that is sung in parts (聞|こ|え|る, each with a time) lights up in as many parts
+        for (int i = 0; i < token.size(); ++i) {
+            const int w = std::max(last, wordAt(r.from + int(qint64(i) * (r.to - r.from) / token.size())));
+            out[w] += token.at(i);
+            last = w;
+        }
+        if (t + 1 < tokens.size())
+            out[last] += QLatin1Char(' ');
+    }
     return out;
 }

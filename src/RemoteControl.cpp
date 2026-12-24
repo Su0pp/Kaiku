@@ -82,8 +82,13 @@ QJsonObject RemoteControl::lyricsDocument() const
             jl[QStringLiteral("roman")] = roman;
         if (!line.words.isEmpty()) {
             QJsonArray words;
-            for (const LyricWord &w : line.words)
-                words.append(QJsonObject{{QStringLiteral("t"), double(w.timeMs)}, {QStringLiteral("text"), w.text}});
+            const QStringList latin = m_lyrics->romanWords(i);
+            for (int k = 0; k < line.words.size(); ++k) {
+                QJsonObject word{{QStringLiteral("t"), double(line.words.at(k).timeMs)}, {QStringLiteral("text"), line.words.at(k).text}};
+                if (k < latin.size())
+                    word[QStringLiteral("roman")] = latin.at(k);
+                words.append(word);
+            }
             jl[QStringLiteral("words")] = words;
         }
         lines.append(jl);
