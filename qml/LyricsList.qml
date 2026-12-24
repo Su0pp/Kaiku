@@ -9,6 +9,7 @@ import QtQuick.Layouts
 Item {
     id: root
 
+    signal romanRequested(int line)   // right click or a long press on a line that has a Latin spelling
     property bool big: false          // larger text for the full-screen player
     property string prefix: "lyrics"  // objectName prefix, so two lists can be told apart
     property bool onDark: false       // white text over the blurred cover
@@ -203,6 +204,13 @@ Item {
             TapHandler {
                 enabled: root.synced
                 onTapped: lyrics.seekToLine(line.index)
+                onLongPressed: if (line.showRoman) root.romanRequested(line.index)
+            }
+            // right click: fix how the line is spelled
+            TapHandler {
+                enabled: line.showRoman
+                acceptedButtons: Qt.RightButton
+                onTapped: root.romanRequested(line.index)
             }
         }
     }

@@ -6,6 +6,8 @@
 #include <QVector>
 
 #include <algorithm>
+#include <cstring>
+#include <limits>
 
 namespace {
 
@@ -35,66 +37,118 @@ QHash<QChar, QString> smallTable(const QString &resource)
     return out;
 }
 
-// The kanji dictionary: 270 000 words, kept packed (UTF-8, sorted by key) and searched by halving, so it takes
-// about 8 MB instead of the 40 or so as a hash. Loaded the first time a Japanese song needs it.
-struct Kanji
+// The Japanese dictionary: 310 000 words, kept packed ("word<TAB>reading<TAB>class<TAB>cost" lines, sorted by the
+// bytes of the word) and searched by halving, about 15 MB with the class matrix; as a hash it would be several times
+// that. Loaded the first time a Japanese song needs it.
+struct Words
 {
+    struct Entry
+    {
+        QString reading; // katakana
+        int cls = 0;
+        int cost = 0;
+    };
     QByteArray data;
     QVector<quint32> lines; // offset of each line
-    int longest = 1;        // the longest word, in UTF-16 units
+    int longest = 1;        // the longest word, in bytes
+    QByteArray matrix;      // class of the word before x class of the word -> cost, 16 bits each
+    QByteArray joins;       // class -> letter, see joinsPrevious()
+    int classes = 0;
 
     void load()
     {
-        data = unpack(QStringLiteral(":/romanize/ja-kanji.qz"));
-        lines.reserve(270000);
-        quint32 start = 0;
-        for (int i = 0; i < data.size(); ++i) {
-            if (data.at(i) == '\n') {
-                const int tab = data.indexOf('\t', int(start));
-                if (tab > int(start) && tab < i) {
-                    lines.push_back(start);
-                    longest = std::max(longest, int(QString::fromUtf8(data.constData() + start, tab - int(start)).size()));
-                }
-                start = quint32(i + 1);
-            }
+        data = unpack(QStringLiteral(":/romanize/ja-words.qz"));
+        matrix = unpack(QStringLiteral(":/romanize/ja-matrix.qz"));
+        joins = unpack(QStringLiteral(":/romanize/ja-joins.qz"));
+        classes = int(joins.size());
+        lines.reserve(310000);
+        qsizetype start = 0;
+        while (start < data.size()) {
+            const qsizetype end = data.indexOf('\n', start);
+            if (end < 0)
+                break;
+            lines.push_back(quint32(start));
+            longest = std::max(longest, int(data.indexOf('\t', start) - start));
+            start = end + 1;
         }
     }
-    QByteArray keyAt(int n) const
+    bool usable() const { return !lines.isEmpty() && classes > 0 && matrix.size() == qsizetype(classes) * classes * 2; }
+    int link(int before, int cls) const
     {
-        const int s = int(lines.at(n));
-        return QByteArray::fromRawData(data.constData() + s, data.indexOf('\t', s) - s);
+        const auto *p = reinterpret_cast<const uchar *>(matrix.constData()) + 2 * (qsizetype(before) * classes + cls);
+        return qint16(quint16(p[0] | (p[1] << 8)));
     }
-    // the reading of exactly `word`, or a null string
-    QString find(const QByteArray &word) const
+    // < 0, 0, > 0: line n against `word`, by bytes
+    int compare(int n, const char *word, int len) const
     {
-        int lo = 0, hi = int(lines.size()) - 1;
-        while (lo <= hi) {
+        const char *s = data.constData() + lines.at(n);
+        for (int i = 0; i < len; ++i) {
+            if (s[i] == '\t')
+                return -1; // the line's word is a beginning of `word`
+            if (s[i] != word[i])
+                return uchar(s[i]) < uchar(word[i]) ? -1 : 1;
+        }
+        return s[len] == '\t' ? 0 : 1;
+    }
+    // first line that is not smaller than `word`
+    int lowerBound(const char *word, int len) const
+    {
+        int lo = 0, hi = int(lines.size());
+        while (lo < hi) {
             const int mid = (lo + hi) / 2;
-            const int c = keyAt(mid).compare(word); // byte order = code point order, as the table was sorted
-            if (c == 0) {
-                const int s = int(lines.at(mid)), tab = data.indexOf('\t', s), end = data.indexOf('\n', tab);
-                return QString::fromUtf8(data.constData() + tab + 1, end - tab - 1);
-            }
-            if (c < 0)
+            if (compare(mid, word, len) < 0)
                 lo = mid + 1;
             else
-                hi = mid - 1;
+                hi = mid;
         }
-        return {};
+        return lo;
+    }
+    bool beginsWith(int n, const char *word, int len) const
+    {
+        return n < lines.size() && qsizetype(lines.at(n)) + len <= data.size()
+               && memcmp(data.constData() + lines.at(n), word, size_t(len)) == 0;
+    }
+    Entry entry(int n) const
+    {
+        const qsizetype s = lines.at(n), a = data.indexOf('\t', s), b = data.indexOf('\t', a + 1), c = data.indexOf('\t', b + 1),
+                        e = data.indexOf('\n', c + 1);
+        return {QString::fromUtf8(data.constData() + a + 1, b - a - 1), data.mid(b + 1, c - b - 1).toInt(),
+                data.mid(c + 1, e - c - 1).toInt()};
     }
 };
 
 QMutex tablesLock;
-Kanji *kanjiTable()
+const Words *wordTable()
 {
-    static Kanji *t = nullptr;
+    static Words *t = nullptr;
     QMutexLocker lock(&tablesLock);
     if (!t) {
-        t = new Kanji;
+        t = new Words;
         t->load();
     }
     return t;
 }
+// single kanji the word table does not have
+const QHash<QChar, QString> &loneKanji()
+{
+    static const QHash<QChar, QString> t = smallTable(QStringLiteral(":/romanize/ja-chars.qz"));
+    return t;
+}
+
+// what the user corrected by hand
+QMutex correctionsLock;
+QHash<QString, QString> correctedWords, correctedLines;
+QString correctedWord(const QString &word)
+{
+    QMutexLocker lock(&correctionsLock);
+    return correctedWords.value(word);
+}
+QString correctedLine(const QString &line)
+{
+    QMutexLocker lock(&correctionsLock);
+    return correctedLines.value(line);
+}
+
 const QHash<QChar, QString> &itaiji()
 {
     static const QHash<QChar, QString> t = smallTable(QStringLiteral(":/romanize/ja-itaiji.qz"));
@@ -217,10 +271,11 @@ QString Romanizer::kanaToRomaji(const QString &text)
                     ? base + v : base + QLatin1Char('y') + v;
             ++i;
         } else if (!small && isSmallVowel(next) && r.size() > 1) {
-            // ふぁ fa, てぃ ti, ちぇ che, ヴぁ va
-            r = r.left(r.size() - 1) + QString::fromLatin1(kKana[next.unicode() - 0x3041]);
+            // ねぇ nee: the same vowel held; ふぁ fa, てぃ ti, ちぇ che, ヴぁ va
+            const QString v = QString::fromLatin1(kKana[next.unicode() - 0x3041]);
+            r = r.endsWith(v) && c.unicode() != 0x3075 ? r + v : r.left(r.size() - 1) + v;
             ++i;
-        } else if (!small && r == QLatin1String("u") && isSmallVowel(next)) {
+        } else if (!small && r == QLatin1String("u") && isSmallVowel(next) && next.unicode() != 0x3045) {
             // ウィ wi, ウェ we, ウォ wo
             r = QLatin1Char('w') + QString::fromLatin1(kKana[next.unicode() - 0x3041]);
             ++i;
@@ -296,151 +351,239 @@ QString cyrillic(QChar c)
     return t.value(c, QString(c));
 }
 
-// Japanese: kanji words looked up in the dictionary, kana spelled out; a space between the pieces
-QString japanese(const QString &line)
+// ---- Japanese ----------------------------------------------------------------------------------------------------
+
+struct Token
 {
-    QStringList words;
-    QString kanaRun, otherRun;
-    bool afterKanji = false; // the last piece was a kanji word: a particle may follow
-    auto flushKana = [&] {
-        if (!kanaRun.isEmpty()) {
-            // a one-letter particle right after a kanji word is a word of its own, said wa / e / o for は へ を
-            static const QString particles = QStringLiteral("はがをにのとでもへ");
-            static const QStringList notParticles = {QStringLiteral("でも"), QStringLiteral("です"), QStringLiteral("でし"), QStringLiteral("には"), QStringLiteral("とは"),
-                QStringLiteral("では"), QStringLiteral("のに"), QStringLiteral("のは"), QStringLiteral("にも"), QStringLiteral("とも")};
-            QString run = kanaRun;
-            if (afterKanji && particles.contains(run.at(0))) {
-                bool keep = false;
-                for (const QString &np : notParticles)
-                    keep = keep || run.startsWith(np);
-                if (keep && run.size() > 2) { // でも / には ... as one word, then the rest
-                    words << Romanizer::kanaToRomaji(run.left(2));
-                    run = run.mid(2);
-                } else if (!keep) {
-                    const QChar p = run.at(0);
-                    words << (p.unicode() == 0x306F ? QStringLiteral("wa") : p.unicode() == 0x3078 ? QStringLiteral("e")
-                                                                             : Romanizer::kanaToRomaji(QString(p)));
-                    run = run.mid(1);
-                }
-            }
-            // を is only ever the object particle: a word of its own wherever it is
-            const QStringList parts = run.split(QChar(0x3092));
-            for (int k = 0; k < parts.size(); ++k) {
-                if (k > 0)
-                    words << QStringLiteral("o");
-                if (!parts.at(k).isEmpty())
-                    words << Romanizer::kanaToRomaji(parts.at(k));
+    QString text;    // as written
+    QString reading; // kana
+    QChar kind;      // see joinsPrevious(); '?' = not in the dictionary
+};
+
+// Whether `t` is written as one word with the one before it (歩い+て, 言わ+ない+で, 食べ+られる).
+// Kinds: V verb, v helper verb (いる after て), x verb/adjective ending, A adjective, X auxiliary, T conjunctive
+// particle, L listing particle, P particle, H prefix, S suffix, n dependent noun, N noun, O other, ? unknown.
+bool joinsPrevious(const Token &p, const Token &t)
+{
+    const QChar k = t.kind, pk = p.kind;
+    const QChar first = t.text.at(0);
+    if (first.unicode() == 0x30FC || isSmallVowel(toHiragana(first)) || isSmallY(toHiragana(first)) || p.text.endsWith(QChar(0x3063)))
+        return true; // ー, ぁ and what follows っ are never on their own
+    const bool verbal = pk == 'V' || pk == 'v' || pk == 'x' || pk == 'A' || pk == 'X';
+    if (pk == 'H')
+        return k != 'P';
+    if (k == 'x')
+        return true;
+    if (k == 'S')
+        return pk == 'N' || pk == 'S' || pk == 'V' || pk == 'v' || pk == 'x' || pk == '?';
+    if (k == 'n')
+        return t.text == QStringLiteral("ん"); // なんだ, 行ったんだ
+    if (k == 'X') {
+        if (pk == 'n' && p.text == QStringLiteral("ん"))
+            return first.unicode() == 0x3060 || first.unicode() == 0x3058; // だ, じゃ
+        // the copula and "seems" are words: 行く でしょう, いい です; what follows the copula is part of it (でし+た)
+        static const QStringList apart = {QStringLiteral("です"), QStringLiteral("でし"), QStringLiteral("でしょ"), QStringLiteral("だ"),
+            QStringLiteral("だろ"), QStringLiteral("だっ"), QStringLiteral("だろう"), QStringLiteral("でしょう"), QStringLiteral("なら"), QStringLiteral("な"),
+            QStringLiteral("らしい"), QStringLiteral("らしく"), QStringLiteral("べき"), QStringLiteral("みたい"), QStringLiteral("じゃ"), QStringLiteral("で")};
+        // (だ and で after ん / い are the voiced past: 飛ん+だ)
+        if (first.unicode() == 0x3060 && t.text.size() == 1 && (pk == 'V' || pk == 'v') && (p.text.endsWith(QChar(0x3093)) || p.text.endsWith(QChar(0x3044))))
+            return true;
+        return verbal && !apart.contains(t.text);
+    }
+    if (k == 'T') {
+        static const QStringList bound = {QStringLiteral("て"), QStringLiteral("で"), QStringLiteral("ば"), QStringLiteral("ちゃ"), QStringLiteral("ちゃあ"),
+            QStringLiteral("じゃ"), QStringLiteral("たって"), QStringLiteral("だって"), QStringLiteral("つつ")};
+        return verbal && bound.contains(t.text);
+    }
+    if (k == 'L') // 飛ん+だり, 笑っ+たり
+        return verbal && (t.text == QStringLiteral("たり") || t.text == QStringLiteral("だり"));
+    if (k == 'v') // 愛し+てる, 行っ+ちゃう; but 見て いる
+        return verbal && QStringLiteral("てでちじとど").contains(first);
+    if (k == '?')
+        return pk == '?';
+    return false;
+}
+
+// A run of kana and kanji, cut into the most likely words.
+QVector<Token> cut(const QString &run)
+{
+    const Words *dict = wordTable();
+    QVector<Token> out;
+    if (!dict->usable()) {
+        out.append({run, run, QLatin1Char('?')});
+        return out;
+    }
+    // variant forms of a kanji are looked up as the usual one (one unit for one, so positions stay the same)
+    QString norm;
+    norm.reserve(run.size());
+    for (QChar c : run) {
+        const QString v = itaiji().value(c);
+        norm += v.size() == 1 ? v.at(0) : c;
+    }
+    const QByteArray bytes = norm.toUtf8();
+    QVector<int> at(norm.size() + 1); // unit -> byte
+    for (int i = 0, b = 0; i < norm.size(); ++i) {
+        const ushort u = norm.at(i).unicode();
+        at[i] = b;
+        b += u < 0x80 ? 1 : u < 0x800 ? 2 : 3; // (no surrogates: kana and the kanji of the basic plane)
+        at[i + 1] = b;
+    }
+
+    struct Node
+    {
+        int start, end, cls, before;
+        qint64 cost;
+        QString reading;
+        bool known;
+    };
+    QVector<Node> nodes{{0, 0, 0, -1, 0, {}, true}};
+    QVector<QVector<int>> endsAt(norm.size() + 1);
+    endsAt[0].append(0);
+    auto add = [&](int start, int end, int cls, int cost, const QString &reading, bool known) {
+        qint64 best = std::numeric_limits<qint64>::max();
+        int from = -1;
+        for (int n : std::as_const(endsAt[start])) {
+            const qint64 c = nodes.at(n).cost + dict->link(nodes.at(n).cls, cls) + cost;
+            if (c < best) {
+                best = c;
+                from = n;
             }
         }
-        kanaRun.clear();
-        afterKanji = false;
+        if (from < 0)
+            return;
+        endsAt[end].append(int(nodes.size()));
+        nodes.append({start, end, cls, from, best, reading, known});
     };
-    auto flushOther = [&] {
-        if (!otherRun.trimmed().isEmpty())
-            words << otherRun.trimmed();
-        otherRun.clear();
-    };
-    Kanji *dict = nullptr;
+    constexpr int kNoun = 1285; // 名詞,一般: what a word that is not in the dictionary is taken for
+    for (int i = 0; i < norm.size(); ++i) {
+        if (endsAt[i].isEmpty())
+            continue;
+        const char *from = bytes.constData() + at[i];
+        for (int len = 1; i + len <= norm.size(); ++len) {
+            const int n = at[i + len] - at[i];
+            if (n > dict->longest)
+                break;
+            const int first = dict->lowerBound(from, n);
+            if (!dict->beginsWith(first, from, n))
+                break; // no word starts like this
+            for (int k = first; k < dict->lines.size() && dict->compare(k, from, n) == 0; ++k) {
+                const Words::Entry e = dict->entry(k);
+                add(i, i + len, e.cls, e.cost, e.reading.isEmpty() ? run.mid(i, len) : e.reading, true);
+            }
+        }
+        // not in the dictionary: a whole katakana word, or a single character
+        int end = i + 1;
+        const bool kata = isKatakana(norm.at(i));
+        if (kata)
+            while (end < norm.size() && (isKatakana(norm.at(end)) || norm.at(end).unicode() == 0x30FC))
+                ++end;
+        const QString text = run.mid(i, end - i);
+        QString reading = text;
+        if (!kata && isHan(norm.at(i)))
+            reading = loneKanji().value(norm.at(i), text);
+        add(i, end, kNoun, kata ? 9461 : isHan(norm.at(i)) ? 11426 : 13069, reading, false);
+    }
+    qint64 best = std::numeric_limits<qint64>::max();
+    int last = -1;
+    for (int n : std::as_const(endsAt[norm.size()])) {
+        const qint64 c = nodes.at(n).cost + dict->link(nodes.at(n).cls, 0);
+        if (c < best) {
+            best = c;
+            last = n;
+        }
+    }
+    for (int n = last; n > 0; n = nodes.at(n).before) {
+        const Node &node = nodes.at(n);
+        out.prepend({run.mid(node.start, node.end - node.start), node.reading,
+                     node.known ? QLatin1Char(dict->joins.at(node.cls)) : QLatin1Char('?')});
+    }
+    return out;
+}
+
+// closing signs stick to the word before them, opening ones to the word after
+bool isClosing(const QString &p)
+{
+    static const QStringList closing = {QStringLiteral(","), QStringLiteral("."), QStringLiteral("!"), QStringLiteral("?"),
+                                        QStringLiteral(":"), QStringLiteral(")"), QStringLiteral("\u201D"), QStringLiteral("\u2026")};
+    return closing.contains(p);
+}
+bool isOpening(const QString &p) { return p == QStringLiteral("\u201C") || p == QLatin1String("("); }
+
+QVector<Romanizer::Piece> japanesePieces(const QString &line)
+{
+    QVector<Romanizer::Piece> out;
     for (int i = 0; i < line.size();) {
         const QChar c = line.at(i);
-        if (isHan(c)) {
-            flushKana();
-            flushOther();
-            if (!dict)
-                dict = kanjiTable();
-            // the longest word starting here (variant forms of a kanji read as the usual one)
-            QString norm;
-            const int take = std::min(int(line.size()) - i, dict->longest);
-            for (int k = 0; k < take; ++k) {
-                const QChar ch = line.at(i + k);
-                const QString v = itaiji().value(ch);
-                norm += v.isEmpty() ? QString(ch) : v;
-            }
-            int found = 0;
-            QString reading;
-            for (int len = take; len >= 1; --len) {
-                reading = dict->find(norm.left(len).toUtf8());
-                if (!reading.isNull()) {
-                    found = len;
-                    break;
+        if (isHan(c) || isKana(c)) {
+            int end = i;
+            while (end < line.size() && (isHan(line.at(end)) || isKana(line.at(end))))
+                ++end;
+            const QVector<Token> tokens = cut(line.mid(i, end - i));
+            for (int k = 0; k < tokens.size();) {
+                QString text = tokens.at(k).text, reading = tokens.at(k).reading;
+                int j = k + 1;
+                for (; j < tokens.size() && joinsPrevious(tokens.at(j - 1), tokens.at(j)); ++j) {
+                    text += tokens.at(j).text;
+                    reading += tokens.at(j).reading;
                 }
+                const QString fixed = correctedWord(text);
+                const QString latin = fixed.isEmpty() ? Romanizer::kanaToRomaji(reading) : fixed;
+                out.append({text, latin, text, latin});
+                k = j;
             }
-            if (found) {
-                afterKanji = false;
-                // okurigana right after a verb or adjective stem belong to the same word: 歩く aruku, 美しい utsukushii
-                // marked in the table as a word on its own, or a match that already ends in kana (一緒に):
-                // no word ending follows
-                const bool marked = reading.startsWith(QLatin1Char('!'));
-                const bool noun = marked || QStringLiteral("にのをはがとでへも").contains(norm.at(found - 1));
-                QString word = marked ? reading.mid(1) : reading;
-                int j = i + found;
-                while (!noun && j < line.size() && isHiragana(line.at(j)) && found <= 3 && (j - i - found) < 4
-                       && QStringLiteral("いうくぐすつぬぶむるけげせてねべめれったちだしきぎみびりかがさなまらわよえん").contains(line.at(j))
-                       && !QStringLiteral("はがをにのとでもへやか").contains(line.at(j)) ) {
-                    word += line.at(j);
-                    ++j;
-                }
-                // 住んで, 読んだ: the て/た after ん is voiced, and still part of the word
-                if (!noun && word.endsWith(QChar(0x3093)) && j < line.size() && (line.at(j).unicode() == 0x3067 || line.at(j).unicode() == 0x3060)) {
-                    word += line.at(j);
-                    ++j;
-                }
-                words << Romanizer::kanaToRomaji(word);
-                i = j;
-                afterKanji = true;
-            } else {
-                words << QString(c); // a kanji the dictionary does not know stays as it is
-                ++i;
-            }
+            i = end;
             continue;
         }
-        if (isKana(c)) {
-            flushOther();
-            // a katakana word and a hiragana word next to each other are two words
-            if (!kanaRun.isEmpty() && (isKatakana(kanaRun.back()) || kanaRun.back().unicode() == 0x30FC) != (isKatakana(c) || c.unicode() == 0x30FC))
-                flushKana();
-            kanaRun += c;
+        if (c.isSpace()) { // (U+3000 too)
+            if (out.isEmpty())
+                out.append({QString(c), QString(), QString(), QString()});
+            else
+                out.last().text += c;
             ++i;
             continue;
         }
         const QString p = punctuation(c);
         if (!p.isEmpty()) {
-            flushKana();
-            flushOther();
-            if (p == QLatin1String(" ")) {
-                ++i;
-                continue;
+            if (!out.isEmpty() && isClosing(p) && !out.last().latin.isEmpty() && !out.last().text.back().isSpace()) {
+                out.last().text += c;
+                out.last().latin += p;
+            } else {
+                out.append({QString(c), p, QString(), QString()});
             }
-            static const QStringList closing = {QStringLiteral(","), QStringLiteral("."), QStringLiteral("!"), QStringLiteral("?"),
-                                                QStringLiteral(":"), QStringLiteral(")"), QStringLiteral("\u201D"), QStringLiteral("\u2026")};
-            if (!words.isEmpty() && closing.contains(p))
-                words.last() += p; // stuck to the word before
-            else
-                words << p;
             ++i;
             continue;
         }
-        if (c.isSpace()) {
-            flushKana();
-            flushOther();
-            ++i;
-            continue;
+        // everything else up to the next space or Japanese character
+        int end = i;
+        QString latin;
+        while (end < line.size() && !line.at(end).isSpace() && !isHan(line.at(end)) && !isKana(line.at(end)) && punctuation(line.at(end)).isEmpty()) {
+            latin += isHangul(line.at(end)) ? Romanizer::hangulToLatin(QString(line.at(end)))
+                     : isCyrillic(line.at(end)) ? cyrillic(line.at(end)) : QString(line.at(end));
+            ++end;
         }
-        flushKana();
-        otherRun += isHangul(c) ? Romanizer::hangulToLatin(QString(c)) : isCyrillic(c) ? cyrillic(c) : QString(c);
-        ++i;
+        // Latin punctuation right after a word stays with it ("愛, " / "愛!")
+        if (!out.isEmpty() && isClosing(latin.left(1)) && !out.last().text.back().isSpace()) {
+            out.last().text += line.mid(i, end - i);
+            out.last().latin += latin;
+        } else {
+            out.append({line.mid(i, end - i), latin, QString(), QString()});
+        }
+        i = end;
     }
-    flushKana();
-    flushOther();
-    // an opening quote or bracket sticks to the word after it
+    return out;
+}
+
+QString japanese(const QString &line)
+{
     QString out;
-    for (int k = 0; k < words.size(); ++k) {
-        const QString &w = words.at(k);
-        if (w.isEmpty())
+    bool glue = true; // nothing yet, or an opening sign: no space before the next word
+    for (const Romanizer::Piece &p : japanesePieces(line)) {
+        if (p.latin.isEmpty())
             continue;
-        if (!out.isEmpty() && !out.endsWith(QChar(0x201C)) && !out.endsWith(QLatin1Char('(')))
+        if (!glue)
             out += QLatin1Char(' ');
-        out += w;
+        out += p.latin;
+        glue = isOpening(p.latin);
     }
     return out;
 }
@@ -500,6 +643,8 @@ QString Romanizer::romanize(const QString &line, Script script)
         }
     if (!foreign || script == Script::None)
         return {};
+    if (const QString fixed = correctedLine(line.trimmed()); !fixed.isEmpty())
+        return fixed;
     QString out;
     if (script == Script::Japanese) {
         out = japanese(line);
@@ -527,5 +672,36 @@ QStringList Romanizer::romanizeAll(const QStringList &lines)
     out.reserve(lines.size());
     for (const QString &l : lines)
         out << (s == Script::None ? QString() : romanize(l, s));
+    return out;
+}
+
+void Romanizer::setCorrections(const QHash<QString, QString> &words, const QHash<QString, QString> &lines)
+{
+    QMutexLocker lock(&correctionsLock);
+    correctedWords = words;
+    correctedLines = lines;
+}
+
+QVector<Romanizer::Piece> Romanizer::pieces(const QString &line, Script script)
+{
+    if (script == Script::Japanese)
+        return japanesePieces(line);
+    QVector<Piece> out;
+    QString word;
+    auto flush = [&] {
+        if (!word.isEmpty())
+            out.append({word, romanize(word, script == Script::None ? detect({word}) : script), QString(), QString()});
+        word.clear();
+    };
+    for (int i = 0; i < line.size(); ++i) {
+        const QChar c = line.at(i);
+        // a Chinese character is a word of its own; signs stay with the one before them
+        if (script == Script::Chinese && isHan(c) && !word.trimmed().isEmpty())
+            flush();
+        word += c;
+        if (c.isSpace() && (i + 1 == line.size() || !line.at(i + 1).isSpace()))
+            flush();
+    }
+    flush();
     return out;
 }

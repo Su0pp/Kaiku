@@ -1,16 +1,20 @@
 #pragma once
 
+#include <QHash>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 // Writes lyrics in other scripts in Latin letters, for singing along:
-//   Japanese  kana and kanji -> Hepburn romaji ("君の声が" -> "kimi no koe ga"); the readings of kanji come from
-//             pykakasi's dictionary (data/romanize/ja-kanji.qz), the longest word that matches wins
+//   Japanese  -> Hepburn romaji ("君の声が" -> "kimi no koe ga"). The line is split into words the way MeCab does it:
+//             of all ways to cut it into dictionary words (IPADIC, data/romanize/ja-words.qz), the one whose words
+//             are the most usual and go together best (ja-matrix.qz) wins. Verb endings stay with their verb,
+//             particles stand alone and are written as they are said (は wa, へ e, を o).
 //   Chinese   -> pinyin with tone marks, one syllable per character (data/romanize/zh-pinyin.qz)
 //   Korean    -> Revised Romanization, with a final consonant carried over to a following vowel
 //   Cyrillic  -> Latin letters (Russian, Ukrainian, Belarusian)
-// Latin text, numbers and punctuation pass through. It reads words, it does not understand sentences, so a reading
-// is sometimes the wrong one of several, and the particle は comes out as "ha" (spoken "wa").
+// Latin text, numbers and punctuation pass through. A reading can still be the wrong one of several (songs like
+// unusual ones), so words and whole lines can be corrected by hand; see setCorrections().
 class Romanizer
 {
 public:
@@ -24,7 +28,23 @@ public:
     // the whole song: one entry per line, "" where a line needs none
     static QStringList romanizeAll(const QStringList &lines);
 
-    // pieces, for the tests
+    // One written word of a line and its spelling. `text` of all pieces together is the line.
+    struct Piece
+    {
+        QString text;
+        QString latin; // "" for spaces and signs that are only passed through
+        QString word;      // Japanese: the bare word, what setCorrections() knows it by ("" = not a Japanese word)
+        QString wordLatin; // and its spelling without signs
+    };
+    // The line in words: Japanese as the dictionary cuts it, Chinese by the character, everything else at spaces.
+    // A space belongs to the piece before it.
+    static QVector<Piece> pieces(const QString &line, Script script);
+
+    // Corrections made by the user: a word (as written, "君") or a whole line -> how it is to be spelled.
+    // Used by romanize() and pieces() from then on, on any thread.
+    static void setCorrections(const QHash<QString, QString> &words, const QHash<QString, QString> &lines);
+
+    // building blocks, for the tests
     static QString kanaToRomaji(const QString &kana);
     static QString hangulToLatin(const QString &text);
 };

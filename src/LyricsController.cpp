@@ -57,22 +57,37 @@ void LyricsModel::setLines(const QVector<LyricLine> &lines)
 {
     beginResetModel();
     m_lines = lines;
-    QStringList texts;
-    texts.reserve(lines.size());
-    for (const LyricLine &l : lines)
-        texts << l.text;
-    m_roman = Romanizer::romanizeAll(texts);
-    m_hasRoman = std::any_of(m_roman.cbegin(), m_roman.cend(), [](const QString &r) { return !r.isEmpty(); });
+    spell();
     endResetModel();
 }
 
+void LyricsModel::spell()
+{
+    QStringList texts;
+    texts.reserve(m_lines.size());
+    for (const LyricLine &l : std::as_const(m_lines))
+        texts << l.text;
+    m_roman = Romanizer::romanizeAll(texts);
+    m_hasRoman = std::any_of(m_roman.cbegin(), m_roman.cend(), [](const QString &r) { return !r.isEmpty(); });
+}
+
+void LyricsModel::refreshRoman()
+{
+    if (m_lines.isEmpty())
+        return;
+    spell();
+    emit dataChanged(index(0), index(int(m_lines.size()) - 1), {RomanRole});
+}
+
 LyricsController::LyricsController(Player *player, const QString &cacheDir, QObject *parent)
-    : QObject(parent), m_player(player), m_cacheDir(cacheDir), m_model(new LyricsModel(this))
+    : QObject(parent), m_player(player), m_cacheDir(cacheDir), m_model(new LyricsModel(this)), m_sync(new WordSync(this))
 {
     const QByteArray env = qgetenv("KAIKU_LRCLIB_URL");
     m_base = env.isEmpty() ? QStringLiteral("https://lrclib.net/api") : QString::fromUtf8(env);
     m_online = QSettings().value(QStringLiteral("lyrics/online"), true).toBool();
     m_romanize = QSettings().value(QStringLiteral("lyrics/romanize"), true).toBool();
+
+    loadCorrections();
 
     connect(m_player, &Player::currentChanged, this, &LyricsController::onTrackChanged);
     connect(m_player, &Player::positionChanged, this, &LyricsController::onPosition);
@@ -470,20 +485,20 @@ Lyrics LyricsController::remoteLyrics(const QString &text, const QString &lyrics
     return l;
 }
 
-QString LyricsController::cachePath(const Track &t) const
+QString LyricsController::cacheFile(const QString &cacheDir, const Track &t)
 {
     const QString key = QStringLiteral("%1|%2|%3|%4")
                             .arg(t.title.toLower(), t.artist.toLower(), t.album.toLower())
                             .arg(qRound(t.durationMs / 1000.0));
     const QString name = QString::fromLatin1(
         QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex());
-    return m_cacheDir + QStringLiteral("/lyrics/") + name + QStringLiteral(".json");
+    return cacheDir + QStringLiteral("/lyrics/") + name + QStringLiteral(".json");
 }
 
 void LyricsController::storeCache(bool found, const QString &text, bool instrumental, const QString &lyricsfile)
 {
     QDir().mkpath(m_cacheDir + QStringLiteral("/lyrics"));
-    QSaveFile f(cachePath(m_track));
+    QSaveFile f(cacheFile(m_cacheDir, m_track));
     if (!f.open(QIODevice::WriteOnly))
         return;
     f.write(QJsonDocument(QJsonObject{{QStringLiteral("found"), found},
@@ -495,9 +510,20 @@ void LyricsController::storeCache(bool found, const QString &text, bool instrume
     f.commit();
 }
 
+Lyrics LyricsController::cachedLyrics(const QString &cacheDir, const Track &t)
+{
+    QFile f(cacheFile(cacheDir, t));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    if (!o.value(QStringLiteral("found")).toBool() || o.value(QStringLiteral("instrumental")).toBool())
+        return {};
+    return remoteLyrics(o.value(QStringLiteral("text")).toString(), o.value(QStringLiteral("lyricsfile")).toString());
+}
+
 bool LyricsController::loadCache()
 {
-    QFile f(cachePath(m_track));
+    QFile f(cacheFile(m_cacheDir, m_track));
     if (!f.open(QIODevice::ReadOnly))
         return false;
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
@@ -583,32 +609,64 @@ QString LyricsController::editText() const
     return m_lyrics.toLrc();
 }
 
+void LyricsController::beginEdit()
+{
+    m_editTrack = m_track;
+    m_sync->load(m_lyrics.instrumental ? Lyrics() : m_lyrics);
+    emit editChanged();
+}
+
+void LyricsController::endEdit()
+{
+    m_editTrack = {};
+    m_sync->load({});
+    emit editChanged();
+}
+
 QString LyricsController::saveEdited(const QString &text)
 {
     if (!m_track.isValid())
         return tr("There is no song.");
-    Lyrics l = LyricsText::parse(text);
+    beginEdit();
+    m_sync->setText(text);
+    const QString why = saveEdit();
+    endEdit();
+    return why;
+}
+
+QString LyricsController::saveEdit()
+{
+    const Track t = m_editTrack;
+    if (!t.isValid())
+        return tr("There is no song.");
+    Lyrics l = m_sync->lyrics();
     if (l.lines.isEmpty())
         return tr("There is nothing to save.");
-    l.instrumental = false;
+    if (const QString why = m_sync->problem(); !why.isEmpty())
+        return why;
 
-    const QFileInfo fi(m_track.path);
-    // a Lyricsfile next to the song wins over a .lrc when lyrics are looked up, so it is the one to rewrite
-    const QString existingFile = LyricsText::lyricsfilePath(m_track.path);
-    const bool lyricsfile = !existingFile.isEmpty();
-    QString path = lyricsfile ? existingFile : LyricsText::sidecarPath(m_track.path);
+    const QFileInfo fi(t.path);
+    // a Lyricsfile next to the song wins over a .lrc when lyrics are looked up, so it is the one to rewrite; and only
+    // a Lyricsfile can hold word times
+    const QString existingFile = LyricsText::lyricsfilePath(t.path);
+    const bool lyricsfile = !existingFile.isEmpty() || l.hasWords();
+    QString path = lyricsfile ? existingFile : LyricsText::sidecarPath(t.path);
     if (path.isEmpty())
-        path = fi.dir().filePath(fi.completeBaseName() + QStringLiteral(".lrc"));
+        path = fi.dir().filePath(fi.completeBaseName() + (lyricsfile ? QStringLiteral(".lyricsfile.yaml") : QStringLiteral(".lrc")));
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly))
         return tr("Couldn't write %1: %2").arg(path, f.errorString());
-    const QString out = lyricsfile ? l.toLyricsfile(m_track.title, m_track.artist, m_track.album, m_track.durationMs) : l.toLrc();
-    f.write(out.toUtf8());
+    f.write((lyricsfile ? l.toLyricsfile(t.title, t.artist, t.album, t.durationMs) : l.toLrc()).toUtf8());
     if (!f.commit())
         return tr("Couldn't write %1: %2").arg(path, f.errorString());
 
-    l.source = lyricsfile ? QStringLiteral("lyricsfile") : QStringLiteral("lrc");
-    setResult(QStringLiteral("ready"), l);
+    if (t.id == m_track.id && t.path == m_track.path) {
+        l.source = lyricsfile ? QStringLiteral("lyricsfile") : QStringLiteral("lrc");
+        ++m_gen; // an online lookup still on its way must not replace them
+        if (m_reply)
+            m_reply->abort();
+        setResult(QStringLiteral("ready"), l);
+    }
     return {};
 }
 
@@ -663,7 +721,7 @@ QVariantMap LyricsController::publishPreview() const
             {QStringLiteral("artist"), Track::splitNames(m_track.artist).value(0)},
             {QStringLiteral("album"), m_track.album},
             {QStringLiteral("seconds"), qRound(m_track.durationMs / 1000.0)},
-            {QStringLiteral("kind"), m_lyrics.synced ? QStringLiteral("synced") : QStringLiteral("plain")},
+            {QStringLiteral("kind"), m_lyrics.hasWords() ? QStringLiteral("words") : m_lyrics.synced ? QStringLiteral("synced") : QStringLiteral("plain")},
             {QStringLiteral("lines"), int(m_lyrics.lines.size())}};
 }
 
@@ -718,6 +776,15 @@ void LyricsController::publish()
                         {QStringLiteral("plainLyrics"), plainText(m_lyrics)}};
     if (m_lyrics.synced)
         payload[QStringLiteral("syncedLyrics")] = m_lyrics.toLrc();
+    if (m_lyrics.hasWords()) {
+        // LRCLIB takes a Lyricsfile over the two fields above and stores it as it is, so check that it reads back
+        const QString file = m_lyrics.toLyricsfile(m_track.title, Track::splitNames(m_track.artist).value(0), m_track.album, m_track.durationMs);
+        if (!LyricsText::parseLyricsfile(file).hasWords()) {
+            setPublish(QStringLiteral("failed"), tr("These lyrics could not be written as a Lyricsfile."));
+            return;
+        }
+        payload[QStringLiteral("lyricsfile")] = file;
+    }
     const QByteArray body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
 
     const quint64 gen = ++m_pubGen;
@@ -782,4 +849,106 @@ void LyricsController::sendPublish(const QByteArray &body, const QString &token)
         else
             setPublish(QStringLiteral("failed"), publishError(reply));
     });
+}
+
+// ------------------------------------------------------------------------------------------- the Latin spelling, by hand
+
+namespace {
+QHash<QString, QString> toHash(const QJsonObject &o)
+{
+    QHash<QString, QString> out;
+    for (auto it = o.begin(); it != o.end(); ++it)
+        if (!it.value().toString().isEmpty())
+            out.insert(it.key(), it.value().toString());
+    return out;
+}
+QJsonObject toJson(const QHash<QString, QString> &h)
+{
+    QJsonObject o;
+    for (auto it = h.begin(); it != h.end(); ++it)
+        o.insert(it.key(), it.value());
+    return o;
+}
+} // namespace
+
+void LyricsController::loadCorrections()
+{
+    QFile f(m_cacheDir + QStringLiteral("/romanization.json"));
+    if (f.open(QIODevice::ReadOnly)) {
+        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        m_fixedWords = toHash(o.value(QStringLiteral("words")).toObject());
+        m_fixedLines = toHash(o.value(QStringLiteral("lines")).toObject());
+    }
+    Romanizer::setCorrections(m_fixedWords, m_fixedLines);
+}
+
+void LyricsController::saveCorrections()
+{
+    QDir().mkpath(m_cacheDir);
+    QSaveFile f(m_cacheDir + QStringLiteral("/romanization.json"));
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("words"), toJson(m_fixedWords)}, {QStringLiteral("lines"), toJson(m_fixedLines)}}).toJson());
+        f.commit();
+    }
+    Romanizer::setCorrections(m_fixedWords, m_fixedLines);
+    m_model->refreshRoman();
+    emit changed();
+}
+
+QVariantMap LyricsController::romanInfo(int index) const
+{
+    const QVector<LyricLine> &lines = m_model->lines();
+    if (index < 0 || index >= lines.size())
+        return {};
+    QStringList texts;
+    for (const LyricLine &l : lines)
+        texts << l.text;
+    const QString text = lines.at(index).text;
+    bool corrected = m_fixedLines.contains(text.trimmed());
+    QVariantList words;
+    QStringList seen;
+    for (const Romanizer::Piece &p : Romanizer::pieces(text, Romanizer::detect(texts))) {
+        if (p.word.isEmpty() || seen.contains(p.word))
+            continue;
+        const bool fixed = m_fixedWords.contains(p.word);
+        // kana can only be read one way
+        if (!fixed && std::none_of(p.word.cbegin(), p.word.cend(), [](QChar c) { return c.unicode() >= 0x3400; }))
+            continue;
+        seen << p.word;
+        corrected = corrected || fixed;
+        words << QVariantMap{{QStringLiteral("word"), p.word}, {QStringLiteral("latin"), p.wordLatin}};
+    }
+    return {{QStringLiteral("text"), text}, {QStringLiteral("latin"), m_model->roman(index)}, {QStringLiteral("words"), words},
+            {QStringLiteral("corrected"), corrected}};
+}
+
+void LyricsController::correctWord(const QString &word, const QString &latin)
+{
+    if (word.isEmpty())
+        return;
+    if (latin.trimmed().isEmpty())
+        m_fixedWords.remove(word);
+    else
+        m_fixedWords.insert(word, latin.simplified());
+    saveCorrections();
+}
+
+void LyricsController::correctLine(int index, const QString &latin)
+{
+    const QString text = lineText(index).trimmed();
+    if (text.isEmpty())
+        return;
+    if (latin.trimmed().isEmpty())
+        m_fixedLines.remove(text);
+    else
+        m_fixedLines.insert(text, latin.simplified());
+    saveCorrections();
+}
+
+void LyricsController::resetRoman(int index)
+{
+    for (const QVariant &w : romanInfo(index).value(QStringLiteral("words")).toList())
+        m_fixedWords.remove(w.toMap().value(QStringLiteral("word")).toString());
+    m_fixedLines.remove(lineText(index).trimmed());
+    saveCorrections();
 }

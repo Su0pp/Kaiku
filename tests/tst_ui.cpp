@@ -17,6 +17,7 @@
 #include "Downloader.h"
 #include "Library.h"
 #include "LyricsController.h"
+#include "LyricsIndex.h"
 #include "CoverFetcher.h"
 #include "Equalizer.h"
 #include "LyricsFetcher.h"
@@ -79,6 +80,7 @@ private:
     Library *m_library = nullptr;
     Player *m_player = nullptr;
     LyricsController *m_lyrics = nullptr;
+    LyricsIndex *m_index = nullptr;
     SpectrumAnalyzer *m_spectrum = nullptr;
     Downloader *m_downloader = nullptr;
     AppSettings *m_appSettings = nullptr;
@@ -287,6 +289,9 @@ private slots:
         m_fileOpener = new FileOpener(m_library, m_player, this);
         m_engine->rootContext()->setContextProperty(QStringLiteral("fileOpener"), m_fileOpener);
         m_engine->rootContext()->setContextProperty(QStringLiteral("lyrics"), m_lyrics);
+        m_index = new LyricsIndex(m_work.filePath(QStringLiteral("data")), this);
+        m_index->setTracks([this] { return m_library->tracks()->allTracks(); });
+        m_engine->rootContext()->setContextProperty(QStringLiteral("lyricsIndex"), m_index);
         m_engine->rootContext()->setContextProperty(QStringLiteral("spectrum"), m_spectrum);
         m_engine->rootContext()->setContextProperty(QStringLiteral("downloader"), m_downloader);
         m_fakeMb = new FakeMusicBrainz;
@@ -4014,6 +4019,159 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(home->property("color").value<QColor>(), m_coverTheme->container(), 3000);
     }
 
+    void lyricsEditor_timesWordsAsTheyAreSung()
+    {
+        resetPlayer();
+        const QVector<Track> all = m_library->tracks()->allTracks();
+        const Track t = all.first();
+        const QDir dir = QFileInfo(t.path).dir();
+        const QString base = QFileInfo(t.path).completeBaseName();
+        const QString yf = dir.filePath(base + QStringLiteral(".lyricsfile.yaml")), lrc = dir.filePath(base + QStringLiteral(".lrc"));
+        QFile::remove(yf);
+        QFile::remove(lrc);
+        m_player->setQueue({t, all.at(1)}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(m_lyrics->canEdit(), 3000);
+        QCOMPARE(m_lyrics->saveEdited(QStringLiteral("[00:00.50]one two\n[00:03.00]three\n")), QString());
+        QVERIFY(QMetaObject::invokeMethod(m_window, "editLyrics"));
+        QTRY_VERIFY_WITH_TIMEOUT(shown("lyEditor"), 2000);
+        clickNamed("lyTabWords");
+        QTRY_VERIFY_WITH_TIMEOUT(shown("lyWord_0_0"), 2000);
+        QVERIFY(!shown("lyEditor"));
+
+        // Space belongs to the editor here: it starts a paused song, then times words
+        m_player->pause();
+        QTRY_VERIFY_WITH_TIMEOUT(!m_player->playing(), 2000);
+        QTest::keyClick(m_window, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(m_player->playing(), 2000);
+        QCOMPARE(m_lyrics->sync()->word(), 0);
+        m_player->seek(1000);
+        QTRY_VERIFY_WITH_TIMEOUT(m_player->position() >= 1000, 2000);
+        QTest::keyClick(m_window, Qt::Key_Space);
+        QCOMPARE(m_lyrics->sync()->word(), 1);
+        QVERIFY(m_player->playing());
+        QTest::qWait(300);
+        QTest::keyClick(m_window, Qt::Key_Space);
+        QCOMPARE(m_lyrics->sync()->line(), 1);
+        QCOMPARE(m_lyrics->sync()->wordedLines(), 1);
+        const qint64 was = m_lyrics->sync()->adjustTime();
+        QVERIFY2(was >= 1250 && was < 3000, qPrintable(QString::number(was)));
+        QTest::keyClick(m_window, Qt::Key_Right);
+        QCOMPARE(m_lyrics->sync()->adjustTime(), was + 50);
+        QTest::keyClick(m_window, Qt::Key_Backspace);
+        QCOMPARE(m_lyrics->sync()->line(), 0);
+        QCOMPARE(m_lyrics->sync()->word(), 1);
+        // the big button does the same as Space, the moment it is pressed
+        QTRY_VERIFY_WITH_TIMEOUT(m_player->position() >= 1200, 4000);
+        m_player->seek(1500);
+        QTest::qWait(150);
+        const QPoint tap = named("lyTap")->mapToScene(QPointF(40, 20)).toPoint();
+        QTest::mousePress(m_window, Qt::LeftButton, {}, tap);
+        QCOMPARE(m_lyrics->sync()->line(), 1);
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, tap);
+
+        // the next song comes: nothing is timed until the right one is back
+        m_player->next();
+        QTRY_VERIFY_WITH_TIMEOUT(shown("lyReturn"), 2000);
+        QTest::keyClick(m_window, Qt::Key_Space);
+        QCOMPARE(m_lyrics->sync()->line(), 1);
+        clickNamed("lyReturn");
+        QTRY_COMPARE_WITH_TIMEOUT(m_player->currentId(), t.id, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown("lyReturn"), 2000);
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR")) {
+            QTest::qWait(300);
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/lyrics-words.png"));
+        }
+        // the text shows the same lines, and saving there keeps the words
+        clickNamed("lyTabLines");
+        QTRY_VERIFY_WITH_TIMEOUT(shown("lyEditor"), 2000);
+        QVERIFY(named("lyEditor")->property("text").toString().contains(QStringLiteral("]one two")));
+        clickNamed("lySave");
+        QTRY_VERIFY_WITH_TIMEOUT(!shown("lyEditor"), 2000);
+        QVERIFY(QFile::exists(yf));
+        QTRY_VERIFY_WITH_TIMEOUT(m_lyrics->wordSynced(), 2000);
+        QCOMPARE(m_lyrics->lyrics().lines.at(0).words.size(), 2);
+        // Space is play / pause again
+        QTest::qWait(300);
+        const bool playing = m_player->playing();
+        QTest::keyClick(m_window, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(m_player->playing() != playing, 2000);
+        QFile::remove(yf);
+        QFile::remove(lrc);
+        resetPlayer();
+    }
+
+    void romanEditor_fixesAReading()
+    {
+        resetPlayer();
+        const Track t = m_library->tracks()->allTracks().first();
+        const QString lrc = QFileInfo(t.path).dir().filePath(QFileInfo(t.path).completeBaseName() + QStringLiteral(".lrc"));
+        m_player->setQueue({t}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(m_lyrics->canEdit(), 3000);
+        QCOMPARE(m_lyrics->saveEdited(QStringLiteral("only this\n運命の扉\nこの運命")), QString());
+        QObject *popup = m_window->findChild<QObject *>(QStringLiteral("romanEditor"));
+        QVERIFY(popup);
+        QVERIFY(QMetaObject::invokeMethod(m_window, "editRoman", Q_ARG(QVariant, QVariant(-1))));
+        QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(shown("romanWord_0"), 2000);
+        QCOMPARE(named("romanText")->property("text").toString(), QStringLiteral("運命の扉")); // the first line that has a spelling
+        QCOMPARE(named("romanWord_0")->property("text").toString(), QStringLiteral("unmei"));
+        QVERIFY(!shown("romanReset"));
+        clickNamed("romanWord_0");
+        QTest::keyClick(m_window, Qt::Key_A, Qt::ControlModifier);
+        for (const char c : {'s', 'a', 'd', 'a', 'm', 'e'})
+            QTest::keyClick(m_window, c);
+        QTest::keyClick(m_window, Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(named("romanLine")->property("text").toString(), QStringLiteral("sadame no tobira"), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(shown("romanReset"), 2000);
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR")) {
+            QTest::qWait(300);
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/roman-editor.png"));
+        }
+        clickNamed("romanNewer");
+        QTRY_COMPARE_WITH_TIMEOUT(named("romanLine")->property("text").toString(), QStringLiteral("kono sadame"), 2000);
+        clickNamed("romanReset");
+        QTRY_COMPARE_WITH_TIMEOUT(named("romanLine")->property("text").toString(), QStringLiteral("kono unmei"), 2000);
+        // a field still being typed in counts when Done is pressed
+        clickNamed("romanLine");
+        QTest::keyClick(m_window, Qt::Key_End);
+        QTest::keyClick(m_window, 'x');
+        clickNamed("romanDone");
+        QTRY_VERIFY_WITH_TIMEOUT(!popup->property("opened").toBool(), 2000);
+        QCOMPARE(m_lyrics->romanText(2), QStringLiteral("kono unmeix"));
+        m_lyrics->resetRoman(2);
+        QFile::remove(lrc);
+        resetPlayer();
+    }
+
+    void globalSearch_findsLyrics()
+    {
+        resetPlayer();
+        const Track t = m_library->tracks()->allTracks().last();
+        const QString lrc = QFileInfo(t.path).dir().filePath(QFileInfo(t.path).completeBaseName() + QStringLiteral(".lrc"));
+        QFile f(lrc);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[00:01.00]a zebra crossing at dawn\n");
+        f.close();
+        QVERIFY(QMetaObject::invokeMethod(m_window, "openSearch"));
+        QTRY_VERIFY_WITH_TIMEOUT(shown("gsInput"), 2000);
+        named("gsInput")->setProperty("text", QStringLiteral("zebra cross"));
+        QTRY_VERIFY_WITH_TIMEOUT(!m_index->building(), 5000);
+        QCOMPARE(m_index->search(QStringLiteral("zebra cross")).size(), 1);
+        // (they are read when the search opens; the result comes when that is done)
+        QTRY_VERIFY_WITH_TIMEOUT(!allShown("gsResult").isEmpty(), 5000);
+        const QVariantMap e = allShown("gsResult").first()->property("entry").toMap();
+        QCOMPARE(e.value(QStringLiteral("kind")).toString(), QStringLiteral("lyric"));
+        QCOMPARE(e.value(QStringLiteral("line")).toString(), QStringLiteral("a zebra crossing at dawn"));
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR")) {
+            QTest::qWait(300);
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/search-lyrics.png"));
+        }
+        QTest::keyClick(m_window, Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(m_player->currentId(), t.id, 3000);
+        QFile::remove(lrc);
+        resetPlayer();
+    }
+
     void lyrics_submitToLrclibAsksFirst()
     {
         resetPlayer();
@@ -4885,6 +5043,16 @@ private slots:
         }
         clickNamed("yearBarArea_2");
         shot("yearMonth");
+        {
+            QQuickItem *page = named("yearPage");
+            page->setProperty("day", QVariant(11));
+            shot("yearDay");
+            auto flick = page->property("flick").value<QQuickItem *>();
+            flick->setProperty("contentY", 520);
+            shot("yearDayBars");
+            flick->setProperty("contentY", 0);
+            page->setProperty("day", QVariant(0));
+        }
         go("songs");
         QMetaObject::invokeMethod(m_window->findChild<QObject *>("drawer"), "open");
         shot("drawer");
@@ -4894,6 +5062,22 @@ private slots:
         shot("full");
         QMetaObject::invokeMethod(named("fullLyricsButton"), "clicked");
         shot("fullLyrics");
+        m_player->pause();
+        QTest::qWait(200);
+        m_lyrics->saveEdited(QStringLiteral("[00:00.20]君の声が聞こえる\n[00:01.00]夢の中で二人きり\n\n[00:02.00]Only the last line is English, long enough to need a second row\n"));
+        shot("fullLyricsOwn");
+        QMetaObject::invokeMethod(m_window, "editRoman", Q_ARG(QVariant, QVariant(1)));
+        shot("roman");
+        QMetaObject::invokeMethod(m_window->findChild<QObject *>("romanEditor"), "close");
+        QTest::qWait(300);
+        QMetaObject::invokeMethod(m_window, "editLyrics");
+        shot("editLines");
+        QMetaObject::invokeMethod(named("lyTabWords"), "clicked");
+        m_lyrics->sync()->tap(300);
+        m_lyrics->sync()->tap(500);
+        shot("editWords");
+        QMetaObject::invokeMethod(m_window->findChild<QObject *>("lyricsEditor"), "close");
+        QTest::qWait(300);
         QMetaObject::invokeMethod(named("fullQueueButton"), "clicked");
         shot("fullQueue");
         m_window->setProperty("fullOpen", false);
@@ -5516,6 +5700,24 @@ private slots:
         clickNamed("yearNewer");
         QTRY_COMPARE_WITH_TIMEOUT(yearText(), QStringLiteral("Nov 2021"), 2000);
         QCOMPARE(page->property("info").toMap().value("plays").toInt(), 1);
+        // a day of it
+        const QVariantList days = page->property("info").toMap().value("days").toList();
+        int day = 0;
+        while (days.at(day).toInt() == 0)
+            ++day;
+        const QByteArray dayName = "yearDay_" + QByteArray::number(day + 1);
+        scrollTo("yearDays");
+        clickNamed(dayName.constData());
+        QTRY_COMPARE_WITH_TIMEOUT(yearText(), QString::number(day + 1) + QStringLiteral(" Nov 2021"), 2000);
+        QCOMPARE(page->property("info").toMap().value("plays").toInt(), 1);
+        QVERIFY(shown("yearDays") && !shown("yearTile_streak"));
+        clickNamed(dayName.constData()); // again: the whole month
+        QTRY_COMPARE_WITH_TIMEOUT(yearText(), QStringLiteral("Nov 2021"), 2000);
+        clickNamed(dayName.constData());
+        QTRY_COMPARE_WITH_TIMEOUT(yearText(), QString::number(day + 1) + QStringLiteral(" Nov 2021"), 2000);
+        flick->setProperty("contentY", 0);
+        clickNamed("yearWhole"); // "Whole month" here
+        QTRY_COMPARE_WITH_TIMEOUT(yearText(), QStringLiteral("Nov 2021"), 2000);
         clickNamed("yearWhole");
         QTRY_COMPARE_WITH_TIMEOUT(yearText(), QStringLiteral("2021"), 2000);
         QVERIFY(!shown("yearDays"));

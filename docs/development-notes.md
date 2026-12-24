@@ -287,6 +287,26 @@ The Java side (`android/src/org/kaiku/YtDlp.java`) reaches the library by reflec
 differences between versions; `src/YtDlpAndroid.cpp` is the JNI half, and `Downloader` talks to it through the
 `DownloadRunner` interface (`tests/tst_downloads.cpp` runs the whole download flow against a fake runner).
 
+### Stage 8.2: Word-synced lyrics, romaji by dictionary, lyrics search, single days
+
+- **Single days.** `yearInReview(year, month, day)`; `days` still describes the whole month. Clicking a day bar opens it.
+- **Word times** (`src/WordSync.cpp`, `qml/LyricsEditor.qml`). `LyricsController::sync()` holds the lyrics being edited
+  as lines cut into words (`Romanizer::pieces()`: at spaces, Japanese by the dictionary, Chinese by the character) with
+  a cursor. `tap()` times a word and moves on. The Lines tab edits the same lyrics as text; `setText()` matches the
+  lines and keeps their word times (moved along when a line's stamp moved). `beginEdit()` remembers the song, so saving
+  writes to the right one even when the next song has started. Lines without a time among timed ones are now refused with
+  a message; before, they were dropped without a word. Times come from `Player::exactPosition()`, not the 100 ms poll.
+- **Submitting** adds `lyricsfile` to LRCLIB's `/publish` when words have times; the server then ignores `plainLyrics`
+  and `syncedLyrics` and stores the file as it is, so it is parsed once here first.
+- **Romaji.** `Romanizer.cpp` now cuts Japanese like MeCab does: a lattice of all IPADIC words in a run of kana and
+  kanji, cheapest path by word cost + class connection cost. `joinsPrevious()` decides which pieces are written together
+  (verb + ending). The tables are 4 MB in the app and about 15 MB in memory once a Japanese song plays; a line takes
+  about 30 microseconds. pykakasi's dictionary only fills in single kanji IPADIC lacks. Corrections are in
+  `<data>/romanization.json` (`words` for every song, `lines` for one line).
+- **Lyrics search** (`src/LyricsIndex.cpp`). Reads the lyrics of all songs in the background when the search box opens
+  (own files, tags, LRCLIB cache; nothing is downloaded), keeps them in `<data>/lyrics-index.dat`, and only rereads what
+  changed. Latin spellings are compared without spaces and long vowels.
+
 ### Stage 8.1: Singles, month view, autoplay, album banner
 
 - **Singles.** A release with one song in the library is a single (`Album::single()`, no tag needed). `AlbumModel::kind`

@@ -11,6 +11,7 @@ Rectangle {
     signal closeRequested
     signal editRequested
     signal publishRequested
+    signal romanRequested(int line)
 
     readonly property alias list: lyricList.list
     readonly property bool synced: lyrics.synced
@@ -110,6 +111,7 @@ Rectangle {
 
         LyricsList {
             id: lyricList
+            onRomanRequested: line => root.romanRequested(line)
             Layout.fillWidth: true
             Layout.fillHeight: true
         }
@@ -182,6 +184,14 @@ Rectangle {
                 color: Theme.textDim
                 font.pixelSize: 13
                 wrapMode: Text.Wrap
+            }
+            IconButton {
+                objectName: "lyricsFixRoman"
+                implicitWidth: 36
+                implicitHeight: 36
+                icon: "edit"
+                visible: lyrics.romanize
+                onClicked: root.romanRequested(lyrics.currentLine)
             }
             ToggleSwitch {
                 objectName: "lyricsRomanize"

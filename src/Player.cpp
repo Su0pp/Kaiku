@@ -1014,6 +1014,14 @@ void Player::setPosition(qint64 ms)
     emit positionChanged();
 }
 
+qint64 Player::exactPosition() const
+{
+    double t = 0;
+    if (!m_mpv || m_state != Playing || mpv_get_property(m_mpv, "time-pos", MPV_FORMAT_DOUBLE, &t) < 0)
+        return m_position;
+    return std::max<qint64>(0, qint64(t * 1000.0));
+}
+
 void Player::pollPosition()
 {
     if (!m_mpv || m_state != Playing)

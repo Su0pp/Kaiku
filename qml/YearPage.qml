@@ -10,6 +10,7 @@ Item {
     property var app
     property int year: 0                // 0 = the newest year with listens
     property int month: 0               // 1..12 = only that month of the year, 0 = all of it
+    property int day: 0                 // 1..31 = only that day of the month, 0 = all of it
     property var info: ({})
     readonly property alias flick: flick
     readonly property var years: info.years || []
@@ -17,7 +18,7 @@ Item {
     readonly property bool phone: !!app && app.compact
 
     function refresh() {
-        info = library.yearInReview(year, month)
+        info = library.yearInReview(year, month, day)
     }
     Connections {
         target: library
@@ -25,7 +26,8 @@ Item {
     }
     onVisibleChanged: if (visible) refresh()
     onYearChanged: { month = 0; refresh() }
-    onMonthChanged: refresh()
+    onMonthChanged: { day = 0; refresh() }
+    onDayChanged: refresh()
     Component.onCompleted: refresh()
 
     // the year shown, and the years either side that have listens
@@ -42,13 +44,32 @@ Item {
     readonly property var longMonths: [qsTr("January"), qsTr("February"), qsTr("March"), qsTr("April"), qsTr("May"), qsTr("June"),
                                        qsTr("July"), qsTr("August"), qsTr("September"), qsTr("October"), qsTr("November"), qsTr("December")]
     readonly property bool monthly: (info.month || 0) > 0
-    readonly property string shownPeriod: monthly ? longMonths[info.month - 1] + " " + shownYear : String(shownYear)
+    readonly property bool daily: (info.day || 0) > 0
+    readonly property string shownPeriod: daily ? info.day + " " + longMonths[info.month - 1] + " " + shownYear : monthly ? longMonths[info.month - 1] + " " + shownYear : String(shownYear)
     // the months of this year with listens, for stepping from one to the next
     function monthBeside(step) {
         const counts = info.months || []
         for (let m = month + step; m >= 1 && m <= 12; m += step)
             if (counts[m - 1] > 0) return m
         return 0
+    }
+    // the same for the days of the month
+    function dayBeside(step) {
+        const counts = info.days || []
+        for (let d = day + step; d >= 1 && d <= counts.length; d += step)
+            if (counts[d - 1] > 0) return d
+        return 0
+    }
+    // one period back (-1) or on (1), and whether there is one
+    function hasBeside(step) {
+        return daily ? dayBeside(step) > 0 : monthly ? monthBeside(step) > 0 : step < 0 ? hasOlder : hasNewer
+    }
+    function go(step) {
+        if (!hasBeside(step)) return
+        if (daily) day = dayBeside(step)
+        else if (monthly) month = monthBeside(step)
+        else if (step < 0) older()
+        else newer()
     }
     function durationParts(ms) {
         const minutes = Math.round(ms / 60000)
@@ -70,6 +91,7 @@ Item {
             if (h[i] > 0 && (best < 0 || h[i] > h[best])) best = i
         return best < 0 ? "" : (best < 10 ? "0" : "") + best + ":00"
     }
+    function playsText(n) { return n === 1 ? qsTr("1 play") : qsTr("%1 plays").arg(n) }
     function plural(n, one, many) { return n === 1 ? one : many }
 
     component Tile: Rectangle {
@@ -153,7 +175,8 @@ Item {
                     Label {
                         Layout.fillWidth: true
                         // next to the "whole year" button a phone has room for one word
-                        text: root.monthly ? (root.phone ? qsTr("Month") : qsTr("Your month in music")) : qsTr("Your year in music")
+                        text: root.daily ? (root.phone ? qsTr("Day") : qsTr("Your day in music"))
+                              : root.monthly ? (root.phone ? qsTr("Month") : qsTr("Your month in music")) : qsTr("Your year in music")
                         color: Theme.text
                         font.pixelSize: root.phone ? 20 : 24
                         font.weight: Font.DemiBold
@@ -162,7 +185,7 @@ Item {
                     Label {
                         Layout.fillWidth: true
                         visible: !(root.phone && root.monthly)
-                        text: qsTr("What you listened to in %1").arg(root.shownPeriod)
+                        text: (root.daily ? qsTr("What you listened to on %1") : qsTr("What you listened to in %1")).arg(root.shownPeriod)
                         color: Theme.textMuted
                         font.pixelSize: 13
                         elide: Text.ElideRight
@@ -174,18 +197,18 @@ Item {
                     implicitHeight: 40
                     filled: false
                     icon: "calendar"
-                    text: root.phone ? "" : qsTr("Whole year")
-                    onClicked: root.month = 0
+                    text: root.phone ? "" : root.daily ? qsTr("Whole month") : qsTr("Whole year")
+                    onClicked: root.daily ? root.day = 0 : root.month = 0
                 }
                 IconButton {
                     objectName: "yearOlder"
                     icon: "chevronLeft"
-                    enabled: root.monthly ? root.monthBeside(-1) > 0 : root.hasOlder
-                    onClicked: root.monthly ? root.month = root.monthBeside(-1) : root.older()
+                    enabled: root.hasBeside(-1)
+                    onClicked: root.go(-1)
                 }
                 Label {
                     objectName: "yearLabel"
-                    text: root.monthly ? root.monthNames[root.info.month - 1] + " " + root.shownYear : root.shownYear
+                    text: (root.daily ? root.info.day + " " : "") + (root.monthly ? root.monthNames[root.info.month - 1] + " " + root.shownYear : root.shownYear)
                     color: Theme.text
                     font.pixelSize: 20
                     font.weight: Font.DemiBold
@@ -193,8 +216,8 @@ Item {
                 IconButton {
                     objectName: "yearNewer"
                     icon: "chevronRight"
-                    enabled: root.monthly ? root.monthBeside(1) > 0 : root.hasNewer
-                    onClicked: root.monthly ? root.month = root.monthBeside(1) : root.newer()
+                    enabled: root.hasBeside(1)
+                    onClicked: root.go(1)
                 }
             }
 
@@ -233,7 +256,7 @@ Item {
                     anchors.rightMargin: 22
                     spacing: 2
                     Label {
-                        text: qsTr("In %1 you listened for").arg(root.shownPeriod)
+                        text: (root.daily ? qsTr("On %1 you listened for") : qsTr("In %1 you listened for")).arg(root.shownPeriod)
                         color: Theme.text
                         font.pixelSize: 14
                     }
@@ -263,8 +286,9 @@ Item {
                     Label {
                         width: parent.width
                         wrapMode: Text.WordWrap
-                        text: qsTr("%1 plays of %2 different songs by %3 artists")
-                              .arg(root.info.plays || 0).arg(root.info.songs || 0).arg(root.info.artists || 0)
+                        text: qsTr("%1 of %2 by %3").arg(root.playsText(root.info.plays || 0))
+                              .arg(root.info.songs === 1 ? qsTr("one song") : qsTr("%1 different songs").arg(root.info.songs || 0))
+                              .arg(root.info.artists === 1 ? qsTr("one artist") : qsTr("%1 artists").arg(root.info.artists || 0))
                         color: Theme.text
                         font.pixelSize: 14
                     }
@@ -290,19 +314,21 @@ Item {
                 }
                 Tile {
                     objectName: "yearTile_streak"
+                    visible: !root.daily
                     width: tiles.cellW
                     icon: "refresh"
                     value: root.info.longestStreak || 0
                     label: root.plural(root.info.longestStreak || 0, qsTr("day in a row"), qsTr("days in a row"))
-                    sub: qsTr("%1 days with music").arg(root.info.activeDays || 0)
+                    sub: root.info.activeDays === 1 ? qsTr("1 day with music") : qsTr("%1 days with music").arg(root.info.activeDays || 0)
                 }
                 Tile {
                     objectName: "yearTile_busiestDay"
+                    visible: !root.daily
                     width: tiles.cellW
                     icon: "calendar"
                     value: root.dateText((root.info.busiestDay || {}).date)
                     label: qsTr("Busiest day")
-                    sub: qsTr("%n play(s)", "", (root.info.busiestDay || {}).plays || 0)
+                    sub: root.playsText((root.info.busiestDay || {}).plays || 0)
                 }
                 Tile {
                     objectName: "yearTile_peakHour"
@@ -319,7 +345,7 @@ Item {
                     icon: "calendar"
                     value: (root.info.topMonth ?? -1) >= 0 ? root.monthNames[root.info.topMonth] : ""
                     label: qsTr("Busiest month")
-                    sub: qsTr("%n play(s)", "", (root.info.months || [])[root.info.topMonth] || 0)
+                    sub: root.playsText((root.info.months || [])[root.info.topMonth] || 0)
                 }
                 Tile {
                     objectName: "yearTile_genre"
@@ -328,7 +354,7 @@ Item {
                     icon: "tune"
                     value: (root.info.topGenre || {}).name || ""
                     label: qsTr("Top genre")
-                    sub: qsTr("%n play(s)", "", (root.info.topGenre || {}).plays || 0)
+                    sub: root.playsText((root.info.topGenre || {}).plays || 0)
                 }
                 Tile {
                     objectName: "yearTile_first"
@@ -336,8 +362,8 @@ Item {
                     visible: !!(root.info.firstSong || {}).title
                     icon: "play"
                     value: (root.info.firstSong || {}).title || ""
-                    label: root.monthly ? qsTr("The first song of the month") : qsTr("The first song of the year")
-                    sub: root.dateText((root.info.firstSong || {}).date) + " · " + ((root.info.firstSong || {}).subtitle || "")
+                    label: root.daily ? qsTr("The first song of the day") : root.monthly ? qsTr("The first song of the month") : qsTr("The first song of the year")
+                    sub: (root.daily ? (root.info.firstSong || {}).time : root.dateText((root.info.firstSong || {}).date)) + " · " + ((root.info.firstSong || {}).subtitle || "")
                 }
             }
 
@@ -452,12 +478,23 @@ Item {
                 readonly property real peak: Math.max(1, ...counts)
 
                 Label {
+                    id: dayTitle
                     x: 16
                     y: 14
                     text: qsTr("Day by day")
                     color: Theme.text
                     font.pixelSize: 16
                     font.weight: Font.DemiBold
+                }
+                Label {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    anchors.baseline: dayTitle.baseline
+                    text: root.daily ? (root.phone ? qsTr("Tap it again for the whole month") : qsTr("Click it again for the whole month"))
+                                     : (root.phone ? qsTr("Tap a day for its own page") : qsTr("Click a day for its own page"))
+                    visible: dayTitle.width + implicitWidth + 48 < parent.width
+                    color: Theme.textMuted
+                    font.pixelSize: 12
                 }
                 Row {
                     id: dayBars
@@ -472,13 +509,15 @@ Item {
                             id: dayBar
                             required property int index
                             readonly property int count: dayCard.counts[index] || 0
+                            readonly property bool chosen: root.info.day === index + 1
+                            readonly property bool lit: root.daily ? chosen : count > 0 && count === dayCard.peak
                             objectName: "yearDay_" + (index + 1)
                             width: (dayBars.width - (dayCard.counts.length - 1) * dayBars.spacing) / Math.max(1, dayCard.counts.length)
                             height: dayBars.height
                             Label {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: dayFill.top
-                                visible: dayBar.count > 0 && (dayHover.hovered || dayBar.count === dayCard.peak)
+                                visible: dayBar.count > 0 && (dayArea.containsMouse || dayBar.lit)
                                 text: dayBar.count
                                 color: Theme.text
                                 font.pixelSize: 11
@@ -491,18 +530,27 @@ Item {
                                 width: Math.min(parent.width, 22)
                                 height: dayBar.count > 0 ? Math.max(4, dayBar.count / dayCard.peak * 92) : 2
                                 radius: Math.min(4, width / 2)
-                                color: dayBar.count === dayCard.peak && dayBar.count > 0 ? Theme.primary
+                                color: dayBar.lit ? Theme.primary : dayArea.containsMouse && dayBar.count > 0 ? Theme.alpha(Theme.primary, 0.7)
                                        : dayBar.count > 0 ? Theme.alpha(Theme.primary, 0.45) : Theme.alpha(Theme.text, 0.1)
                             }
                             Label {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
-                                visible: dayBar.index % 5 === 0 || (dayBar.index === dayCard.counts.length - 1 && dayBar.index % 5 > 2)
+                                visible: dayBar.chosen || (!root.daily || Math.abs(dayBar.index + 1 - root.info.day) > 1) && dayBar.index % 5 === 0 || (dayBar.index === dayCard.counts.length - 1 && dayBar.index % 5 > 2)
                                 text: dayBar.index + 1
-                                color: Theme.textMuted
+                                color: dayBar.chosen ? Theme.text : Theme.textMuted
                                 font.pixelSize: 11
                             }
-                            HoverHandler { id: dayHover }
+                            // the day on its own; once more for the whole month again
+                            MouseArea {
+                                id: dayArea
+                                anchors.fill: parent
+                                anchors.margins: -dayBars.spacing / 2 // no gaps between narrow bars
+                                enabled: dayBar.count > 0
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.day = dayBar.chosen ? 0 : dayBar.index + 1
+                            }
                         }
                     }
                 }
@@ -520,7 +568,7 @@ Item {
                 TopCard {
                     objectName: "yearTop_songs"
                     width: tops.cardW
-                    heading: root.monthly ? qsTr("Songs of the month") : qsTr("Songs of the year")
+                    heading: root.daily ? qsTr("Songs of the day") : root.monthly ? qsTr("Songs of the month") : qsTr("Songs of the year")
                     icon: "note"
                     kind: "songs"
                     shown: 5
@@ -531,7 +579,7 @@ Item {
                 TopCard {
                     objectName: "yearTop_artists"
                     width: tops.cardW
-                    heading: root.monthly ? qsTr("Artists of the month") : qsTr("Artists of the year")
+                    heading: root.daily ? qsTr("Artists of the day") : root.monthly ? qsTr("Artists of the month") : qsTr("Artists of the year")
                     icon: "person"
                     kind: "artists"
                     shown: 5
@@ -542,7 +590,7 @@ Item {
                 TopCard {
                     objectName: "yearTop_albums"
                     width: tops.cardW
-                    heading: root.monthly ? qsTr("Albums of the month") : qsTr("Albums of the year")
+                    heading: root.daily ? qsTr("Albums of the day") : root.monthly ? qsTr("Albums of the month") : qsTr("Albums of the year")
                     icon: "album"
                     kind: "albums"
                     shown: 5

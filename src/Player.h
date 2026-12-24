@@ -74,6 +74,8 @@ public:
     bool currentHasCover() const { return hasCurrent() && currentTrack().hasCover; }
 
     qint64 position() const { return m_position; }
+    // The position this very moment (position() is up to a tenth of a second old), for timing lyrics by ear.
+    Q_INVOKABLE qint64 exactPosition() const;
     qint64 duration() const { return m_duration; }
 
     double speed() const { return m_speed; }

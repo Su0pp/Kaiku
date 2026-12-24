@@ -193,13 +193,14 @@ ApplicationWindow {
     function openSearch() { globalSearch.openIt() }
     function cleanDuplicates() { duplicatesPopup.openIt() }
     function editLyrics() { lyricsEditor.openIt() }
+    function editRoman(line) { romanEditor.openFor(line) } // fix how a line is spelled in Latin letters
     // the song's own lyrics -> LRCLIB (asks first: it is public and cannot be taken back from here)
     function publishLyrics() {
         const p = lyrics.publishPreview()
         appDialog.confirm(qsTr("Submit these lyrics to LRCLIB?"),
-                          qsTr("\"%1\" by %2 (album: %3, %4 s), %5 lyrics of %6 lines, will be uploaded to lrclib.net, where anyone can use them. Only submit lyrics that are right for this exact recording. Kaiku cannot edit or remove an upload afterwards. Word timings are not sent.")
+                          qsTr("\"%1\" by %2 (album: %3, %4 s), %5 lyrics of %6 lines, will be uploaded to lrclib.net, where anyone can use them. Only submit lyrics that are right for this exact recording. Kaiku cannot edit or remove an upload afterwards.")
                               .arg(p.title).arg(p.artist).arg(p.album.length > 0 ? p.album : qsTr("none")).arg(p.seconds)
-                              .arg(p.kind === "synced" ? qsTr("synced") : qsTr("plain")).arg(p.lines),
+                              .arg(p.kind === "words" ? qsTr("word-synced") : p.kind === "synced" ? qsTr("synced") : qsTr("plain")).arg(p.lines),
                           qsTr("Submit"), false, () => lyrics.publish())
     }
     readonly property bool searchable: inDetail ? route.type !== "playlist" && route.type !== "top" : ["songs", "albums", "artists", "favorites"].includes(section)
@@ -466,9 +467,15 @@ ApplicationWindow {
         id: equalizerPopup
         objectName: "equalizerPopup"
     }
+    RomanEditor {
+        id: romanEditor
+        objectName: "romanEditor"
+        app: win
+    }
     LyricsEditor {
         id: lyricsEditor
         objectName: "lyricsEditor"
+        app: win
     }
     DuplicatesPopup {
         id: duplicatesPopup
@@ -846,6 +853,7 @@ ApplicationWindow {
         id: lyricsPanel
         onEditRequested: win.editLyrics()
         onPublishRequested: win.publishLyrics()
+        onRomanRequested: line => win.editRoman(line)
         enabled: !win.fullOpen // nothing behind the full-screen player reacts, to the mouse or the keyboard
         objectName: "lyricsPanel"
         visible: width > 1
@@ -949,6 +957,15 @@ ApplicationWindow {
         }
     }
 
+    // (the lyrics panel shows this itself; the phone has none)
+    Connections {
+        target: lyrics
+        enabled: win.compact
+        function onPublishChanged() {
+            if (lyrics.publishState === "done") win.notify(lyrics.publishMessage)
+            else if (lyrics.publishState === "failed") toast.showError(lyrics.publishMessage, "", null)
+        }
+    }
     Toast {
         id: toast
         objectName: "toast"

@@ -126,6 +126,8 @@ add_library(kaiku_core STATIC
     src/Player.cpp
     src/Lyrics.cpp
     src/Romanizer.cpp
+    src/WordSync.cpp
+    src/LyricsIndex.cpp
     src/PublishChallenge.cpp
     src/Yaml.cpp
     src/SpectrumAnalyzer.cpp
@@ -166,7 +168,7 @@ target_compile_options(kaiku_core PRIVATE -Wall -Wextra)
 qt_add_resources(kaiku_core "romanize"
     PREFIX "/romanize"
     BASE data/romanize
-    FILES data/romanize/ja-kanji.qz data/romanize/ja-itaiji.qz data/romanize/zh-pinyin.qz)
+    FILES data/romanize/ja-words.qz data/romanize/ja-matrix.qz data/romanize/ja-joins.qz data/romanize/ja-chars.qz data/romanize/ja-itaiji.qz data/romanize/zh-pinyin.qz)
 
 # ---------------------------------------------------------------------------
 # The application (QML module "Kaiku")
@@ -180,7 +182,7 @@ else()
 endif()
 
 set(KAIKU_QML
-    GlobalSearch.qml RenamePopup.qml Toast.qml AppShortcut.qml ShortcutsPage.qml DuplicatesPopup.qml LyricsEditor.qml BulkTagsPopup.qml EqualizerPopup.qml VisualizerChoices.qml MiniPlayer.qml SpeedPopup.qml
+    GlobalSearch.qml RenamePopup.qml Toast.qml AppShortcut.qml ShortcutsPage.qml DuplicatesPopup.qml LyricsEditor.qml RomanEditor.qml BulkTagsPopup.qml EqualizerPopup.qml VisualizerChoices.qml MiniPlayer.qml SpeedPopup.qml
     StoragePrompt.qml BottomNav.qml Main.qml Theme.qml Icon.qml IconButton.qml PlayButton.qml PillButton.qml
     Sidebar.qml TrackRow.qml PlayerBar.qml EmptyState.qml
     WheelScroll.qml CoverImage.qml MenuEntry.qml AppDialog.qml SheetPopup.qml YearPage.qml AlphaScroller.qml AppLogo.qml AppToolTip.qml SelectionBar.qml TrackMenu.qml PlaylistPicker.qml TagEditor.qml

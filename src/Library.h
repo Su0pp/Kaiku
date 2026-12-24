@@ -164,11 +164,12 @@ public:
     //  months: 12 play counts, topMonth: 0..11 or -1,
     //  hours: 24 play counts,
     //  busiestDay: {date: "yyyy-MM-dd", plays} or {}, activeDays, longestStreak (days in a row with a listen),
-    //  firstSong: {title, subtitle, coverTrackId, date} or {}}
+    //  firstSong: {title, subtitle, coverTrackId, date, time: "HH:mm"} or {}}
     // year <= 0: the newest year with listens (or this year when there are none).
     // month 1..12: only that month of the year, with days: a play count for each of its days; `months` and `topMonth`
     // still tell about the whole year, discoveries are the songs first heard in that month.
-    Q_INVOKABLE QVariantMap yearInReview(int year = 0, int month = 0) const;
+    // day 1..31 (with a month): only that day; `days` still tells about the whole month.
+    Q_INVOKABLE QVariantMap yearInReview(int year = 0, int month = 0, int day = 0) const;
     const QVector<Database::Play> &plays() const { return m_plays; }
 
     // The Home page. All of these are lists of {key|id, title, subtitle, coverTrackId} maps; ask

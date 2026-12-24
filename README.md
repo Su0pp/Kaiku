@@ -53,7 +53,8 @@ on your phone.
 - **Library health**: lists songs with missing tags, covers or lyrics, songs not matched on MusicBrainz, and possible
   duplicates. Duplicate cleanup sends the extra copies to the trash.
 - Statistics: listening activity, hours of the day, formats and top songs, albums and artists. There is also a
-  yearly **Year in review**; click a month in it to see that month on its own.
+  yearly **Year in review**; click a month in it to see that month on its own, and a day in
+  the month to see that day.
 - Backup and restore of your own data: playlists, favorites, play counts and smart playlists.
 
 ### Playback
@@ -77,11 +78,14 @@ on your phone.
 - Sources, in order: a [Lyricsfile](https://github.com/tranxuanthang/lyricsfile) or `.lrc` next to the song, lyrics
   in the tags, then [LRCLIB](https://lrclib.net). Online lookups can be switched off.
 - Line-synced and word-synced (karaoke-style) lyrics. Click a line to seek.
-- Lyrics editor with timestamping while the song plays.
-- Lyrics in other scripts can show their **romanization** under each line: Japanese in Hepburn romaji (kanji
-  included), Chinese in pinyin, Korean in Revised Romanization, and Cyrillic.
+- Lyrics editor that times lines while the song plays, and single words by tapping along (Space, or the big button on
+  the phone). Word times are saved as a Lyricsfile.
+- Lyrics in other scripts can show their **romanization** under each line: Japanese in Hepburn romaji (split into words,
+  kanji included), Chinese in pinyin, Korean in Revised Romanization, and Cyrillic. A wrong reading can be corrected
+  (right-click or long-press the line); corrected words are remembered for every song.
+- The global search also finds songs by a line of their lyrics, including by romanized spelling.
 - Batch-fetches lyrics for every song that has none.
-- Submits your own synced lyrics to LRCLIB.
+- Submits your own lyrics to LRCLIB, word times included.
 
 ### Look
 - Full-screen player with a blurred cover backdrop, scrolling lyrics and a spectrum visualizer. The visualizer has
@@ -344,6 +348,7 @@ To make a numbered release, push a version tag: `git tag v0.1.0 && git push orig
 
 Kaiku is free software, released under the [GNU General Public License v3.0 or later](LICENSE).
 
-The romanization tables in `data/romanize/` are made by `tools/make-romanize-data.py` from
-[pykakasi](https://codeberg.org/miurahr/pykakasi) (GPL-3.0-or-later, from KAKASI) for Japanese and
-[pypinyin](https://github.com/mozillazg/python-pinyin) (MIT) for Chinese.
+The romanization tables in `data/romanize/` are made by `tools/make-romanize-data.py` from IPADIC (Japanese words,
+[its own free licence](data/romanize/COPYING.ipadic)), [pykakasi](https://codeberg.org/miurahr/pykakasi)
+(GPL-3.0-or-later, from KAKASI) for single kanji and [pypinyin](https://github.com/mozillazg/python-pinyin) (MIT) for
+Chinese.

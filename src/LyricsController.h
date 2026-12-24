@@ -2,6 +2,7 @@
 
 #include "Lyrics.h"
 #include "Track.h"
+#include "WordSync.h"
 
 #include <QAbstractListModel>
 #include <QNetworkAccessManager>
@@ -26,6 +27,7 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     void setLines(const QVector<LyricLine> &lines);
+    void refreshRoman(); // the corrections changed: spell the lines again
     const QVector<LyricLine> &lines() const { return m_lines; }
     QString roman(int row) const { return m_roman.value(row); }
     bool hasRoman() const { return m_hasRoman; }
@@ -34,6 +36,7 @@ private:
     QVector<LyricLine> m_lines;
     QStringList m_roman;
     bool m_hasRoman = false;
+    void spell();
 };
 
 // Finds the lyrics of whatever Player is playing:
@@ -62,6 +65,9 @@ class LyricsController : public QObject
     Q_PROPERTY(bool canEdit READ canEdit NOTIFY changed)
     // what saveToFile() writes: "lyricsfile" for word-synced lyrics (a .lrc would lose the words), "lrc" otherwise
     Q_PROPERTY(QString saveFormat READ saveFormat NOTIFY changed)
+    // the lyrics being edited (see beginEdit)
+    Q_PROPERTY(WordSync *sync READ sync CONSTANT)
+    Q_PROPERTY(qint64 editId READ editId NOTIFY editChanged) // the song they belong to, 0 = nothing is being edited
     // Submitting the song's own lyrics to LRCLIB (lyrics that did not come from LRCLIB in the first place)
     Q_PROPERTY(bool canPublish READ canPublish NOTIFY changed)
     Q_PROPERTY(QString publishState READ publishState NOTIFY publishChanged) // idle | working | done | failed
@@ -100,6 +106,23 @@ public:
     // What would be sent, for the confirmation: title, artist, album, seconds, kind ("synced" | "plain"), lines.
     Q_INVOKABLE QVariantMap publishPreview() const;
 
+    WordSync *sync() const { return m_sync; }
+    qint64 editId() const { return m_editTrack.id; }
+
+    // --- fixing the Latin spelling by hand ---
+    // {text, latin, words: [{word, latin}], corrected} of one line; words: the Japanese words in it that are not kana only
+    Q_INVOKABLE QVariantMap romanInfo(int index) const;
+    // How a word is spelled from now on, in every song ("" = back to the dictionary's reading).
+    Q_INVOKABLE void correctWord(const QString &word, const QString &latin);
+    // How this one line is spelled, wherever it is sung ("" = back to the automatic spelling).
+    Q_INVOKABLE void correctLine(int index, const QString &latin);
+    // Takes back every correction that shows in a line.
+    Q_INVOKABLE void resetRoman(int index);
+
+    // What LRCLIB gave for a song earlier, from Kaiku's cache (empty when nothing), and the file that holds it.
+    static QString cacheFile(const QString &cacheDir, const Track &t);
+    static Lyrics cachedLyrics(const QString &cacheDir, const Track &t);
+
     // Tests point this at a fake server. The default comes from KAIKU_LRCLIB_URL
     // or https://lrclib.net/api.
     void setBaseUrl(const QString &url) { m_base = url; }
@@ -117,9 +140,15 @@ public slots:
     // The lyrics as text for the editor: "[mm:ss.xx]line" for synced lyrics, plain lines otherwise
     // (empty when there are none).
     QString editText() const;
-    // Parses what the editor holds and writes it next to the song, over what is there: the Lyricsfile
-    // if the song has one (its word timings are lost), otherwise <name>.lrc. The panel shows the new
-    // lyrics at once. Returns "" or what went wrong.
+    // Puts the playing song's lyrics into `sync` for editing. The song is remembered: saving writes to it even when
+    // another one plays by then.
+    void beginEdit();
+    void endEdit();
+    // Writes `sync` next to the song it belongs to, over what is there: a Lyricsfile if any word has a time or the
+    // song has one already, otherwise <name>.lrc. The panel shows the new lyrics at once if the song still plays.
+    // Returns "" or what went wrong.
+    QString saveEdit();
+    // The same from text alone, as the editor writes it. Lines that are unchanged keep their word times.
     QString saveEdited(const QString &text);
     // "[mm:ss.xx]" for a position, as the editor writes stamps.
     Q_INVOKABLE static QString stampText(qint64 ms);
@@ -137,6 +166,7 @@ signals:
     void onlineEnabledChanged();
     void romanizeChanged();
     void publishChanged();
+    void editChanged();
 
 private slots:
     void onTrackChanged();
@@ -150,7 +180,8 @@ private:
     void finish(QNetworkReply *reply, std::function<void(const QByteArray &)> onOk, std::function<void()> onNotFound);
     void applyRemote(const QString &text, bool instrumental, const QString &lyricsfile = {});
     static Lyrics remoteLyrics(const QString &text, const QString &lyricsfile);
-    QString cachePath(const Track &t) const;
+    void loadCorrections();
+    void saveCorrections();
     void storeCache(bool found, const QString &text, bool instrumental, const QString &lyricsfile = {});
     bool loadCache();
     QUrl url(const QString &path, const QList<QPair<QString, QString>> &q) const;
@@ -164,6 +195,9 @@ private:
     bool m_romanize = true;
     bool m_debug = false;
     LyricsModel *m_model;
+    WordSync *m_sync;
+    Track m_editTrack;
+    QHash<QString, QString> m_fixedWords, m_fixedLines; // corrected spellings
     QNetworkAccessManager m_net;
     QPointer<QNetworkReply> m_reply;
     quint64 m_gen = 0;

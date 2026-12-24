@@ -714,6 +714,16 @@ private slots:
         QCOMPARE(march.value("days").toList().at(0).toInt(), 3);
         QCOMPARE(march.value("topSongs").toList().first().toMap().value("key").toString(), QString::number(all[2].id));
         QCOMPARE(march.value("firstSong").toMap().value("date").toString(), QStringLiteral("2025-03-01"));
+        // one day: only its listens, but the bars of the whole month
+        const QVariantMap day = lib.yearInReview(2025, 1, 11);
+        QCOMPARE(day.value("day").toInt(), 11);
+        QVERIFY(day.value("plays").toInt() > 0 && day.value("plays").toInt() < 4);
+        QCOMPARE(day.value("plays").toInt(), day.value("days").toList().at(10).toInt());
+        QCOMPARE(day.value("days").toList(), lib.yearInReview(2025, 1).value("days").toList());
+        QCOMPARE(day.value("firstSong").toMap().value("date").toString(), QStringLiteral("2025-01-11"));
+        QCOMPARE(day.value("firstSong").toMap().value("time").toString().size(), 5);
+        QCOMPARE(lib.yearInReview(2025, 0, 11).value("day").toInt(), 0); // a day needs its month
+        QCOMPARE(lib.yearInReview(2025, 1, 25).value("plays").toInt(), 0);
         QCOMPARE(lib.yearInReview(2024, 2).value("days").toList().size(), 29);
         QCOMPARE(lib.yearInReview(2024, 2).value("plays").toInt(), 0);
     }

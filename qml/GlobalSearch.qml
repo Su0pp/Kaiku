@@ -38,11 +38,23 @@ Popup {
     function openIt() {
         box.text = ""
         refresh()
+        lyricsIndex.refresh() // reads new and changed lyrics in the background
         open()
         box.forceActiveFocus()
     }
 
-    function refresh() {
+    // lyrics that were just read may have what was typed
+    Connections {
+        target: lyricsIndex
+        function onChanged() {
+            if (root.opened && !lyricsIndex.building && box.text.trim().length > 0)
+                root.refresh(true)
+        }
+    }
+
+    // keep: stay on the chosen result
+    function refresh(keep) {
+        const chosen = keep && entries[cur] ? JSON.stringify(entries[cur]) : ""
         const q = box.text.trim()
         results = q.length > 0 ? library.globalSearch(q, 5) : ({count: 0})
         const out = []
@@ -57,9 +69,11 @@ Popup {
         add("album", qsTr("Albums"), results.albums)
         add("artist", qsTr("Artists"), results.artists)
         add("playlist", qsTr("Playlists"), results.playlists)
+        add("lyric", qsTr("Lyrics"), q.length > 0 ? lyricsIndex.search(q, 5) : [])
         entries = out
-        cur = -1
-        move(1)
+        cur = chosen.length > 0 ? out.findIndex(e => JSON.stringify(e) === chosen) : -1
+        if (cur < 0)
+            move(1)
     }
 
     // the next result in that direction (headers are skipped)
@@ -88,7 +102,7 @@ Popup {
         if (!e || e.kind === "header")
             return
         close()
-        if (e.kind === "song")
+        if (e.kind === "song" || e.kind === "lyric")
             player.playIds([e.id], 0)
         else if (e.kind === "album")
             app.showAlbum(e.key)
@@ -124,7 +138,7 @@ Popup {
                     objectName: "gsInput"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    placeholderText: qsTr("Search songs, albums, artists and playlists")
+                    placeholderText: app && app.compact ? qsTr("Search everything") : qsTr("Search songs, albums, artists, playlists and lyrics")
                     placeholderTextColor: Theme.textMuted
                     color: Theme.text
                     font.pixelSize: 16
@@ -206,7 +220,7 @@ Popup {
                         CoverImage {
                             Layout.preferredWidth: 40
                             Layout.preferredHeight: 40
-                            trackId: row.header ? 0 : (row.modelData.kind === "song" ? row.modelData.id : (row.modelData.coverTrackId || 0))
+                            trackId: row.header ? 0 : (row.modelData.kind === "song" || row.modelData.kind === "lyric" ? row.modelData.id : (row.modelData.coverTrackId || 0))
                             rounding: row.modelData.kind === "artist" ? 0.5 : 0.16
                             pixels: 96
                             fallbackIcon: row.modelData.kind === "artist" ? "person" : row.modelData.kind === "playlist" ? "playlist"
@@ -229,6 +243,8 @@ Popup {
                                 elide: Text.ElideRight
                                 text: {
                                     const e = row.modelData
+                                    if (e.kind === "lyric")
+                                        return "“" + e.line + "” · " + e.artist
                                     if (e.kind === "song")
                                         return e.artist + (e.album ? " · " + e.album : "")
                                     if (e.kind === "album")
@@ -242,7 +258,7 @@ Popup {
                             }
                         }
                         Label {
-                            text: row.header ? "" : (row.modelData.kind === "song" ? qsTr("Play") : qsTr("Open"))
+                            text: row.header ? "" : (row.modelData.kind === "song" || row.modelData.kind === "lyric" ? qsTr("Play") : qsTr("Open"))
                             visible: row.chosen
                             color: Theme.primary
                             font.pixelSize: 12
@@ -257,6 +273,16 @@ Popup {
                     }
                 }
             }
+        }
+
+        Label {
+            objectName: "gsReading"
+            Layout.fillWidth: true
+            visible: lyricsIndex.building && box.text.trim().length > 0 && lyricsIndex.progress > 0 && lyricsIndex.progress < 100
+            horizontalAlignment: Text.AlignHCenter
+            color: Theme.textMuted
+            font.pixelSize: 12
+            text: qsTr("Reading your lyrics to search them… %1%").arg(lyricsIndex.progress)
         }
     }
 }

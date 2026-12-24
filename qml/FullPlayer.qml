@@ -488,6 +488,7 @@ Item {
                 bottom: parent.bottom
             }
             big: true
+            onRomanRequested: line => root.app.editRoman(line)
             onDark: true
             prefix: "full"
             opacity: root.phone ? (root.lyricsShown && !root.queueOpen ? 1 : 0)
@@ -495,6 +496,31 @@ Item {
             visible: opacity > 0
             Behavior on opacity {
                 NumberAnimation { duration: 350 }
+            }
+        }
+
+        // the phone has no lyrics panel, so its buttons are here
+        Row {
+            anchors {
+                right: parent.right
+                rightMargin: 12
+                top: parent.top
+            }
+            visible: root.phone && root.lyricsShown && !root.queueOpen && !root.app.landscape && lyrics.canEdit
+            spacing: 4
+            IconButton {
+                objectName: "fullLyricsSubmit"
+                visible: lyrics.canPublish
+                enabled: lyrics.publishState !== "working"
+                icon: "share"
+                iconColor: root.inkDim
+                onClicked: root.app.publishLyrics()
+            }
+            IconButton {
+                objectName: "fullLyricsEdit"
+                icon: "edit"
+                iconColor: root.inkDim
+                onClicked: root.app.editLyrics()
             }
         }
 

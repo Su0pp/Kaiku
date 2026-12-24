@@ -1,6 +1,7 @@
 // Lyrics: the LRC parser, local sources, and the controller against a fake LRCLIB.
 #include "Lyrics.h"
 #include "LyricsController.h"
+#include "LyricsIndex.h"
 #include "LyricsFetcher.h"
 #include "Player.h"
 #include "PublishChallenge.h"
@@ -174,17 +175,31 @@ private slots:
             QString()};
         const QStringList r = Romanizer::romanizeAll(ja);
         QCOMPARE(r.at(0), QStringLiteral("kimi no koe ga kikoeru"));
-        QCOMPARE(r.at(1), QStringLiteral("aishiteruyo, zutto isshoni itai"));
-        QCOMPARE(r.at(2), QStringLiteral("yume o miteita tooi sora no mukou e")); // を o, へ e
+        QCOMPARE(r.at(1), QStringLiteral("aishiteru yo, zutto issho ni itai"));
+        QCOMPARE(r.at(2), QStringLiteral("yume o mite ita tooi sora no mukou e")); // を o, へ e
         QCOMPARE(r.at(3), QStringLiteral("kyou wa ii tenki desu ne"));            // は wa
         QCOMPARE(r.at(4), QStringLiteral("watashi wa toukyou ni sunde imasu"));
         QCOMPARE(r.at(5), QStringLiteral("Baby, kimi dake o mitsumeteru"));       // Latin stays as it is
-        QCOMPARE(r.at(6), QStringLiteral("\u201Csayonara\u201D nante iwanai de"));
+        QCOMPARE(r.at(6), QStringLiteral("\u201Csayonara\u201D nante iwanaide"));
         QCOMPARE(r.at(7), QStringLiteral("kyatchibooru, sheiku to fan"));        // small kana, っ, ー
         QVERIFY(r.at(8).isEmpty()); // nothing to change: nothing to show
         QVERIFY(r.at(9).isEmpty());
         QCOMPARE(Romanizer::kanaToRomaji(QStringLiteral("きんえん")), QStringLiteral("kin'en"));
         QCOMPARE(Romanizer::kanaToRomaji(QStringLiteral("まっちゃ")), QStringLiteral("matcha"));
+
+        // words written only in hiragana are told apart, and endings stay with their verb
+        const QStringList words = Romanizer::romanizeAll({
+            QStringLiteral("もういちどだけあいたい"), QStringLiteral("あなたのことがすきだから"), QStringLiteral("こんにちは世界"),
+            QStringLiteral("食べられなかったでしょう"), QStringLiteral("好きなんだ ずっと前から"), QStringLiteral("誰も知らない場所で二人きり"),
+            QStringLiteral("空を飛んだ鳥のように"), QStringLiteral("ねぇ、100回聞いてよ!")});
+        QCOMPARE(words.at(0), QStringLiteral("mou ichido dake aitai"));
+        QCOMPARE(words.at(1), QStringLiteral("anata no koto ga suki da kara"));
+        QCOMPARE(words.at(2), QStringLiteral("konnichiwa sekai"));
+        QCOMPARE(words.at(3), QStringLiteral("taberarenakatta deshou"));
+        QCOMPARE(words.at(4), QStringLiteral("suki nanda zutto mae kara"));
+        QCOMPARE(words.at(5), QStringLiteral("dare mo shiranai basho de futari kiri"));
+        QCOMPARE(words.at(6), QStringLiteral("sora o tonda tori no you ni"));
+        QVERIFY2(words.at(7).startsWith(QStringLiteral("nee, 100")) && words.at(7).endsWith(QStringLiteral("kiite yo!")), qPrintable(words.at(7)));
 
         // Chinese characters with no kana in the song: pinyin
         const QStringList zh = Romanizer::romanizeAll({QStringLiteral("我爱你，你爱我吗？"), QStringLiteral("月亮代表我的心")});
@@ -202,6 +217,182 @@ private slots:
         const QStringList ru = Romanizer::romanizeAll({QStringLiteral("Я тебя люблю"), QStringLiteral("Щастя і їжак")});
         QCOMPARE(ru.at(0), QStringLiteral("Ya tebya lyublyu"));
         QCOMPARE(ru.at(1), QStringLiteral("Shchastya i yizhak"));
+    }
+
+    void romanizer_piecesAddUpToTheLineAndTakeCorrections()
+    {
+        const auto undo = qScopeGuard([] { Romanizer::setCorrections({}, {}); });
+        const QStringList lines = {QStringLiteral("君の声が、聞こえる (yeah) 今 「夢」!"), QStringLiteral("Hello  my world"), QStringLiteral("我爱你，吗？"), QStringLiteral("사랑해요 너를")};
+        for (const QString &l : lines) {
+            QString all;
+            for (const Romanizer::Piece &p : Romanizer::pieces(l, Romanizer::detect({l})))
+                all += p.text;
+            QCOMPARE(all, l);
+        }
+        QCOMPARE(Romanizer::pieces(QStringLiteral("我爱你"), Romanizer::Script::Chinese).size(), 3);
+        QCOMPARE(Romanizer::pieces(QStringLiteral("Hello my world"), Romanizer::Script::None).size(), 3);
+        QCOMPARE(Romanizer::pieces(QStringLiteral("君の声"), Romanizer::Script::Japanese).at(0).word, QStringLiteral("君"));
+
+        const QString line = QStringLiteral("運命の扉");
+        QCOMPARE(Romanizer::romanize(line, Romanizer::Script::Japanese), QStringLiteral("unmei no tobira"));
+        Romanizer::setCorrections({{QStringLiteral("運命"), QStringLiteral("sadame")}}, {{QStringLiteral("君の声"), QStringLiteral("KIMI NO KOE")}});
+        QCOMPARE(Romanizer::romanize(line, Romanizer::Script::Japanese), QStringLiteral("sadame no tobira"));
+        QCOMPARE(Romanizer::romanize(QStringLiteral("君の声"), Romanizer::Script::Japanese), QStringLiteral("KIMI NO KOE"));
+        QCOMPARE(Romanizer::romanize(QStringLiteral("君の声が"), Romanizer::Script::Japanese), QStringLiteral("kimi no koe ga"));
+    }
+
+    void wordSync_tapsMoveOnAndCanBeTakenBack()
+    {
+        WordSync w;
+        w.setText(QStringLiteral("[00:01.00]Hello my world\n\nIt's (oh) – fine\n"));
+        QCOMPARE(w.lineCount(), 3); // the gap is a line
+        QCOMPARE(w.sungLines(), 2);
+        QVERIFY(!w.problem().isEmpty()); // one line has a time, the other has none
+        QCOMPARE(w.data(w.index(2), WordSync::WordsRole).toList().size(), 3); // the dash is no word of its own
+        w.tap(1200);
+        w.tap(1500);
+        QCOMPARE(w.line(), 0);
+        QCOMPARE(w.word(), 2);
+        QCOMPARE(w.adjustText(), QStringLiteral("my"));
+        QCOMPARE(w.nudge(50), qint64(1550));
+        QCOMPARE(w.nudge(-5000), qint64(1200)); // not before the word before it
+        w.tap(1100);                            // nor a tap
+        QCOMPARE(w.wordedLines(), 1);
+        QCOMPARE(w.line(), 2); // over the gap to the next line
+        QCOMPARE(w.adjustTime(), qint64(1200));
+        w.tap(3000);
+        QCOMPARE(w.back(), qint64(3000));
+        QCOMPARE(w.line(), 2);
+        QCOMPARE(w.word(), 0);
+        QCOMPARE(w.back(), qint64(1200)); // back into the line before
+        QCOMPARE(w.line(), 0);
+        QCOMPARE(w.word(), 2);
+        w.tap(2000);
+        w.tap(3000);
+        w.tap(3300);
+        w.tap(3600);
+        QCOMPARE(w.line(), w.lineCount()); // the end
+        w.tap(9999);                       // nothing more to time
+        QCOMPARE(w.problem(), QString());
+        const Lyrics l = w.lyrics();
+        QVERIFY(l.synced && l.hasWords());
+        QCOMPARE(l.lines.size(), 2); // a gap without a time cannot be placed
+        QCOMPARE(l.lines.at(0).timeMs, qint64(1200)); // the line starts with its first word
+        for (const LyricLine &line : l.lines) {
+            QString all;
+            for (const LyricWord &word : line.words)
+                all += word.text;
+            QCOMPARE(all, line.text);
+        }
+        // and it survives being written and read
+        const Lyrics again = LyricsText::parseLyricsfile(l.toLyricsfile(QStringLiteral("T"), QStringLiteral("A"), {}, 10000));
+        QCOMPARE(again.lines.at(1).words.size(), 3);
+        QCOMPARE(again.lines.at(1).words.at(1).timeMs, qint64(3300));
+
+        // going over a word again: later words that would now be too early have to be tapped again
+        w.select(2, 0);
+        w.tap(3400);
+        QCOMPARE(w.data(w.index(2), WordSync::WordsRole).toList().at(1).toMap().value("timeMs").toLongLong(), qint64(-1));
+        QCOMPARE(w.data(w.index(2), WordSync::WordsRole).toList().at(2).toMap().value("timeMs").toLongLong(), qint64(3600));
+    }
+
+    void wordSync_keepsWordTimesWhileTheTextIsEdited()
+    {
+        Lyrics l;
+        l.synced = true;
+        l.lines = {{1003, QStringLiteral("one two"), {{1003, QStringLiteral("one ")}, {1507, QStringLiteral("two")}}},
+                   {4000, QStringLiteral("three fuor"), {{4000, QStringLiteral("three ")}, {4500, QStringLiteral("fuor")}}},
+                   {6000, QStringLiteral("five"), {}}};
+        WordSync w;
+        w.load(l);
+        QCOMPARE(w.wordedLines(), 2);
+        w.setText(w.text()); // nothing changed: nothing is lost, not even the milliseconds the text cannot show
+        QCOMPARE(w.lyrics().lines.at(0).words.at(1).timeMs, qint64(1507));
+        QCOMPARE(w.lyrics().lines.at(0).timeMs, qint64(1003));
+        QVERIFY(w.lyrics().lines.at(2).words.isEmpty());
+        // a typo fixed, a line moved, a line added at the top
+        w.setText(QStringLiteral("[00:01.00]one two\n[00:04.00]three four\n[00:06.00]five\n"));
+        QCOMPARE(w.lyrics().lines.at(1).words.at(1).text, QStringLiteral("four"));
+        QCOMPARE(w.lyrics().lines.at(1).words.at(1).timeMs, qint64(4500));
+        w.setText(QStringLiteral("[00:00.50]intro\n[00:02.00]one two\n[00:04.00]three four\n[00:06.00]five\n"));
+        QCOMPARE(w.lyrics().lines.at(1).words.at(0).timeMs, qint64(2000));
+        QCOMPARE(w.lyrics().lines.at(1).words.at(1).timeMs, qint64(2504));
+        QCOMPARE(w.lyrics().lines.at(2).words.at(1).timeMs, qint64(4500));
+        // all stamps removed: plain lyrics
+        w.setText(QStringLiteral("one two\nthree four\nfive"));
+        QVERIFY(!w.lyrics().synced);
+        QVERIFY(!w.lyrics().hasWords());
+        QCOMPARE(w.lyrics().lines.size(), 3);
+        QCOMPARE(w.problem(), QString());
+    }
+
+    void index_findsSongsByTheirLyrics()
+    {
+        QTemporaryDir dir;
+        auto put = [&](const QString &name, const QByteArray &text) {
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(text);
+        };
+        auto song = [&](int id, const QString &name) {
+            Track t;
+            t.id = id;
+            t.path = dir.filePath(name + QStringLiteral(".opus")); // (no such file: only what is next to it counts)
+            t.title = name;
+            t.artist = QStringLiteral("Someone");
+            t.durationMs = 1000 * id;
+            return t;
+        };
+        QVector<Track> tracks{song(1, QStringLiteral("a")), song(2, QStringLiteral("b")), song(3, QStringLiteral("c")), song(4, QStringLiteral("d"))};
+        put(QStringLiteral("a.lrc"), "[00:01.00]Don't stop, moving\n[00:02.00]Caf\xC3\xA9 lights\n");
+        put(QStringLiteral("b.lrc"), QStringLiteral("[00:01.00]君の声が聞こえる\n[00:02.00]東京へ\n").toUtf8());
+        put(QStringLiteral("c.lyricsfile.yaml"), "version: \"1.0\"\nmetadata:\n  title: C\n  artist: S\nlines:\n  - text: \"moving mountains stop here\"\n    start_ms: 5\n");
+        // d has only what LRCLIB gave earlier
+        const QString data = dir.filePath(QStringLiteral("data"));
+        QVERIFY(QDir().mkpath(data + QStringLiteral("/lyrics")));
+        {
+            QFile f(LyricsController::cacheFile(data, tracks.at(3)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(json({{"found", true}, {"instrumental", false}, {"text", "from the server"}, {"lyricsfile", ""}}));
+        }
+        auto ids = [](const QVariantList &l) {
+            QList<int> out;
+            for (const QVariant &v : l)
+                out << v.toMap().value(QStringLiteral("id")).toInt();
+            return out;
+        };
+        {
+            LyricsIndex index(data);
+            index.setTracks([&] { return tracks; });
+            QVERIFY(index.search(QStringLiteral("stop")).isEmpty()); // not read yet
+            index.refresh();
+            QVERIFY(index.building());
+            QTRY_VERIFY(!index.building());
+            QCOMPARE(ids(index.search(QStringLiteral("dont STOP"))), QList<int>({1}));  // case and apostrophe do not matter
+            QCOMPARE(index.search(QStringLiteral("cafe")).first().toMap().value("line").toString(), QStringLiteral("Café lights"));
+            QCOMPARE(ids(index.search(QStringLiteral("stop moving"))), QList<int>({1, 3})); // as typed first, then in any order
+            QCOMPARE(ids(index.search(QStringLiteral("声が"))), QList<int>({2}));
+            QCOMPARE(ids(index.search(QStringLiteral("kimino koe"))), QList<int>({2}));     // by the Latin spelling
+            QCOMPARE(index.search(QStringLiteral("tokyo e")).first().toMap().value("line").toString(), QStringLiteral("東京へ"));
+            QCOMPARE(ids(index.search(QStringLiteral("from the serv"))), QList<int>({4}));
+            QVERIFY(index.search(QStringLiteral("e")).isEmpty()); // too short to mean anything
+            QCOMPARE(index.search(QStringLiteral("stop"), 1).size(), 1);
+
+            // changed and removed lyrics are noticed
+            QTest::qWait(20);
+            put(QStringLiteral("a.lrc"), "completely different words\n");
+            QFile::remove(dir.filePath(QStringLiteral("c.lyricsfile.yaml")));
+            index.refresh();
+            QTRY_VERIFY(!index.building());
+            QVERIFY(index.search(QStringLiteral("stop")).isEmpty());
+            QCOMPARE(ids(index.search(QStringLiteral("different"))), QList<int>({1}));
+        }
+        // the next start reads its own file
+        LyricsIndex again(data);
+        again.setTracks([&] { return tracks; });
+        again.refresh();
+        QTRY_VERIFY(!again.building());
+        QCOMPARE(ids(again.search(QStringLiteral("different"))), QList<int>({1}));
     }
 
     void initTestCase()
@@ -616,6 +807,102 @@ private slots:
             QVERIFY(QString::fromUtf8(l.readAll()).contains(QStringLiteral("first")));
         }
     }
+    void controller_wordTimesAreSavedAsALyricsfileAndSubmitted()
+    {
+        if (m_song.isEmpty())
+            QSKIP("needs KAIKU_TEST_LIBRARY");
+        const QString lrc = m_dir.filePath(QStringLiteral("song.lrc"));
+        const QString yf = m_dir.filePath(QStringLiteral("song.lyricsfile.yaml"));
+        const auto cleanup = qScopeGuard([&] { QFile::remove(lrc); QFile::remove(yf); });
+        FakeLrclib srv;
+        srv.handler = [&](const FakeLrclib::Request &r) -> QPair<int, QByteArray> {
+            if (r.path.endsWith(QLatin1String("/request-challenge")))
+                return {200, json({{"prefix", "pre"}, {"target", QString(64, QLatin1Char('f'))}})};
+            if (r.path.endsWith(QLatin1String("/publish")))
+                return {201, QByteArray()};
+            return {404, json({{"statusCode", 404}})};
+        };
+        Player p;
+        LyricsController c(&p, m_dir.filePath(QStringLiteral("c-words")));
+        c.setBaseUrl(srv.url());
+        c.setOnlineEnabled(false);
+        p.setQueue({track()}, 0);
+        QTRY_VERIFY(c.canEdit());
+        QCOMPARE(c.saveEdited(QStringLiteral("[00:01.00]first line\n[00:02.00]second\n")), QString());
+        QVERIFY(QFile::exists(lrc) && !QFile::exists(yf));
+        QVERIFY(!c.saveEdited(QStringLiteral("[00:01.00]first line\nsecond\n")).isEmpty()); // half timed: says so, loses nothing
+
+        c.beginEdit();
+        QCOMPARE(c.editId(), track().id);
+        c.sync()->tap(1100);
+        c.sync()->tap(1400);
+        // another song starts before it is saved: the words still go to the song they belong to
+        Track other = track();
+        other.id = 99;
+        other.path = m_dir.filePath(QStringLiteral("other.opus"));
+        QFile::copy(m_song, other.path);
+        p.setQueue({other}, 0);
+        QTRY_COMPARE(p.currentId(), qint64(99));
+        QCOMPARE(c.saveEdit(), QString());
+        c.endEdit();
+        QCOMPARE(c.editId(), qint64(0));
+        QVERIFY(QFile::exists(yf));
+        QVERIFY(!QFile::exists(m_dir.filePath(QStringLiteral("other.lyricsfile.yaml"))));
+        QVERIFY(!c.wordSynced()); // and are not shown for the other one
+
+        p.setQueue({track()}, 0);
+        QTRY_VERIFY(c.wordSynced());
+        // the text alone edited afterwards keeps them
+        QCOMPARE(c.saveEdited(c.editText()), QString());
+        QVERIFY(c.wordSynced());
+        QCOMPARE(c.publishPreview().value(QStringLiteral("kind")).toString(), QStringLiteral("words"));
+        c.publish();
+        QTRY_COMPARE_WITH_TIMEOUT(c.publishState(), QStringLiteral("done"), 15000);
+        QJsonObject body;
+        for (const auto &r : srv.requests)
+            if (r.path.endsWith(QLatin1String("/publish")))
+                body = QJsonDocument::fromJson(r.body).object();
+        const Lyrics sent = LyricsText::parseLyricsfile(body.value(QStringLiteral("lyricsfile")).toString());
+        QCOMPARE(sent.lines.size(), 2);
+        QCOMPARE(sent.lines.at(0).words.size(), 2);
+        QCOMPARE(sent.lines.at(0).words.at(1).timeMs, qint64(1400));
+        QVERIFY(sent.lines.at(1).words.isEmpty());
+        QCOMPARE(body.value(QStringLiteral("plainLyrics")).toString(), QStringLiteral("first line\nsecond"));
+    }
+
+    void controller_correctedReadingsAreRemembered()
+    {
+        if (m_song.isEmpty())
+            QSKIP("needs KAIKU_TEST_LIBRARY");
+        const QString lrc = m_dir.filePath(QStringLiteral("song.lrc"));
+        const auto cleanup = qScopeGuard([&] { QFile::remove(lrc); Romanizer::setCorrections({}, {}); });
+        const QString data = m_dir.filePath(QStringLiteral("c-roman"));
+        Player p;
+        {
+            LyricsController c(&p, data);
+            c.setOnlineEnabled(false);
+            p.setQueue({track()}, 0);
+            QTRY_VERIFY(c.canEdit());
+            QCOMPARE(c.saveEdited(QStringLiteral("運命の扉\nこの運命")), QString());
+            const QVariantMap info = c.romanInfo(0);
+            QCOMPARE(info.value("latin").toString(), QStringLiteral("unmei no tobira"));
+            QCOMPARE(info.value("words").toList().size(), 2); // の can only be read one way
+            QVERIFY(!info.value("corrected").toBool());
+            c.correctWord(QStringLiteral("運命"), QStringLiteral(" sadame "));
+            QCOMPARE(c.romanText(0), QStringLiteral("sadame no tobira"));
+            QCOMPARE(c.romanText(1), QStringLiteral("kono sadame"));
+            c.correctLine(1, QStringLiteral("whatever"));
+        }
+        LyricsController again(&p, data);
+        again.setOnlineEnabled(false);
+        QTRY_COMPARE(again.romanText(0), QStringLiteral("sadame no tobira"));
+        QCOMPARE(again.romanText(1), QStringLiteral("whatever"));
+        QVERIFY(again.romanInfo(1).value("corrected").toBool());
+        again.resetRoman(1);
+        QCOMPARE(again.romanText(1), QStringLiteral("kono unmei"));
+        QCOMPARE(again.romanText(0), QStringLiteral("unmei no tobira"));
+    }
+
     void controller_stampTextFormatsAPosition()
     {
         QCOMPARE(LyricsController::stampText(0), QStringLiteral("[00:00.00]"));

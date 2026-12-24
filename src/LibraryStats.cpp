@@ -216,10 +216,12 @@ QVariantList Library::topArtists(int limit) const
     return toList(rows, limit);
 }
 
-QVariantMap Library::yearInReview(int year, int month) const
+QVariantMap Library::yearInReview(int year, int month, int day) const
 {
     if (month < 1 || month > 12)
         month = 0;
+    if (month == 0 || day < 1 || day > 31)
+        day = 0;
     // the years that have listens (of songs that are still in the library)
     QSet<int> yearSet;
     for (const Database::Play &p : m_plays)
@@ -262,6 +264,9 @@ QVariantMap Library::yearInReview(int year, int month) const
         ++months[when.date().month() - 1];
         if (month > 0 && when.date().month() != month)
             continue;
+        ++perDay[when.date()];
+        if (day > 0 && when.date().day() != day)
+            continue;
         ++plays;
         listening += t.durationMs;
         ++songCounts[t.id];
@@ -271,7 +276,6 @@ QVariantMap Library::yearInReview(int year, int month) const
         if (!t.genre.trimmed().isEmpty())
             ++genreCounts[t.genre.trimmed()];
         ++hours[when.time().hour()];
-        ++perDay[when.date()];
         if (firstAt == 0 || p.playedAt < firstAt) {
             firstAt = p.playedAt;
             firstTrack = t.id;
@@ -280,7 +284,7 @@ QVariantMap Library::yearInReview(int year, int month) const
 
     int discoveries = 0;
     for (auto it = songCounts.cbegin(); it != songCounts.cend(); ++it)
-        if (const QDate d = QDateTime::fromSecsSinceEpoch(firstHeard.value(it.key())).date(); d.year() == year && (month == 0 || d.month() == month))
+        if (const QDate d = QDateTime::fromSecsSinceEpoch(firstHeard.value(it.key())).date(); d.year() == year && (month == 0 || d.month() == month) && (day == 0 || d.day() == day))
             ++discoveries;
 
     QVector<Counted> songRows, albumRows, artistRows;
@@ -349,12 +353,14 @@ QVariantMap Library::yearInReview(int year, int month) const
         first = {{QStringLiteral("title"), t.displayTitle()},
                  {QStringLiteral("subtitle"), t.displayArtist()},
                  {QStringLiteral("coverTrackId"), t.hasCover ? t.id : 0},
-                 {QStringLiteral("date"), QDateTime::fromSecsSinceEpoch(firstAt).date().toString(Qt::ISODate)}};
+                 {QStringLiteral("date"), QDateTime::fromSecsSinceEpoch(firstAt).date().toString(Qt::ISODate)},
+                 {QStringLiteral("time"), QDateTime::fromSecsSinceEpoch(firstAt).time().toString(QStringLiteral("HH:mm"))}};
     }
 
     return {{QStringLiteral("year"), year},
             {QStringLiteral("month"), month},
-            {QStringLiteral("days"), dayList},
+            {QStringLiteral("day"), day},
+            {QStringLiteral("days"), dayList}, // of the whole month, also for a single day
             {QStringLiteral("years"), yearList},
             {QStringLiteral("plays"), plays},
             {QStringLiteral("listeningMs"), listening},
