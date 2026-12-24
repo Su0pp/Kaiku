@@ -127,7 +127,7 @@ Item {
                 text: tile.value
                 color: Theme.text
                 font.pixelSize: 22
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
                 elide: Text.ElideRight
             }
             Label {
@@ -179,7 +179,7 @@ Item {
                               : root.monthly ? (root.phone ? qsTr("Month") : qsTr("Your month in music")) : qsTr("Your year in music")
                         color: Theme.text
                         font.pixelSize: root.phone ? 20 : 24
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     Label {
@@ -211,7 +211,7 @@ Item {
                     text: (root.daily ? root.info.day + " " : "") + (root.monthly ? root.monthNames[root.info.month - 1] + " " + root.shownYear : root.shownYear)
                     color: Theme.text
                     font.pixelSize: 20
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                 }
                 IconButton {
                     objectName: "yearNewer"
@@ -390,7 +390,7 @@ Item {
                     text: qsTr("Month by month")
                     color: Theme.text
                     font.pixelSize: 16
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                 }
                 Label {
                     anchors.right: parent.right
@@ -484,7 +484,7 @@ Item {
                     text: qsTr("Day by day")
                     color: Theme.text
                     font.pixelSize: 16
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                 }
                 Label {
                     anchors.right: parent.right

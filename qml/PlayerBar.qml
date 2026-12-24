@@ -98,7 +98,7 @@ Rectangle {
                     text: root.ready ? player.title : ""
                     color: Theme.text
                     font.pixelSize: 15
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
                 Label {
@@ -177,7 +177,7 @@ Rectangle {
                     text: root.ready ? player.title : qsTr("Nothing playing")
                     color: root.ready ? Theme.text : Theme.textMuted
                     font.pixelSize: 16
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
                 ArtistLinks {

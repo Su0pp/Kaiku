@@ -50,7 +50,7 @@ Item {
             text: root.title
             color: Theme.text
             font.pixelSize: 22
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
         }
         IconButton {
             objectName: "rowPrev"

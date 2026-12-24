@@ -108,7 +108,7 @@ Item {
                         text: (root.isArtist || root.isPlaylist || root.isSmart || root.isHealth ? root.info.name : root.info.title) || ""
                         color: Theme.text
                         font.pixelSize: platform.isMobile ? 26 : 34
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     // album: artist (a link when it is one artist) · year · songs · length
@@ -285,7 +285,7 @@ Item {
                         text: releases.modelData.title
                         color: Theme.text
                         font.pixelSize: 20
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                     }
                     Flow {
                         width: parent.width
@@ -311,7 +311,7 @@ Item {
                 text: qsTr("Songs")
                 color: Theme.text
                 font.pixelSize: 20
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
         }
     }

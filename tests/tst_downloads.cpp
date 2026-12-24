@@ -4,6 +4,9 @@
 
 #include "DownloadRunner.h"
 #include "Downloader.h"
+#include "HostPath.h"
+
+#include <sys/xattr.h>
 
 #include <QCoreApplication>
 #include <QFile>
@@ -48,6 +51,51 @@ class TstDownloads : public QObject
     QString state(Downloader &d, int row) const { return d.data(d.index(row), Downloader::StateRole).toString(); }
 
 private slots:
+    void foldersFromTheFlatpakDialogAreRecognised()
+    {
+        // KAIKU_PORTAL_DIR (set in initTestCase) stands for /run/flatpak/doc
+        const QString portal = qEnvironmentVariable("KAIKU_PORTAL_DIR");
+        const QString music = m_dir.filePath(QStringLiteral("host/Music")), real = music + QStringLiteral("/Downloads");
+        const QString other = m_dir.filePath(QStringLiteral("host/Elsewhere"));
+        const QString doc = portal + QStringLiteral("/abc/Downloads"), otherDoc = portal + QStringLiteral("/def/Elsewhere"), musicDoc = portal + QStringLiteral("/ghi/Music");
+        for (const QString &d : {real, doc, otherDoc, musicDoc})
+            QVERIFY(QDir().mkpath(d));
+        auto mark = [](const QString &path, const QString &host) {
+            const QByteArray h = host.toUtf8();
+            return setxattr(path.toUtf8().constData(), "user.document-portal.host-path", h.constData(), size_t(h.size()), 0) == 0;
+        };
+        if (!mark(doc, real))
+            QSKIP("no extended attributes on this file system");
+        QVERIFY(mark(otherDoc, other) && mark(musicDoc, music));
+
+        QCOMPARE(HostPath::real(doc), real);
+        QCOMPARE(HostPath::real(doc + QStringLiteral("/new/one")), real + QStringLiteral("/new/one")); // not made yet
+        QCOMPARE(HostPath::real(QStringLiteral("/home/me/Music")), QStringLiteral("/home/me/Music"));
+        QCOMPARE(HostPath::usable(doc), real);
+        QCOMPARE(HostPath::usable(otherDoc), otherDoc); // not visible from inside: the stand-in is the only way
+        QVERIFY(HostPath::isInside(doc, music));
+        QVERIFY(HostPath::isInside(doc, musicDoc)); // both came through the dialog
+        QVERIFY(HostPath::isInside(real, musicDoc));
+        QVERIFY(!HostPath::isInside(otherDoc, music));
+        QVERIFY(!HostPath::isInside(music + QStringLiteral("2"), music));
+        QVERIFY(!HostPath::isInside(music, real));
+        QFile f(real + QStringLiteral("/song.opus"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        QCOMPARE(HostPath::usable(doc), doc); // something else by the same name (here: other contents)
+        f.close();
+        QVERIFY(f.remove());
+
+        // what was saved before this was understood is mended at the start
+        QSettings().setValue(QStringLiteral("downloads/outputDir"), doc);
+        Downloader d(m_dir.filePath(QStringLiteral("portal-data")), m_dir.path());
+        QCOMPARE(d.outputDir(), real);
+        d.setOutputUrl(QUrl::fromLocalFile(otherDoc));
+        QCOMPARE(d.outputDir(), otherDoc);
+        d.setOutputUrl(QUrl::fromLocalFile(doc));
+        QCOMPARE(d.outputDir(), real);
+        QSettings().remove(QStringLiteral("downloads/outputDir"));
+    }
+
     void updaterProgramRunsAndReports()
     {
         // (the Flatpak has one next to yt-dlp; a normal install does not)
@@ -83,6 +131,7 @@ private slots:
 
     void initTestCase()
     {
+        qputenv("KAIKU_PORTAL_DIR", m_dir.filePath(QStringLiteral("portal")).toUtf8());
         QVERIFY(m_dir.isValid());
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_dir.filePath(QStringLiteral("cfg")));

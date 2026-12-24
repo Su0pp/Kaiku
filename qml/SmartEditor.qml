@@ -142,7 +142,7 @@ Popup {
                 text: root.editId === "" ? qsTr("New smart playlist") : qsTr("Edit smart playlist")
                 color: Theme.text
                 font.pixelSize: 22
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
 
             TextField {

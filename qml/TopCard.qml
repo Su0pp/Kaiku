@@ -55,7 +55,7 @@ Rectangle {
                     text: root.heading
                     color: Theme.text
                     font.pixelSize: 16
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
                 Label {
@@ -125,7 +125,7 @@ Rectangle {
                         text: hero.row.title || ""
                         color: Theme.text
                         font.pixelSize: 16
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     Label {
@@ -143,7 +143,7 @@ Rectangle {
                             text: hero.row.plays || 0
                             color: Theme.text
                             font.pixelSize: 28
-                            font.weight: Font.DemiBold
+                            font.weight: Font.Medium
                         }
                         Label {
                             anchors.baseline: parent.children[0].baseline

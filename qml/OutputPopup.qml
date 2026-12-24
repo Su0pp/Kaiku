@@ -45,7 +45,7 @@ Popup {
             text: qsTr("Audio output")
             color: Theme.text
             font.pixelSize: 16
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
         }
         Repeater {
             model: player.audioDevices

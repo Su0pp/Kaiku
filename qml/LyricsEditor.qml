@@ -173,7 +173,7 @@ Popup {
                 text: qsTr("Edit lyrics")
                 color: Theme.text
                 font.pixelSize: 22
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
                 elide: Text.ElideRight
             }
             Repeater {

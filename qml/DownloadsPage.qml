@@ -10,13 +10,7 @@ Item {
     readonly property alias list: list
     property bool badLink: false
     // is the download folder one of the library's folders (or inside one)?
-    readonly property bool inLibrary: {
-        const dir = downloader.outputDir + "/"
-        for (const f of library.folders)
-            if (dir.startsWith(f + "/"))
-                return true
-        return false
-    }
+    readonly property bool inLibrary: { library.folders; return library.coversFolder(downloader.outputDir) }
 
     function submit() {
         const n = downloader.add(linkField.text)
@@ -225,7 +219,7 @@ Item {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("Downloads are saved to %1, which is not one of your library folders, so they will not show up in Kaiku.").arg(downloader.outputDir)
+                    text: qsTr("Downloads are saved to %1, which is not one of your library folders, so they will not show up in Kaiku.").arg(library.shownPath(downloader.outputDir))
                     color: Theme.textDim
                     font.pixelSize: 14
                     wrapMode: Text.Wrap

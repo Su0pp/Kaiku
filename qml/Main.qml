@@ -593,7 +593,7 @@ ApplicationWindow {
                 text: win.sectionTitles[win.section]
                 color: Theme.text
                 font.pixelSize: win.compact ? 22 : 28
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
             Label {
                 Layout.alignment: Qt.AlignBottom

@@ -69,7 +69,7 @@ Popup {
                 text: qsTr("Equalizer")
                 color: Theme.text
                 font.pixelSize: 22
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
             Label {
                 text: equalizer.enabled ? qsTr("On") : qsTr("Off")

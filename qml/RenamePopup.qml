@@ -86,7 +86,7 @@ Popup {
             text: qsTr("Rename and move files")
             color: Theme.text
             font.pixelSize: 22
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
         }
         Label {
             Layout.fillWidth: true

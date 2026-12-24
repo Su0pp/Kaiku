@@ -54,7 +54,7 @@ Item {
                             Label {
                                 objectName: "settingsFolder"
                                 Layout.fillWidth: true
-                                text: folderRow.modelData
+                                text: library.shownPath(folderRow.modelData)
                                 color: Theme.textDim
                                 font.pixelSize: 13
                                 elide: Text.ElideMiddle

@@ -97,7 +97,7 @@ Rectangle {
                     text: tab.modelData.label
                     color: tab.selected ? Theme.text : Theme.textDim
                     font.pixelSize: 12
-                    font.weight: tab.selected ? Font.DemiBold : Font.Normal
+                    font.weight: tab.selected ? Font.Medium : Font.Normal
                 }
                 MouseArea {
                     anchors.fill: parent

@@ -49,7 +49,7 @@ Popup {
             text: qsTr("Download options")
             color: Theme.text
             font.pixelSize: 18
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
         }
 
         // ---- output directory --------------------------------------------------
@@ -77,7 +77,7 @@ Popup {
                             rightMargin: 16
                         }
                         verticalAlignment: Text.AlignVCenter
-                        text: downloader.outputDir
+                        text: library.shownPath(downloader.outputDir)
                         color: Theme.text
                         font.pixelSize: 13
                         elide: Text.ElideMiddle

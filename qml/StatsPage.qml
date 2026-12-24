@@ -159,7 +159,7 @@ Item {
                                             text: modelData.value
                                             color: Theme.text
                                             font.pixelSize: 28
-                                            font.weight: Font.DemiBold
+                                            font.weight: Font.Medium
                                         }
                                         Label {
                                             anchors.baseline: parent.children[0].baseline
@@ -251,7 +251,7 @@ Item {
                         text: qsTr("Listening activity")
                         color: Theme.text
                         font.pixelSize: 16
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                     }
                     Label {
                         anchors.right: parent.right
@@ -385,7 +385,7 @@ Item {
                         text: qsTr("Listening hours")
                         color: Theme.text
                         font.pixelSize: 16
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                     }
 
                     Item {
@@ -463,7 +463,7 @@ Item {
                                     text: root.hourLabel(hoursCard.marked)
                                     color: Theme.bg
                                     font.pixelSize: 14
-                                    font.weight: Font.DemiBold
+                                    font.weight: Font.Medium
                                 }
                             }
                         }
@@ -520,7 +520,7 @@ Item {
                         text: qsTr("Audio formats")
                         color: Theme.text
                         font.pixelSize: 16
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                     }
                     Label {
                         anchors.right: parent.right
@@ -569,7 +569,7 @@ Item {
                                 text: root.info.songs || 0
                                 color: Theme.text
                                 font.pixelSize: 22
-                                font.weight: Font.DemiBold
+                                font.weight: Font.Medium
                             }
                             Label {
                                 anchors.horizontalCenter: parent.horizontalCenter

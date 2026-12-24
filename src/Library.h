@@ -272,6 +272,10 @@ public:
     static QString pathFromAndroidTreeUrl(const QUrl &url);
     Q_INVOKABLE void addFolder(const QUrl &url);
     Q_INVOKABLE void addFolderPath(const QString &path);
+    // Will songs in this folder show up, because it is one of the library folders or inside one? (see HostPath.h)
+    Q_INVOKABLE bool coversFolder(const QString &path) const;
+    // A path as the user knows it: the real one for a folder that came through the Flatpak's file dialog.
+    Q_INVOKABLE QString shownPath(const QString &path) const;
     Q_INVOKABLE void removeFolder(const QString &path);
     Q_INVOKABLE void rescan();
     Q_INVOKABLE void cancelScan();

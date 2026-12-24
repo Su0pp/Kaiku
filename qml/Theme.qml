@@ -36,6 +36,8 @@ QtObject {
     readonly property int radiusL: 28
     readonly property int radiusXL: 36
 
+    // Weights to use: Normal, Medium and Bold. Google Sans is often installed without a semi-bold, and then Font.DemiBold
+    // comes out as Medium with one version of Qt and as Bold with another.
     readonly property string fontFamily: "Google Sans"
 
     // Pixels scrolled per mouse-wheel notch in every list and grid (a row is

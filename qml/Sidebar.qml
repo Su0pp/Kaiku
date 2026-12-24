@@ -78,7 +78,7 @@ Rectangle {
                 text: "Kaiku"
                 color: Theme.text
                 font.pixelSize: 24
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
         }
 

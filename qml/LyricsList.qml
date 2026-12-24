@@ -181,7 +181,7 @@ Item {
                 wrapMode: Text.Wrap
                 color: line.current ? root.currentColor : root.synced ? (line.past ? root.pastColor : root.otherColor) : root.otherColor
                 font.pixelSize: root.big ? 38 : (line.current ? 22 : 18)
-                font.weight: root.big ? Font.Bold : (line.current ? Font.DemiBold : Font.Normal)
+                font.weight: root.big ? Font.Bold : (line.current ? Font.Medium : Font.Normal)
                 Behavior on color {
                     ColorAnimation { duration: 180 }
                 }

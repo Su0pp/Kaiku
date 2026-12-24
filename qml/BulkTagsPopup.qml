@@ -148,7 +148,7 @@ Popup {
             text: qsTr("Change tags of %1 songs").arg(root.trackIds.length)
             color: Theme.text
             font.pixelSize: 22
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
         }
 
         RowLayout {

@@ -134,6 +134,7 @@ add_library(kaiku_core STATIC
     src/Lyrics.cpp
     src/Romanizer.cpp
     src/WordSync.cpp
+    src/HostPath.cpp
     src/UpdateChecker.cpp
     src/LyricsIndex.cpp
     src/PublishChallenge.cpp

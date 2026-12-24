@@ -1,4 +1,5 @@
 #include "Downloader.h"
+#include "HostPath.h"
 
 #include "DownloadRunner.h"
 #include "Library.h"
@@ -32,7 +33,8 @@ Downloader::Downloader(const QString &dataDir, const QString &defaultDir, QObjec
     : QAbstractListModel(parent), m_dataDir(dataDir)
 {
     QSettings s;
-    m_options.outputDir = s.value(QStringLiteral("downloads/outputDir"), defaultDir).toString();
+    // (a folder picked in the Flatpak's file dialog before is turned into the real one)
+    m_options.outputDir = HostPath::usable(s.value(QStringLiteral("downloads/outputDir"), defaultDir).toString());
     const QString format = s.value(QStringLiteral("downloads/audioFormat"), m_options.audioFormat).toString();
     m_options.audioFormat = kFormats.contains(format) ? format : QStringLiteral("mp3");
     m_options.embedMetadata = s.value(QStringLiteral("downloads/embedMetadata"), true).toBool();
@@ -118,8 +120,9 @@ void Downloader::saveOptions() const
     s.setValue(QStringLiteral("downloads/writeThumbnail"), m_options.writeThumbnail);
 }
 
-void Downloader::setOutputDir(const QString &dir)
+void Downloader::setOutputDir(const QString &picked)
 {
+    const QString dir = HostPath::usable(picked);
     if (dir.isEmpty() || dir == m_options.outputDir)
         return;
     m_options.outputDir = dir;

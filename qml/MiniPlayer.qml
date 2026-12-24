@@ -67,7 +67,7 @@ Window {
                         text: player.hasCurrent ? player.title : qsTr("Nothing playing")
                         color: Theme.text
                         font.pixelSize: 16
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     IconButton {

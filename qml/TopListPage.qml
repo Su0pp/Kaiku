@@ -51,7 +51,7 @@ Item {
                 text: root.titles[root.kind]
                 color: Theme.text
                 font.pixelSize: 24
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
             Label {
                 Layout.alignment: Qt.AlignBottom

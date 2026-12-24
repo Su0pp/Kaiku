@@ -68,7 +68,7 @@ Rectangle {
                 text: root.plays
                 color: Theme.text
                 font.pixelSize: 18
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
             Label {
                 Layout.alignment: Qt.AlignRight

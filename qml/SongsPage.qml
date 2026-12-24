@@ -219,7 +219,7 @@ Item {
                             text: crumb.modelData.name
                             color: crumb.last ? Theme.text : Theme.textDim
                             font.pixelSize: 14
-                            font.weight: crumb.last ? Font.DemiBold : Font.Normal
+                            font.weight: crumb.last ? Font.Medium : Font.Normal
                         }
                         MouseArea {
                             id: crumbArea
@@ -348,7 +348,7 @@ Item {
                             text: treeHead.here.name
                             color: Theme.text
                             font.pixelSize: 15
-                            font.weight: Font.DemiBold
+                            font.weight: Font.Medium
                             elide: Text.ElideRight
                         }
                         Label {

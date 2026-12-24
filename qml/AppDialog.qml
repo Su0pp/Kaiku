@@ -100,7 +100,7 @@ Popup {
             text: root.heading
             color: Theme.text
             font.pixelSize: 22
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
             wrapMode: Text.WordWrap
         }
         Label {

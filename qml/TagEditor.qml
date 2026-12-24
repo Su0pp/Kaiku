@@ -169,7 +169,7 @@ Popup {
             text: root.single ? qsTr("Edit tags") : qsTr("Edit %1 songs").arg(root.info.count)
             color: Theme.text
             font.pixelSize: 22
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
         }
 
         Flickable {

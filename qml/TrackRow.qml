@@ -57,7 +57,7 @@ Item {
         text: root.heading
         color: Theme.text
         font.pixelSize: 15
-        font.weight: Font.DemiBold
+        font.weight: Font.Medium
     }
 
     // what a swipe shows behind the row: to the right "Add to queue", to the left the heart
@@ -159,7 +159,7 @@ Item {
                 text: root.title
                 color: root.isCurrent ? Theme.primary : Theme.text
                 font.pixelSize: 15
-                font.weight: root.isCurrent ? Font.DemiBold : Font.Normal
+                font.weight: root.isCurrent ? Font.Medium : Font.Normal
                 elide: Text.ElideRight
             }
             ArtistLinks {

@@ -263,7 +263,7 @@ Popup {
                       : qsTr("Match on MusicBrainz")
                 color: Theme.text
                 font.pixelSize: 22
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
                 elide: Text.ElideRight
             }
             Label {
@@ -654,7 +654,7 @@ Popup {
                             text: qsTr("Songs")
                             color: Theme.text
                             font.pixelSize: 17
-                            font.weight: Font.DemiBold
+                            font.weight: Font.Medium
                         }
                         Label {
                             Layout.fillWidth: true

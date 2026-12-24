@@ -88,7 +88,7 @@ Popup {
             text: qsTr("Duplicate songs")
             color: Theme.text
             font.pixelSize: 22
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
         }
         Label {
             Layout.fillWidth: true

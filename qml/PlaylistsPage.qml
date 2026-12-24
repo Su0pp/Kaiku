@@ -51,7 +51,7 @@ Item {
                 text: qsTr("Your playlists")
                 color: Theme.text
                 font.pixelSize: 22
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
             EmptyState {
                 objectName: "playlistsEmpty"

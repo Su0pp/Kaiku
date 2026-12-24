@@ -1,4 +1,5 @@
 #include "Library.h"
+#include "HostPath.h"
 
 #include "CoverProvider.h"
 #include "Scanner.h"
@@ -713,9 +714,10 @@ void Library::addFolderPath(const QString &path)
 {
     if (path.isEmpty())
         return;
-    const QString clean = QDir::cleanPath(QDir(path).absolutePath());
-    if (m_folders.contains(clean))
-        return;
+    const QString clean = HostPath::usable(QDir::cleanPath(QDir(path).absolutePath()));
+    for (const QString &f : std::as_const(m_folders))
+        if (f == clean || HostPath::real(f) == HostPath::real(clean))
+            return;
     if (QFileInfo::exists(clean) && !QFileInfo(clean).isDir()) { // a folder that does not exist yet (Downloads) is fine
         emit problem(tr("Can't add %1: it isn't a folder").arg(clean));
         return;
@@ -725,6 +727,16 @@ void Library::addFolderPath(const QString &path)
     emit foldersChanged();
     refreshWatches();
     rescan();
+}
+
+bool Library::coversFolder(const QString &path) const
+{
+    return std::any_of(m_folders.cbegin(), m_folders.cend(), [&](const QString &f) { return HostPath::isInside(path, f); });
+}
+
+QString Library::shownPath(const QString &path) const
+{
+    return HostPath::real(path);
 }
 
 void Library::removeFolder(const QString &path)

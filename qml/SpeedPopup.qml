@@ -39,14 +39,14 @@ Popup {
                 text: qsTr("Playback speed")
                 color: Theme.text
                 font.pixelSize: 18
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
             Label {
                 objectName: "speedValue"
                 text: Theme.speedText(player.speed)
                 color: player.speed === 1 ? Theme.textDim : Theme.primary
                 font.pixelSize: 20
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
         }
 

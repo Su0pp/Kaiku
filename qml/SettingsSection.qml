@@ -25,7 +25,7 @@ Rectangle {
             text: root.title
             color: Theme.primary
             font.pixelSize: 14
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
         }
     }
 }

@@ -103,7 +103,7 @@ Popup {
                 text: qsTr("Fix the reading")
                 color: Theme.text
                 font.pixelSize: 22
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
                 elide: Text.ElideRight
             }
             IconButton {
