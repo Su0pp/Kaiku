@@ -887,24 +887,55 @@ void LyricsController::loadCorrections()
 {
     QFile f(m_cacheDir + QStringLiteral("/romanization.json"));
     if (f.open(QIODevice::ReadOnly)) {
-        const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+        const QJsonObject o = doc.object();
+        m_fixedKnown = doc.isObject();
         m_fixedWords = toHash(o.value(QStringLiteral("words")).toObject());
         m_fixedLines = toHash(o.value(QStringLiteral("lines")).toObject());
     }
     Romanizer::setCorrections(m_fixedWords, m_fixedLines);
 }
 
-void LyricsController::saveCorrections()
+bool LyricsController::saveCorrections()
 {
+    bool ok = false;
     QDir().mkpath(m_cacheDir);
     QSaveFile f(m_cacheDir + QStringLiteral("/romanization.json"));
     if (f.open(QIODevice::WriteOnly)) {
         f.write(QJsonDocument(QJsonObject{{QStringLiteral("words"), toJson(m_fixedWords)}, {QStringLiteral("lines"), toJson(m_fixedLines)}}).toJson());
-        f.commit();
+        ok = f.commit();
+        m_fixedKnown = m_fixedKnown || ok;
     }
     Romanizer::setCorrections(m_fixedWords, m_fixedLines);
     m_model->refreshRoman();
     emit changed();
+    emit correctionsChanged();
+    return ok;
+}
+
+QHash<QString, QString> LyricsController::corrections() const
+{
+    QHash<QString, QString> out;
+    for (auto it = m_fixedWords.cbegin(); it != m_fixedWords.cend(); ++it)
+        out.insert(QLatin1Char('w') + it.key(), it.value());
+    for (auto it = m_fixedLines.cbegin(); it != m_fixedLines.cend(); ++it)
+        out.insert(QLatin1Char('l') + it.key(), it.value());
+    return out;
+}
+
+bool LyricsController::applyCorrections(const QHash<QString, QString> &changes)
+{
+    for (auto it = changes.cbegin(); it != changes.cend(); ++it) {
+        const QString what = it.key().mid(1);
+        if (what.isEmpty())
+            continue;
+        QHash<QString, QString> &where = it.key().startsWith(QLatin1Char('w')) ? m_fixedWords : m_fixedLines;
+        if (it.value().isEmpty())
+            where.remove(what);
+        else
+            where.insert(what, it.value());
+    }
+    return saveCorrections();
 }
 
 QVariantMap LyricsController::romanInfo(int index) const

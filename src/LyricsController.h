@@ -123,6 +123,11 @@ public:
     // Takes back every correction that shows in a line.
     Q_INVOKABLE void resetRoman(int index);
 
+    // All corrections, for the sync with other devices: "w" + word or "l" + line -> spelling ("" takes one back).
+    QHash<QString, QString> corrections() const;
+    bool correctionsKnown() const { return m_fixedKnown; } // the file with them was there, or has been written since
+    bool applyCorrections(const QHash<QString, QString> &changes);
+
     // What LRCLIB gave for a song earlier, from Kaiku's cache (empty when nothing), and the file that holds it.
     static QString cacheFile(const QString &cacheDir, const Track &t);
     static Lyrics cachedLyrics(const QString &cacheDir, const Track &t);
@@ -164,6 +169,7 @@ public slots:
     void refresh() { resolve(true); }
 
 signals:
+    void correctionsChanged(); // the spellings fixed by hand
     void changed();
     void currentLineChanged();
     void currentWordChanged();
@@ -185,7 +191,8 @@ private:
     void applyRemote(const QString &text, bool instrumental, const QString &lyricsfile = {});
     static Lyrics remoteLyrics(const QString &text, const QString &lyricsfile);
     void loadCorrections();
-    void saveCorrections();
+    bool saveCorrections();
+    bool m_fixedKnown = false;
     void storeCache(bool found, const QString &text, bool instrumental, const QString &lyricsfile = {});
     bool loadCache();
     QUrl url(const QString &path, const QList<QPair<QString, QString>> &q) const;

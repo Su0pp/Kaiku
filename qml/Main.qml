@@ -191,6 +191,8 @@ ApplicationWindow {
     function artistPicture(name, item) { artistPicturePopup.openFor(name, item) }
     function shareYear(info, title) { sharePopup.openYear(info, title) }
     function shareLyrics() { sharePopup.openLyrics() }
+    function sendMusic(ids, title) { sendPopup.openFor(ids, title) } // to a paired device
+    function chooseMusicToSend(deviceId) { sendPopup.openChooser(deviceId) }
     function renameFiles(ids) { renamePopup.openFor(ids) }
     function openEqualizer() { equalizerPopup.openIt() }
     function openOutputs(button) { outputPopup.openAt(button) } // where the sound goes
@@ -481,6 +483,11 @@ ApplicationWindow {
     SharePopup {
         id: sharePopup
         objectName: "sharePopup"
+        app: win
+    }
+    SendPopup {
+        id: sendPopup
+        objectName: "sendPopup"
         app: win
     }
     MatchPopup {
@@ -1020,6 +1027,14 @@ ApplicationWindow {
         // syncs that start by themselves are quiet; Settings shows how they went
         function onSynced(name, summary, asked) { if (asked) toast.show(qsTr("Synced with %1").arg(name) + ". " + summary, "", null) }
         function onSyncFailed(name, message, asked) { if (asked) toast.showError(message, "", null) }
+        function onTransferStarted(name, sending, songs) {
+            if (!sending) toast.show(songs === 1 ? qsTr("Receiving a song from %1").arg(name) : qsTr("Receiving %1 songs from %2").arg(songs).arg(name), "", null)
+        }
+        function onTransferFinished(name, sending, ok, message) {
+            sendPopup.close() // (messages show behind an open window)
+            if (ok) toast.show((sending ? qsTr("Sent to %1").arg(name) : qsTr("Received from %1").arg(name)) + ": " + message, "", null)
+            else toast.showError(message, "", null)
+        }
     }
     // (the lyrics panel shows this itself; the phone has none)
     Connections {

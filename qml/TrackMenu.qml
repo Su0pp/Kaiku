@@ -245,6 +245,19 @@ SheetPopup {
             }
         }
         MenuEntry {
+            objectName: "menuSend"
+            Layout.fillWidth: true
+            visible: deviceSync.hasPaired
+            icon: "send"
+            text: qsTr("Send to another device…")
+            onTriggered: {
+                const ids = root.single ? [root.ctx.trackId] : root.ctx.model.trackIds()
+                const title = root.headTitle
+                root.close()
+                root.app.sendMusic(ids, title)
+            }
+        }
+        MenuEntry {
             objectName: "menuRename"
             Layout.fillWidth: true
             icon: "folder"

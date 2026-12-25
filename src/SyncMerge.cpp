@@ -14,6 +14,9 @@
 //   playlists  are paired through the base, the first time by name. If one side changed since the base, its version
 //              wins; if both did, additions and removals of both are kept, in the order of the merging side.
 //              Deleted on one side: deleted on the other too, unless it was changed there (then it comes back).
+//   marks      (instrumental) like favorites.
+//   smart playlists, spellings   changed on one side since the base: that one. On both: the merging side's. Deleted on one
+//              side and not changed on the other: deleted.
 // A base entry only counts while it still means the same file on both sides (id and `added` of both). A file that
 // disappeared and came back (an SD card, a reinstalled phone) lost its heart with its old row; that is no removal.
 
@@ -53,6 +56,39 @@ QVector<qint64> idsFrom(const QJsonValue &v)
     return out;
 }
 
+QJsonArray objects(const QVector<QJsonObject> &v)
+{
+    QJsonArray a;
+    for (const QJsonObject &o : v)
+        a.append(o);
+    return a;
+}
+
+QVector<QJsonObject> objectsFrom(const QJsonValue &v)
+{
+    QVector<QJsonObject> out;
+    for (const QJsonValue &e : v.toArray())
+        out.append(e.toObject());
+    return out;
+}
+
+QJsonObject texts(const QHash<QString, QString> &h) // (QJsonObject sorts its keys: the same content is the same text)
+{
+    QJsonObject o;
+    for (auto it = h.cbegin(); it != h.cend(); ++it)
+        o.insert(it.key(), it.value());
+    return o;
+}
+
+QHash<QString, QString> textsFrom(const QJsonValue &v)
+{
+    QHash<QString, QString> out;
+    const QJsonObject o = v.toObject();
+    for (auto it = o.begin(); it != o.end(); ++it)
+        out.insert(it.key(), it.value().toString());
+    return out;
+}
+
 } // namespace
 
 QJsonObject SyncState::toJson() const
@@ -63,11 +99,20 @@ QJsonObject SyncState::toJson() const
     QJsonArray l;
     for (const List &p : lists)
         l.append(QJsonArray{double(p.id), double(p.created), p.name, ids(p.songs)});
-    return {{QStringLiteral("store"), store},
-            {QStringLiteral("songs"), s},
-            {QStringLiteral("favorites"), stamps(favorites)},
-            {QStringLiteral("plays"), stamps(plays)},
-            {QStringLiteral("lists"), l}};
+    QJsonObject o{{QStringLiteral("store"), store},
+                  {QStringLiteral("songs"), s},
+                  {QStringLiteral("favorites"), stamps(favorites)},
+                  {QStringLiteral("plays"), stamps(plays)},
+                  {QStringLiteral("lists"), l}};
+    if (more) {
+        o.insert(QStringLiteral("more"), true);
+        o.insert(QStringLiteral("instrumental"), ids(instrumental));
+        o.insert(QStringLiteral("smart"), objects(smart));
+        o.insert(QStringLiteral("smartKnown"), smartKnown);
+        o.insert(QStringLiteral("roman"), texts(roman));
+        o.insert(QStringLiteral("romanKnown"), romanKnown);
+    }
+    return o;
 }
 
 SyncState SyncState::fromJson(const QJsonObject &o)
@@ -84,6 +129,12 @@ SyncState SyncState::fromJson(const QJsonObject &o)
         const QJsonArray a = v.toArray();
         s.lists.append({num(a.at(0)), num(a.at(1)), a.at(2).toString(), idsFrom(a.at(3))});
     }
+    s.more = o.value(QStringLiteral("more")).toBool();
+    s.instrumental = idsFrom(o.value(QStringLiteral("instrumental")));
+    s.smart = objectsFrom(o.value(QStringLiteral("smart")));
+    s.smartKnown = o.value(QStringLiteral("smartKnown")).toBool();
+    s.roman = textsFrom(o.value(QStringLiteral("roman")));
+    s.romanKnown = o.value(QStringLiteral("romanKnown")).toBool();
     return s;
 }
 
@@ -95,7 +146,8 @@ QString SyncState::revision() const
 
 bool SyncChanges::isEmpty() const
 {
-    return heart.isEmpty() && unheart.isEmpty() && plays.isEmpty() && lists.isEmpty() && dropLists.isEmpty();
+    return heart.isEmpty() && unheart.isEmpty() && plays.isEmpty() && lists.isEmpty() && dropLists.isEmpty()
+           && mark.isEmpty() && unmark.isEmpty() && smart.isEmpty() && dropSmart.isEmpty() && roman.isEmpty();
 }
 
 QJsonObject SyncChanges::toJson() const
@@ -107,7 +159,12 @@ QJsonObject SyncChanges::toJson() const
             {QStringLiteral("unheart"), ids(unheart)},
             {QStringLiteral("plays"), stamps(plays)},
             {QStringLiteral("lists"), l},
-            {QStringLiteral("dropLists"), ids(dropLists)}};
+            {QStringLiteral("dropLists"), ids(dropLists)},
+            {QStringLiteral("mark"), ids(mark)},
+            {QStringLiteral("unmark"), ids(unmark)},
+            {QStringLiteral("smart"), objects(smart)},
+            {QStringLiteral("dropSmart"), QJsonArray::fromStringList(QStringList(dropSmart.cbegin(), dropSmart.cend()))},
+            {QStringLiteral("roman"), texts(roman)}};
 }
 
 SyncChanges SyncChanges::fromJson(const QJsonObject &o)
@@ -121,6 +178,12 @@ SyncChanges SyncChanges::fromJson(const QJsonObject &o)
         c.lists.append({num(a.at(0)), a.at(1).toString(), a.at(2).toString(), idsFrom(a.at(3))});
     }
     c.dropLists = idsFrom(o.value(QStringLiteral("dropLists")));
+    c.mark = idsFrom(o.value(QStringLiteral("mark")));
+    c.unmark = idsFrom(o.value(QStringLiteral("unmark")));
+    c.smart = objectsFrom(o.value(QStringLiteral("smart")));
+    for (const QJsonValue &v : o.value(QStringLiteral("dropSmart")).toArray())
+        c.dropSmart.append(v.toString());
+    c.roman = textsFrom(o.value(QStringLiteral("roman")));
     return c;
 }
 
@@ -150,6 +213,7 @@ Pairs pairUp(const SyncState &mine, const SyncState &theirs)
 {
     Pairs p;
     QVector<Track> tracks;
+    QHash<qint64, qint64> lengths;
     tracks.reserve(mine.songs.size());
     for (const SyncState::Song &s : mine.songs) {
         Track t;
@@ -161,11 +225,15 @@ Pairs pairUp(const SyncState &mine, const SyncState &theirs)
         t.durationMs = s.durationMs;
         tracks.append(t);
         p.addedMine.insert(s.id, s.added);
+        lengths.insert(s.id, s.durationMs);
     }
     const TrackMatcher matcher(tracks);
     for (const SyncState::Song &s : theirs.songs) {
         p.addedTheirs.insert(s.id, s.added);
         const qint64 m = matcher.find(s.path, s.title, s.artist, s.album, s.durationMs);
+        // (a file name that happens to be the same, "01 - Intro.flac", is not the same song)
+        if (const qint64 ms = lengths.value(m); ms > 0 && s.durationMs > 0 && qAbs(ms - s.durationMs) > 5000)
+            continue;
         if (m && !p.toTheirs.contains(m)) {
             p.toTheirs.insert(m, s.id);
             p.toMine.insert(s.id, m);
@@ -281,6 +349,35 @@ QVector<qint64> weave(const QVector<qint64> &own, const QVector<qint64> &shared,
         out.insert(place, id);
         lastOwn = id;
         lastPlace = place;
+    }
+    return out;
+}
+
+// Things with a name and a value: what each side has to change, and what both have afterwards.
+template <typename Value, typename Set, typename Drop>
+QHash<QString, Value> mergeNamed(const QHash<QString, Value> &mine, const QHash<QString, Value> &theirs, const QHash<QString, Value> &base,
+                                 const Value &none, Set set, Drop drop)
+{
+    QHash<QString, Value> out;
+    QStringList keys = mine.keys();
+    for (auto it = theirs.cbegin(); it != theirs.cend(); ++it)
+        if (!mine.contains(it.key()))
+            keys.append(it.key());
+    std::sort(keys.begin(), keys.end());
+    for (const QString &key : std::as_const(keys)) {
+        const Value m = mine.value(key, none), t = theirs.value(key, none), b = base.value(key, none);
+        // (changed on one side and deleted on the other: the changed one stays)
+        const Value now = m == t ? m : m == b ? t : t == b ? m : m == none ? t : m;
+        for (const bool here : {true, false}) {
+            if ((here ? m : t) == now)
+                continue;
+            if (now == none)
+                drop(here, key);
+            else
+                set(here, key, now);
+        }
+        if (now != none)
+            out.insert(key, now);
     }
     return out;
 }
@@ -511,6 +608,96 @@ SyncMerge::Result SyncMerge::merge(const SyncState &mine, const SyncState &their
               {QStringLiteral("theirs"), theirs.store},
               {QStringLiteral("favorites"), baseFavorites},
               {QStringLiteral("lists"), baseLists}};
+
+    if (!mine.more || !theirs.more) { // an older Kaiku: what was agreed on before stays what it was
+        for (const QString &key : {QStringLiteral("instrumental"), QStringLiteral("smart"), QStringLiteral("roman")})
+            if (base.contains(key))
+                r.base.insert(key, base.value(key));
+        return r;
+    }
+
+    // instrumental marks
+    {
+        QSet<qint64> was, m, t; // in ids of mine
+        for (const QJsonValue &v : base.value(QStringLiteral("instrumental")).toArray())
+            if (const qint64 id = pairs.valid(v.toArray()))
+                was.insert(id);
+        for (qint64 id : mine.instrumental)
+            if (pairs.toTheirs.contains(id))
+                m.insert(id);
+        for (qint64 id : theirs.instrumental)
+            if (const qint64 own = pairs.toMine.value(id))
+                t.insert(own);
+        QJsonArray now;
+        QVector<qint64> all;
+        for (qint64 id : m + t)
+            all.append(id);
+        std::sort(all.begin(), all.end());
+        for (qint64 id : std::as_const(all)) {
+            const bool here = m.contains(id), there = t.contains(id);
+            if (was.contains(id) && !(here && there)) {
+                if (here)
+                    r.mine.unmark.append(id);
+                else
+                    r.theirs.unmark.append(pairs.toTheirs.value(id));
+                continue;
+            }
+            now.append(pairs.entry(id));
+            if (!here)
+                r.mine.mark.append(id);
+            if (!there)
+                r.theirs.mark.append(pairs.toTheirs.value(id));
+        }
+        r.base.insert(QStringLiteral("instrumental"), now);
+    }
+
+    // smart playlists
+    {
+        const auto byId = [](const QVector<QJsonObject> &v) {
+            QHash<QString, QJsonObject> out;
+            for (const QJsonObject &o : v)
+                if (const QString id = o.value(QStringLiteral("id")).toString(); !id.isEmpty())
+                    out.insert(id, o);
+            return out;
+        };
+        QHash<QString, QJsonObject> m = byId(mine.smart), t = byId(theirs.smart);
+        // Made on both before they knew each other, with the same name and rules (from a backup, say): one is enough.
+        // The other device takes the id of this one.
+        const auto content = [](QJsonObject o) {
+            o.remove(QStringLiteral("id"));
+            return o;
+        };
+        for (const QJsonObject &o : mine.smart) {
+            const QString id = o.value(QStringLiteral("id")).toString();
+            if (id.isEmpty() || t.contains(id))
+                continue;
+            for (const QJsonObject &x : theirs.smart) {
+                const QString other = x.value(QStringLiteral("id")).toString();
+                if (!t.contains(other) || m.contains(other) || content(x) != content(o))
+                    continue;
+                t.remove(other);
+                r.theirs.dropSmart.append(other);
+                break;
+            }
+        }
+        const auto was = mine.smartKnown && theirs.smartKnown ? byId(objectsFrom(base.value(QStringLiteral("smart")))) : QHash<QString, QJsonObject>();
+        const auto now = mergeNamed<QJsonObject>(m, t, was, QJsonObject(),
+            [&](bool here, const QString &, const QJsonObject &o) { (here ? r.mine : r.theirs).smart.append(o); },
+            [&](bool here, const QString &id) { (here ? r.mine : r.theirs).dropSmart.append(id); });
+        QJsonArray a;
+        for (const QJsonObject &o : now)
+            a.append(o);
+        r.base.insert(QStringLiteral("smart"), a);
+    }
+
+    // corrected spellings
+    {
+        const auto was = mine.romanKnown && theirs.romanKnown ? textsFrom(base.value(QStringLiteral("roman"))) : QHash<QString, QString>();
+        const auto now = mergeNamed<QString>(mine.roman, theirs.roman, was, QString(),
+            [&](bool here, const QString &key, const QString &latin) { (here ? r.mine : r.theirs).roman.insert(key, latin); },
+            [&](bool here, const QString &key) { (here ? r.mine : r.theirs).roman.insert(key, QString()); });
+        r.base.insert(QStringLiteral("roman"), texts(now));
+    }
     return r;
 }
 

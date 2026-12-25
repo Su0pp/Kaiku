@@ -630,6 +630,10 @@ bool Database::applySync(const SyncChanges &c, SyncMerge::Made *made)
         run(QStringLiteral("DELETE FROM playlist_tracks WHERE playlist_id = ?"), {id});
         run(QStringLiteral("DELETE FROM playlists WHERE id = ?"), {id});
     }
+    for (qint64 id : c.mark)
+        run(QStringLiteral("INSERT OR IGNORE INTO instrumental (track_id) SELECT id FROM tracks WHERE id = ?"), {id});
+    for (qint64 id : c.unmark)
+        run(QStringLiteral("DELETE FROM instrumental WHERE track_id = ?"), {id});
     SyncMerge::Made created;
     for (const SyncChanges::List &l : c.lists) {
         qint64 id = l.id;

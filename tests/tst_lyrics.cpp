@@ -1001,6 +1001,16 @@ private slots:
         QTRY_COMPARE(again.romanText(0), QStringLiteral("sadame no tobira"));
         QCOMPARE(again.romanText(1), QStringLiteral("whatever"));
         QVERIFY(again.romanInfo(1).value("corrected").toBool());
+        // to and from another device
+        QVERIFY(again.correctionsKnown());
+        const QHash<QString, QString> all = again.corrections();
+        QCOMPARE(all, (QHash<QString, QString>{{QStringLiteral("w運命"), QStringLiteral("sadame")}, {QStringLiteral("lこの運命"), QStringLiteral("whatever")}}));
+        QSignalSpy moved(&again, &LyricsController::correctionsChanged);
+        QVERIFY(again.applyCorrections({{QStringLiteral("w扉"), QStringLiteral("door")}, {QStringLiteral("lこの運命"), QString()}}));
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(again.romanText(0), QStringLiteral("sadame no door"));
+        QCOMPARE(again.romanText(1), QStringLiteral("kono sadame"));
+        QVERIFY(again.applyCorrections({{QStringLiteral("w扉"), QString()}}));
         again.resetRoman(1);
         QCOMPARE(again.romanText(1), QStringLiteral("kono unmei"));
         QCOMPARE(again.romanText(0), QStringLiteral("unmei no tobira"));

@@ -82,6 +82,16 @@ Rectangle {
             }
         }
         IconButton {
+            objectName: "selectionSend"
+            visible: deviceSync.hasPaired && !platform.canShare // (a phone has no room for both)
+            enabled: root.count > 0
+            icon: "send"
+            onClicked: {
+                root.app.sendMusic(root.ids, "")
+                root.app.endSelection()
+            }
+        }
+        IconButton {
             objectName: "selectionShare"
             visible: platform.canShare
             enabled: root.count > 0

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
-// Settings, "Sync": plays, favorites and playlists on your devices (deviceSync = SyncService).
+// Settings, "Sync": plays, favorites, playlists and more on your devices, and sending music (deviceSync = SyncService).
 SettingsSection {
     id: root
 
@@ -73,7 +73,7 @@ SettingsSection {
 
     SettingsRow {
         text: qsTr("Sync with your other devices")
-        hint: qsTr("Plays, favorites and playlists stay the same on your computer and your phone while both have Kaiku open in the same home network. Directly between them: no account, no server. Music files are not copied")
+        hint: qsTr("Plays, favorites, playlists, smart playlists, instrumental marks and corrected romanization stay the same on your computer and your phone while both have Kaiku open in the same home network. Directly between them: no account, no server. Music is only copied when you send it")
         ToggleSwitch {
             objectName: "setting_sync"
             checked: deviceSync.enabled
@@ -102,17 +102,39 @@ SettingsSection {
                 objectName: "syncNow"
                 visible: row.modelData.paired
                 enabled: !row.modelData.syncing
-                icon: "refresh"
+                icon: row.narrow ? "" : "refresh"
                 text: qsTr("Sync now")
                 filled: false
                 onClicked: deviceSync.syncNow(row.modelData.id)
             }
             PillButton {
-                objectName: "syncForget"
+                objectName: "syncSend"
                 visible: row.modelData.paired
+                enabled: row.modelData.online || deviceSync.transfer.active === true
+                icon: row.narrow ? "" : "send"
+                text: deviceSync.transfer.active === true ? qsTr("Progress") : qsTr("Send music")
+                filled: false
+                onClicked: root.app.chooseMusicToSend(row.modelData.id)
+            }
+            PillButton {
+                objectName: "syncForget"
+                visible: row.modelData.paired && !row.narrow
                 text: qsTr("Forget")
                 filled: false
                 onClicked: deviceSync.forget(row.modelData.id)
+            }
+            IconButton { // (three words do not fit beside each other on a phone)
+                objectName: "syncForgetIcon"
+                visible: row.modelData.paired && row.narrow
+                implicitWidth: 40
+                implicitHeight: 40
+                icon: "delete"
+                iconSize: 20
+                onClicked: {
+                    const id = row.modelData.id
+                    root.app.dialog.confirm(qsTr("Forget %1?").arg(row.modelData.name), qsTr("To sync with it again you have to pair it again."),
+                                            qsTr("Forget"), true, () => deviceSync.forget(id))
+                }
             }
             PillButton {
                 objectName: "syncPair"
@@ -122,6 +144,19 @@ SettingsSection {
                 filled: false
                 onClicked: root.startPairing(row.modelData.id, row.modelData.name)
             }
+        }
+    }
+
+    SettingsRow {
+        visible: deviceSync.hasPaired
+        text: qsTr("Music from other devices goes to")
+        hint: deviceSync.musicFolder.length > 0 ? library.shownPath(deviceSync.musicFolder) : qsTr("Add a music folder first")
+        PillButton {
+            objectName: "syncFolder"
+            visible: library.folders.length > 1
+            text: qsTr("Use the next folder")
+            filled: false
+            onClicked: deviceSync.musicFolder = library.folders[(library.folders.indexOf(deviceSync.musicFolder) + 1) % library.folders.length]
         }
     }
 

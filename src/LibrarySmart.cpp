@@ -37,14 +37,16 @@ void Library::loadSmart()
     QFile f(m_dataDir + QStringLiteral("/smart-playlists.json"));
     if (!f.open(QIODevice::ReadOnly))
         return;
-    for (const QJsonValue &v : QJsonDocument::fromJson(f.readAll()).array()) {
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    m_smartKnown = doc.isArray();
+    for (const QJsonValue &v : doc.array()) {
         SmartPlaylist p = SmartPlaylist::fromJson(v.toObject());
         if (!p.id.isEmpty() && !p.name.isEmpty())
             m_smart.append(p);
     }
 }
 
-void Library::saveSmart() const
+void Library::saveSmart()
 {
     QJsonArray arr;
     for (const SmartPlaylist &p : m_smart)
@@ -52,7 +54,7 @@ void Library::saveSmart() const
     QSaveFile f(m_dataDir + QStringLiteral("/smart-playlists.json"));
     if (f.open(QIODevice::WriteOnly)) {
         f.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
-        f.commit();
+        m_smartKnown = f.commit() || m_smartKnown;
     }
 }
 

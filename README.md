@@ -59,8 +59,9 @@ on your phone.
 - **Artist pictures**: your own, `artist.jpg` from the artist's folder, or (if turned on) looked up on Wikimedia Commons and
   fanart.tv. See [Artist pictures](#artist-pictures).
 - **Share cards**: a year, month or day of listening, or some lines of a song's lyrics, as a picture.
-- **Sync between devices**: plays, favorites and playlists stay the same on your computer and your phone, directly
-  over the home network without an account or a server (see [Sync](#sync)).
+- **Sync between devices**: plays, favorites, playlists, smart playlists, instrumental marks and corrected romanization
+  stay the same on your computer and your phone, directly over the home network without an account or a server. Albums,
+  playlists and songs can be sent from one to the other (see [Sync](#sync)).
 
 ### Playback
 - Gapless playback, with an optional crossfade that keeps albums gapless.
@@ -268,8 +269,9 @@ fanart.tv is optional and needs a free *project* API key from <https://fanart.tv
 
 ### Sync
 
-Keeps plays, favorites and playlists the same on your devices while both have Kaiku open in the same network. Music
-files are not copied: each device needs its own copies, and a playlist leaves out the songs a device does not have.
+Keeps plays, favorites, playlists, smart playlists, instrumental marks and corrected romanization the same on your devices
+while both have Kaiku open in the same network. Music files are only copied when you send them; a playlist leaves out the
+songs a device does not have.
 
 1. Turn on **Settings → Sync** on both devices.
 2. Press **Show a code** on one of them.
@@ -279,6 +281,12 @@ After that they sync by themselves when something changes. Songs are matched by 
 file name), then by title, artist, album and length, so the music folders may be in different places. Removing a
 favorite or deleting a playlist on one device removes it on the other too. If both devices changed the same playlist,
 the additions and removals of both are kept.
+
+**Sending music.** **Send music** next to a paired device lets you pick albums, playlists and favorites; songs, albums
+and playlists also have **Send to another device…** in their menu. It works in both directions. `.lrc` and Lyricsfile lyrics
+and the folder's cover go with the songs, folders keep their names, songs the other device has already are left out and nothing
+there is overwritten. The music goes to a library folder of the receiving device (**Music from other devices goes to**).
+Keep Kaiku open on both; if the connection breaks, send the same again and it goes on with what is missing.
 
 If the devices do not find each other:
 
@@ -370,7 +378,8 @@ KAIKU_TEST_LIBRARY=/tmp/kaiku-testlib dbus-run-session -- ctest --test-dir build
 - `tst_lyrics` covers the lyrics parsers and providers.
 - `tst_artists` covers artist pictures, against a fake server.
 - `tst_match` covers matching the whole library on MusicBrainz, against a fake server.
-- `tst_sync` covers the merge rules, the sealed connection and two libraries that sync over the loopback network.
+- `tst_sync` covers the merge rules, the sealed connection and two libraries that sync and send music over the loopback
+  network.
 - `tst_ui` drives the real QML offscreen. ctest runs each of its tests in a process of its own
   (`tests/run-ui-each.sh`); to run one by hand: `build/tests/tst_ui <test name>`.
 

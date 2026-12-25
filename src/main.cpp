@@ -209,6 +209,9 @@ int main(int argc, char *argv[])
     WidgetLyrics widgetLyrics(&lyrics, &appSettings); // the line being sung, for the home-screen widget
 #endif
     SyncService deviceSync(&library, dataDir); // plays, favorites and playlists with your other devices
+    deviceSync.setSpellings({[&lyrics] { return lyrics.corrections(); }, [&lyrics] { return lyrics.correctionsKnown(); },
+                             [&lyrics](const QHash<QString, QString> &c) { return lyrics.applyCorrections(c); }});
+    QObject::connect(&lyrics, &LyricsController::correctionsChanged, &deviceSync, &SyncService::changedHere);
     UpdateChecker updates(UpdateChecker::thisBuild());
     LyricsIndex lyricsIndex(dataDir); // the search box also looks in the lyrics
     lyricsIndex.setTracks([&library] { return library.tracks()->allTracks(); });
@@ -230,6 +233,8 @@ int main(int argc, char *argv[])
     QObject::connect(&library, &Library::instrumentalChanged, &lyrics, &LyricsController::refresh);
     SpectrumAnalyzer spectrum(&player);
     Platform platform;
+    QObject::connect(&deviceSync, &SyncService::transferChanged, &platform,
+                     [&] { platform.keepAwake(deviceSync.transfer().value(QStringLiteral("active")).toBool()); });
 #ifdef Q_OS_ANDROID
     // the notification, lock screen and headphone buttons
     AndroidMediaSink mediaSink;

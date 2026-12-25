@@ -2901,11 +2901,118 @@ private slots:
         QSignalSpy synced(m_sync, &SyncService::synced);
         press("syncNow");
         QTRY_COMPARE(synced.size(), 1);
-        press("syncForget");
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE")) {
+            press("syncForgetIcon");
+            QTest::qWait(300);
+            QMetaObject::invokeMethod(m_window->property("dialog").value<QObject *>(), "accept");
+        } else {
+            press("syncForget");
+        }
         QTRY_VERIFY(!shown("syncNow"));
         press("setting_sync");
         QVERIFY(!m_sync->enabled());
         QCOMPARE(m_sync->udpPort(), quint16(0));
+    }
+
+    void send_popupPicksAndSends()
+    {
+        const bool phoneLayout = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
+        resetPlayer();
+        const QString there = m_work.filePath(QStringLiteral("send-other/Music"));
+        QVERIFY(QDir().mkpath(there));
+        const QStringList ownFolders = m_library->folders();
+        QSettings().remove(QStringLiteral("library/folders")); // (the two libraries share the settings in here)
+        Library other(m_work.filePath(QStringLiteral("send-other/data")));
+        for (const QString &f : other.folders())
+            other.removeFolder(f);
+        other.addFolderPath(there);
+        SyncService phone(&other, m_work.filePath(QStringLiteral("send-other/data")));
+        phone.setPort(0);
+        phone.setQuiet(true);
+        phone.setMobile(true);
+        phone.setDeviceName(QStringLiteral("My phone"));
+        phone.setEnabled(true);
+        const auto cleanup = qScopeGuard([&] {
+            for (const QVariant &d : m_sync->devices())
+                m_sync->forget(d.toMap().value(QStringLiteral("id")).toString());
+            m_sync->setEnabled(false);
+        });
+        if (phoneLayout)
+            m_platform->pretendToBeAPhone();
+        m_window->resize(phoneLayout ? 411 : 1200, phoneLayout ? 890 : 760);
+        const auto look = [&](const char *what) {
+            QTest::qWait(300);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/send-%1.png").arg(QLatin1String(what)));
+        };
+
+        QVERIFY(!m_sync->hasPaired());
+        m_sync->setEnabled(true);
+        QVERIFY(m_sync->askAddress(QStringLiteral("127.0.0.1:%1").arg(phone.udpPort())));
+        QTRY_COMPARE(m_sync->devices().size(), 1);
+        phone.showCode();
+        m_sync->pair(phone.deviceId(), phone.code());
+        QTRY_VERIFY(m_sync->hasPaired());
+
+        // from Settings: pick an album and the favorites
+        const QVector<Track> all = m_library->tracks()->allTracks();
+        m_library->setFavorite(all.at(0).id, true);
+        go("settings");
+        QTRY_VERIFY(shown("syncSend"));
+        QQuickItem *flick = named("settingsPage")->property("flick").value<QQuickItem *>();
+        flick->setProperty("contentY", named("syncSettings")->y() - 20);
+        look("settings");
+        for (const char *n : {"syncSend", phoneLayout ? "syncForgetIcon" : "syncForget"}) { // nothing sticks out of the window
+            QVERIFY2(shown(n), n);
+            QVERIFY2(named(n)->mapToScene(QPointF(named(n)->width(), 0)).x() <= m_window->width() - 20, n);
+        }
+        clickNamed("syncSend");
+        QTRY_VERIFY(shown("sendList"));
+        QVERIFY(!named("sendGo")->isEnabled());
+        look("pick");
+        clickNamed("sendRow_Favorites");
+        QVERIFY(named("sendSummary")->property("text").toString().startsWith(QStringLiteral("1 song")));
+        clickNamed("sendRow_Favorites");
+        QVERIFY(!named("sendGo")->isEnabled());
+        named("sendFilter")->setProperty("text", QStringLiteral("night drive"));
+        QTRY_COMPARE(named("sendList")->property("count").toInt(), 1);
+        clickNamed("sendRow_Night Drive");
+        look("picked");
+        QSignalSpy sent(m_sync, &SyncService::transferFinished);
+        clickNamed("sendGo");
+        QTRY_VERIFY_WITH_TIMEOUT(sent.size() == 1, 20000);
+        QVERIFY2(sent.at(0).at(2).toBool(), qPrintable(sent.at(0).at(3).toString()));
+        QCOMPARE(sent.at(0).at(3).toString(), QStringLiteral("12 songs"));
+        QTRY_VERIFY(!shown("sendList"));
+        look("sent");
+        QTRY_COMPARE_WITH_TIMEOUT(other.tracks()->totalCount(), 12, 15000);
+
+        // from a song's menu; the window while something is on its way
+        QVariantMap going{{QStringLiteral("active"), true}, {QStringLiteral("sending"), true}, {QStringLiteral("started"), true},
+                          {QStringLiteral("name"), QStringLiteral("My phone")}, {QStringLiteral("songs"), 12}, {QStringLiteral("songsDone"), 5},
+                          {QStringLiteral("bytes"), 3.2e8}, {QStringLiteral("bytesDone"), 1.4e8}, {QStringLiteral("current"), QStringLiteral("Last Exit")}};
+        go("songs");
+        QTest::qWait(300);
+        if (!phoneLayout) {
+            rightClickRow(m_list, 1);
+            clickEntry(QStringLiteral("Send to another device…"));
+        } else {
+            QMetaObject::invokeMethod(m_window, "sendMusic", Q_ARG(QVariant, QVariantList{all.at(1).id}), Q_ARG(QVariant, QStringLiteral("One")));
+        }
+        QTRY_VERIFY(shown("sendSummary"));
+        QVERIFY(!shown("sendList"));
+        QVERIFY(named("sendGo")->isEnabled());
+        look("song");
+        QObject *popup = m_window->findChild<QObject *>(QStringLiteral("sendPopup"));
+        popup->setProperty("transfer", going);
+        QTRY_VERIFY(shown("sendProgress"));
+        QVERIFY(shown("sendStop") && !shown("sendGo"));
+        QCOMPARE(named("sendProgress")->property("text").toString(), QStringLiteral("5 of 12 songs · 140 MB of 320 MB"));
+        look("progress");
+        clickNamed("sendClose");
+        QTRY_VERIFY(!shown("sendProgress"));
+        m_library->setFavorite(all.at(0).id, false);
+        QCOMPARE(m_library->folders(), ownFolders);
     }
 
     void settings_smoothScrollingCanBeTurnedOff()

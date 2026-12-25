@@ -6,7 +6,8 @@
 #include <QString>
 #include <QVector>
 
-// What two of your devices have to agree on (plays, favorites, playlists), and how.
+// What two of your devices have to agree on (plays, favorites, playlists, smart playlists, instrumental marks,
+// corrected romanization), and how.
 //
 // Songs have different ids and paths on each device, so a state lists all its songs with their tags; the merge
 // pairs them up (TrackMatcher) and then speaks to each side in its own ids. Songs only one side has are left
@@ -39,6 +40,16 @@ struct SyncState {
     QVector<Stamp> plays;     // oldest first
     QVector<List> lists;
 
+    // What came later. A Kaiku that does not know of these says nothing about them, and silence must not look like
+    // "all removed": they only take part when both sides have `more`.
+    bool more = false;
+    QVector<qint64> instrumental;
+    // Definitions as SmartPlaylist::toJson() has them. They have the same id on every device.
+    QVector<QJsonObject> smart;
+    bool smartKnown = false; // false: the file with them was not there (lost?), so what is missing was not removed
+    QHash<QString, QString> roman; // "w" + word or "l" + line -> its spelling
+    bool romanKnown = false;
+
     QJsonObject toJson() const;
     static SyncState fromJson(const QJsonObject &o);
     QString revision() const; // changes whenever anything above does
@@ -57,6 +68,10 @@ struct SyncChanges {
     QVector<SyncState::Stamp> plays;
     QVector<List> lists;
     QVector<qint64> dropLists;
+    QVector<qint64> mark, unmark;   // instrumental
+    QVector<QJsonObject> smart;     // new or changed
+    QVector<QString> dropSmart;
+    QHash<QString, QString> roman;  // "" = back to the automatic spelling
 
     bool isEmpty() const;
     QJsonObject toJson() const;

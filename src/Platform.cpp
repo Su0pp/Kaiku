@@ -280,3 +280,26 @@ void Platform::requestStorageAccess()
     env.checkAndClearExceptions();
 #endif
 }
+
+void Platform::keepAwake(bool on)
+{
+#ifdef Q_OS_ANDROID
+    static bool now = false;
+    if (on == now)
+        return;
+    now = on;
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([on]() -> QVariant {
+        constexpr jint kKeepScreenOn = 0x80; // WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (activity.isValid()) {
+            QJniObject win = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
+            if (win.isValid())
+                win.callMethod<void>(on ? "addFlags" : "clearFlags", "(I)V", kKeepScreenOn);
+        }
+        QJniEnvironment().checkAndClearExceptions();
+        return {};
+    });
+#else
+    Q_UNUSED(on)
+#endif
+}

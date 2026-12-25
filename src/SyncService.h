@@ -17,7 +17,7 @@
 class Library;
 class SyncSession;
 
-// Keeps plays, favorites and playlists the same on your devices, over the home network and nothing else: no
+// Keeps plays, favorites, playlists and a few smaller things the same on your devices, over the home network and nothing else: no
 // account, no server. Off until it is turned on in Settings; while it is off nothing listens and nothing is sent.
 //
 //   finding    A device asks "who is there?" (UDP, a broadcast plus the addresses it knows) and the others answer
@@ -28,6 +28,8 @@ class SyncSession;
 //              The base is only saved once the other side has said that it took its changes over, so a connection
 //              that breaks anywhere leaves both sides in a state the next sync can carry on from.
 //
+// Music files are not synced, but can be sent from one to the other (SyncTransfer), over the same kind of connection.
+//
 // Automatic syncs start when a paired device answers with a revision that was not there after the last sync.
 class SyncService : public QObject
 {
@@ -36,6 +38,12 @@ class SyncService : public QObject
     Q_PROPERTY(QString deviceName READ deviceName WRITE setDeviceName NOTIFY changed)
     // [{id, name, paired, online, syncing, last (ms since epoch, 0 = never), summary, error}], paired ones first
     Q_PROPERTY(QVariantList devices READ devices NOTIFY changed)
+    // is there a device music could be sent to?
+    Q_PROPERTY(bool hasPaired READ hasPaired NOTIFY changed)
+    // Music on its way: {active, sending, name, waiting, songs, songsDone, bytes, bytesDone, current, had}
+    Q_PROPERTY(QVariantMap transfer READ transfer NOTIFY transferChanged)
+    // where music from other devices goes: one of the library's folders (or something in one)
+    Q_PROPERTY(QString musicFolder READ musicFolder WRITE setMusicFolder NOTIFY changed)
     // the code to type on the other device, empty while none is shown
     Q_PROPERTY(QString code READ code NOTIFY changed)
     // the id of the device being paired with right now
@@ -61,6 +69,21 @@ public:
     QStringList addresses() const;
     QString problem() const { return m_problem; }
 
+    bool hasPaired() const { return m_enabled && !m_peers.isEmpty(); }
+    QVariantMap transfer() const;
+    QString musicFolder() const;
+    void setMusicFolder(const QString &folder);
+    // Sends songs with their lyrics files and covers. What the other device has already is left out.
+    Q_INVOKABLE void sendMusic(const QString &deviceId, const QVariantList &trackIds);
+    Q_INVOKABLE void stopTransfer();
+    // The spellings corrected by hand are the lyrics' business, not the library's: how to get and change them.
+    struct Spellings {
+        std::function<QHash<QString, QString>()> get;
+        std::function<bool()> known;
+        std::function<bool(const QHash<QString, QString> &)> apply;
+    };
+    void setSpellings(Spellings s) { m_spellings = std::move(s); }
+
     Q_INVOKABLE void showCode();
     Q_INVOKABLE void hideCode();
     Q_INVOKABLE void pair(const QString &deviceId, const QString &code);
@@ -81,11 +104,19 @@ public:
 
 signals:
     void changed();
+    void transferChanged();
+    // it begins to arrive, or is about to leave
+    void transferStarted(const QString &name, bool sending, int songs);
+    // ok = false: message says why. (Not sent for what was stopped on this device.)
+    void transferFinished(const QString &name, bool sending, bool ok, const QString &message);
     void paired(const QString &name);
     void pairingFailed(const QString &message);
     // asked = started with "Sync now" on this device
     void synced(const QString &name, const QString &summary, bool asked);
     void syncFailed(const QString &name, const QString &message, bool asked);
+
+public slots:
+    void changedHere(); // something that is synced has changed
 
 private:
     friend class SyncSession;
@@ -106,6 +137,12 @@ private:
         quint16 udpPort = 0, tcpPort = 0;
         QString revision;
         qint64 at = 0;
+        bool music = false; // its Kaiku can be sent music
+    };
+    struct Job { // music to send
+        QString id;
+        QVector<qint64> tracks;
+        int tries = 0;
     };
 
     void start();
@@ -116,7 +153,10 @@ private:
     void readDatagrams();
     void send(const char *what, const QHostAddress &to, quint16 port);
     QString revision();
-    void changedHere();
+    SyncState state() const;
+    bool apply(const SyncChanges &c, SyncMerge::Made *made);
+    void startJob();
+    void transferMoved(bool now);
     void maybeSync(const QString &id);
     void connectTo(const QString &id, const QString &mode, bool asked);
     void accept();
@@ -139,6 +179,11 @@ private:
     QUdpSocket *m_udp = nullptr;
     QTcpServer *m_server = nullptr;
     SyncSession *m_session = nullptr; // one at a time
+    Spellings m_spellings;
+    Job m_job;
+    QString m_musicFolder;
+    QVariantMap m_transfer;
+    QTimer m_transferTimer;
     QTimer m_beat, m_settle, m_codeTimer;
     QString m_revision; // empty = has to be computed
 };

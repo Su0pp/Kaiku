@@ -6,6 +6,8 @@
 #include "SyncChannel.h"
 #include "SyncMerge.h"
 #include "SyncService.h"
+#include "SyncTransfer.h"
+#include "TagWriter.h"
 #include "TrackModel.h"
 
 #include <QDirIterator>
@@ -34,6 +36,7 @@ SyncState device(bool phone, const QVector<int> &songs)
 {
     SyncState s;
     s.store = phone ? QStringLiteral("phone") : QStringLiteral("computer");
+    s.more = s.smartKnown = s.romanKnown = true;
     for (int n : songs)
         s.songs.append(song(n, phone));
     return s;
@@ -54,6 +57,28 @@ SyncMerge::Made apply(SyncState &s, const SyncChanges &c)
     s.plays += c.plays;
     for (qint64 id : c.dropLists)
         s.lists.removeIf([id](const auto &l) { return l.id == id; });
+    for (qint64 id : c.mark) {
+        if (s.instrumental.contains(id))
+            qFatal("marked twice");
+        s.instrumental.append(id);
+    }
+    for (qint64 id : c.unmark)
+        s.instrumental.removeOne(id);
+    s.smart.removeIf([&](const QJsonObject &o) { return c.dropSmart.contains(o.value(QStringLiteral("id")).toString()); });
+    for (const QJsonObject &o : c.smart) {
+        s.smart.removeIf([&](const QJsonObject &x) { return x.value(QStringLiteral("id")) == o.value(QStringLiteral("id")); });
+        s.smart.append(o);
+    }
+    for (auto it = c.roman.cbegin(); it != c.roman.cend(); ++it) {
+        if (it.value().isEmpty())
+            s.roman.remove(it.key());
+        else
+            s.roman.insert(it.key(), it.value());
+    }
+    if (!c.smart.isEmpty() || !c.dropSmart.isEmpty())
+        s.smartKnown = true;
+    if (!c.roman.isEmpty())
+        s.romanKnown = true;
     static qint64 next = 1000;
     for (const auto &l : c.lists) {
         if (l.id) {
@@ -105,6 +130,23 @@ QSet<qint64> hearts(const SyncState &s)
 }
 
 using Ids = QVector<qint64>;
+
+QJsonObject smart(const QString &id, const QString &name, const QString &value = QStringLiteral("rock"))
+{
+    return {{QStringLiteral("id"), id}, {QStringLiteral("name"), name}, {QStringLiteral("rules"), QJsonArray{value}}};
+}
+
+QMap<QString, QString> smartOf(const SyncState &s) // id -> name and value
+{
+    QMap<QString, QString> out;
+    for (const QJsonObject &o : s.smart)
+        out.insert(o.value(QStringLiteral("id")).toString(),
+                   o.value(QStringLiteral("name")).toString() + QLatin1Char('=') + o.value(QStringLiteral("rules")).toArray().at(0).toString());
+    return out;
+}
+
+using Smart = QMap<QString, QString>;
+using Texts = QHash<QString, QString>;
 
 } // namespace
 
@@ -361,6 +403,119 @@ private slots:
         }
     }
 
+    void merge_marksSmartPlaylistsAndSpellings()
+    {
+        Two d{device(false, {1, 2, 3, 4}), device(true, {1, 2, 3, 5}), {}, {}};
+        d.pc.instrumental = {1, 4};
+        d.phone.instrumental = {102, 105};
+        d.pc.smart = {smart(QStringLiteral("a"), QStringLiteral("Rock")), smart(QStringLiteral("same1"), QStringLiteral("Both"))};
+        d.phone.smart = {smart(QStringLiteral("b"), QStringLiteral("Pop")), smart(QStringLiteral("same2"), QStringLiteral("Both"))};
+        d.pc.roman = {{QStringLiteral("w君"), QStringLiteral("kimi")}, {QStringLiteral("w風"), QStringLiteral("kaze")}};
+        d.phone.roman = {{QStringLiteral("w君"), QStringLiteral("kun")}, {QStringLiteral("l歌"), QStringLiteral("uta")}};
+        d.sync();
+        QCOMPARE(d.pc.instrumental, (Ids{1, 4, 2}));
+        QCOMPARE(d.phone.instrumental, (Ids{102, 105, 101}));
+        QCOMPARE(smartOf(d.pc).keys(), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("same1")})); // one "Both"
+        QCOMPARE(smartOf(d.pc), smartOf(d.phone));
+        QCOMPARE(d.pc.roman, (Texts{{QStringLiteral("w君"), QStringLiteral("kimi")}, {QStringLiteral("w風"), QStringLiteral("kaze")}, {QStringLiteral("l歌"), QStringLiteral("uta")}}));
+        QCOMPARE(d.phone.roman, d.pc.roman);
+        QVERIFY(d.quiet());
+
+        // changed on one side, removed on one side, and both at once
+        d.phone.instrumental.removeOne(101);
+        d.pc.instrumental.append(3);
+        d.phone.smart = {smart(QStringLiteral("a"), QStringLiteral("Rock"), QStringLiteral("metal")), smart(QStringLiteral("same1"), QStringLiteral("Both"))};
+        d.pc.smart = {smart(QStringLiteral("a"), QStringLiteral("Rock")), smart(QStringLiteral("b"), QStringLiteral("Pop"))};
+        d.phone.roman.remove(QStringLiteral("w風"));
+        d.phone.roman.insert(QStringLiteral("l歌"), QStringLiteral("UTA"));
+        d.pc.roman.remove(QStringLiteral("l歌"));
+        d.sync();
+        QCOMPARE(d.pc.instrumental, (Ids{4, 2, 3}));
+        QCOMPARE(d.phone.instrumental, (Ids{102, 105, 103}));
+        QCOMPARE(smartOf(d.pc), (Smart{{QStringLiteral("a"), QStringLiteral("Rock=metal")}})); // "b" went on the phone, "same1" on the computer
+        QCOMPARE(smartOf(d.pc), smartOf(d.phone));
+        QCOMPARE(d.pc.roman, (Texts{{QStringLiteral("w君"), QStringLiteral("kimi")}, {QStringLiteral("l歌"), QStringLiteral("UTA")}}));
+        QCOMPARE(d.phone.roman, d.pc.roman);
+        QVERIFY(d.quiet());
+
+        // an older Kaiku on the phone says nothing about these: nothing is lost, and the agreement is remembered
+        SyncState old = d.phone;
+        old.more = false;
+        const auto r = SyncMerge::merge(d.pc, SyncState::fromJson(old.toJson()), d.base);
+        QVERIFY(r.mine.isEmpty() && r.theirs.isEmpty());
+        QCOMPARE(r.base.value(QStringLiteral("smart")), d.base.value(QStringLiteral("smart")));
+        QCOMPARE(r.base.value(QStringLiteral("instrumental")), d.base.value(QStringLiteral("instrumental")));
+
+        // the files with them are lost on the phone: not "all removed"
+        d.phone.smart.clear();
+        d.phone.roman.clear();
+        d.phone.smartKnown = d.phone.romanKnown = false;
+        d.sync();
+        QCOMPARE(smartOf(d.phone), (Smart{{QStringLiteral("a"), QStringLiteral("Rock=metal")}}));
+        QCOMPARE(d.phone.roman.size(), 2);
+        QCOMPARE(d.pc.roman.size(), 2);
+    }
+
+    void merge_smallerThingsAlwaysEndUpTheSame()
+    {
+        QRandomGenerator g(99);
+        for (int round = 0; round < 200; ++round) {
+            Two d{device(false, {1, 2, 3, 4, 5}), device(true, {2, 3, 4, 5, 6}), {}, {}};
+            for (int step = 0; step < 10; ++step) {
+                for (SyncState *s : {&d.pc, &d.phone}) {
+                    for (int k = g.bounded(4); k > 0; --k) {
+                        const qint64 id = s->songs.at(g.bounded(5)).id;
+                        const QString name = QStringLiteral("s%1").arg(g.bounded(5)), key = QStringLiteral("w%1").arg(g.bounded(5));
+                        const QString value = QString::number(g.bounded(3));
+                        switch (g.bounded(5)) {
+                        case 0:
+                            if (!s->instrumental.removeOne(id))
+                                s->instrumental.append(id);
+                            break;
+                        case 1:
+                        case 2: {
+                            const bool had = s->smart.removeIf([&](const QJsonObject &o) { return o.value(QStringLiteral("id")).toString() == name; }) > 0;
+                            if (!had || g.bounded(2))
+                                s->smart.append(smart(name, name, value));
+                            break;
+                        }
+                        default:
+                            if (g.bounded(3) == 0)
+                                s->roman.remove(key);
+                            else
+                                s->roman.insert(key, value + QLatin1Char('x'));
+                        }
+                    }
+                }
+                d.sync();
+                QCOMPARE(smartOf(d.pc), smartOf(d.phone));
+                QCOMPARE(d.pc.roman, d.phone.roman);
+                QSet<qint64> a, b;
+                for (qint64 id : std::as_const(d.pc.instrumental))
+                    if (id >= 2) a.insert(id);
+                for (qint64 id : std::as_const(d.phone.instrumental))
+                    if (id <= 105) b.insert(id - 100);
+                QCOMPARE(a, b);
+                QVERIFY(d.quiet());
+            }
+        }
+    }
+
+    // Two different songs whose files happen to have the same name are not one song.
+    void merge_sameFileNameIsNotTheSameSong()
+    {
+        Two d{device(false, {1}), device(true, {2}), {}, {}};
+        d.pc.songs[0].path = QStringLiteral("/home/me/Music/A/01 - Intro.flac");
+        d.phone.songs[0].path = QStringLiteral("/storage/emulated/0/Music/B/01 - Intro.flac");
+        d.pc.songs[0].durationMs = 60000;
+        d.phone.songs[0].durationMs = 200000;
+        d.sync();
+        QCOMPARE(d.last.shared, 0);
+        d.phone.songs[0].durationMs = 60500;
+        d.sync();
+        QCOMPARE(d.last.shared, 1);
+    }
+
     void merge_isQuickEnoughForABigLibrary()
     {
         QVector<int> many;
@@ -414,6 +569,36 @@ private slots:
         QVERIFY(SyncChannel(key, "other greetings", false).open(one).isNull());
         QVERIFY(SyncChannel(QByteArray(32, 'x'), "greetings", false).open(one).isNull());
         QVERIFY(SyncChannel().open(one).isNull());
+    }
+
+    void channel_musicDataUsesChaCha20()
+    {
+        // the example of RFC 8439, 2.4.2
+        QByteArray key;
+        for (int i = 0; i < 32; ++i)
+            key.append(char(i));
+        const QByteArray nonce = QByteArray::fromHex("000000000000004a00000000");
+        const QByteArray plain = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
+        QCOMPARE(SyncChannel::chacha20(key, nonce, 1, plain).toHex(),
+                 QByteArray("6e2e359a2568f98041ba0728dd0d6981e97e7aec1d4360c20a27afccfd9fae0bf91b65c5524733ab8f593dabcd62b357"
+                            "1639d624e65152ab8f530c359f0861d807ca0dbf500d6a6156a38e088a22b65e52bc514d16ccf806818ce91ab7793736"
+                            "5af90bbf74a35be6b40b8eedf2785e42874d"));
+
+        const QByteArray k = SyncChannel::randomBytes(32);
+        SyncChannel a(k, "hello", true), b(k, "hello", false);
+        const QByteArray piece = SyncChannel::randomBytes(100001);
+        const QByteArray one = a.sealData(piece), two = a.sealData(piece), text = a.seal("text"), three = a.sealData("x");
+        QVERIFY(one != two && !one.contains(piece.left(20)));
+        QVERIFY(b.openData(two).isNull()); // not in this order
+        QVERIFY(b.open(one).isNull());     // not as the other kind
+        QCOMPARE(b.openData(one), piece);
+        QByteArray bent = two;
+        bent[500] = char(bent[500] ^ 1);
+        QVERIFY(b.openData(bent).isNull());
+        QCOMPARE(b.openData(two), piece);
+        QVERIFY(b.openData(text).isNull());
+        QCOMPARE(b.open(text), QByteArray("text")); // both kinds count together
+        QCOMPARE(b.openData(three), QByteArray("x"));
     }
 
     void channel_codesForgiveHowTheyAreTyped()
@@ -556,6 +741,69 @@ private slots:
         QCOMPARE(synced.size(), n + 1);
     }
 
+    // Instrumental marks, smart playlists and spellings, with real libraries.
+    void service_syncsTheSmallerThings()
+    {
+        Pair p;
+        makePair(p, QStringLiteral("more"));
+        if (QTest::currentTestFailed()) return;
+        Texts words[2]; // stands in for the LyricsController (tst_lyrics has the rest)
+        bool known[2] = {false, false};
+        const auto hook = [&](SyncService *s, int i) {
+            s->setSpellings({[&words, i] { return words[i]; }, [&known, i] { return known[i]; }, [&words, &known, i](const Texts &c) {
+                for (auto it = c.cbegin(); it != c.cend(); ++it)
+                    it.value().isEmpty() ? void(words[i].remove(it.key())) : void(words[i].insert(it.key(), it.value()));
+                known[i] = true;
+                return true;
+            }});
+        };
+        hook(p.pc.get(), 0);
+        hook(p.phone.get(), 1);
+        words[0].insert(QStringLiteral("w君"), QStringLiteral("kimi"));
+        known[0] = true;
+        const auto rule = [](const QString &name, const QString &text) {
+            return QVariantMap{{QStringLiteral("name"), name},
+                               {QStringLiteral("rules"), QVariantList{QVariantMap{{QStringLiteral("field"), QStringLiteral("artist")}, {QStringLiteral("op"), QStringLiteral("contains")}, {QStringLiteral("value"), text}}}}};
+        };
+        const QString mine = p.a->saveSmartPlaylist(rule(QStringLiteral("From the computer"), QStringLiteral("a")));
+        const QString theirs = p.b->saveSmartPlaylist(rule(QStringLiteral("From the phone"), QStringLiteral("e")));
+        QVERIFY(!mine.isEmpty() && !theirs.isEmpty());
+        const Track t = [&] {
+            for (const Track &x : p.a->tracks()->allTracks())
+                if (idOf(*p.b, x.title))
+                    return x;
+            return Track();
+        }();
+        p.a->setInstrumental({t.id}, true);
+
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        QSignalSpy synced(p.phone.get(), &SyncService::synced), syncedPc(p.pc.get(), &SyncService::synced);
+        p.pc->showCode();
+        p.phone->pair(p.pc->deviceId(), p.pc->code());
+        QTRY_VERIFY_WITH_TIMEOUT(synced.size() == 1, 10000);
+        QVERIFY2(synced.at(0).at(1).toString().contains(QStringLiteral("1 smart playlist, 1 instrumental mark, 1 corrected spelling")), qPrintable(synced.at(0).at(1).toString()));
+        QVERIFY(p.b->isInstrumental(idOf(*p.b, t.title)));
+        QCOMPARE(p.b->smartInfo(mine).value(QStringLiteral("name")).toString(), QStringLiteral("From the computer"));
+        QVERIFY(p.a->smartInfo(theirs).value(QStringLiteral("found")).toBool());
+        QCOMPARE(words[1].value(QStringLiteral("w君")), QStringLiteral("kimi"));
+
+        // a change is noticed by itself; a deletion travels too
+        p.b->deleteSmartPlaylist(mine);
+        p.b->setInstrumental({idOf(*p.b, t.title)}, false);
+        QTRY_VERIFY_WITH_TIMEOUT(!p.a->smartInfo(mine).value(QStringLiteral("found")).toBool(), 20000);
+        QVERIFY(!p.a->isInstrumental(t.id));
+        QVERIFY(p.a->smartInfo(theirs).value(QStringLiteral("found")).toBool());
+        // still there after a restart
+        QTRY_VERIFY(!p.pc->devices().value(0).toMap().value(QStringLiteral("syncing")).toBool());
+        p.pc.reset();
+        p.a.reset();
+        p.a = std::make_unique<Library>(p.dirA);
+        QVERIFY(p.a->smartInfo(theirs).value(QStringLiteral("found")).toBool());
+        QVERIFY(!p.a->smartInfo(mine).value(QStringLiteral("found")).toBool());
+    }
+
     // A real library's messages are far bigger than a greeting, whichever side calls and whichever merges.
     void service_syncsBigLibraries()
     {
@@ -587,6 +835,177 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(synced.size() + failed.size() + failedPhone.size() > 1, 20000);
         QVERIFY2(failed.isEmpty() && failedPhone.isEmpty(), qPrintable(why()));
         QCOMPARE(p.a->playlists()->count(), 3001);
+    }
+
+    void transfer_pathsStayInTheFolder()
+    {
+        const auto safe = [](const char *p) { return SyncTransfer::safePath(QString::fromUtf8(p)); };
+        QCOMPARE(safe("Artist/Album/01 - Song.flac"), QStringLiteral("Artist/Album/01 - Song.flac"));
+        QCOMPARE(safe("../../etc/01.mp3"), QStringLiteral("etc/01.mp3"));
+        QCOMPARE(safe("/abs/x.mp3"), QStringLiteral("abs/x.mp3"));
+        QCOMPARE(safe("a\\..\\b.mp3"), QStringLiteral("a/b.mp3"));
+        QCOMPARE(safe("AC:DC/What?/Who \"x\".ogg"), QStringLiteral("AC_DC/What_/Who _x_.ogg"));
+        QCOMPARE(safe("Album.../. hidden/song.opus"), QStringLiteral("Album/hidden/song.opus"));
+        QCOMPARE(safe("Björk/夜.lrc"), QString::fromUtf8("Björk/夜.lrc"));
+        for (const char *p : {"x.sh", "a/.bashrc", "x.desktop", "", "..", "mp3", "a/b.apk", ".mp3"})
+            QVERIFY2(safe(p).isEmpty(), p);
+        const QString longName = SyncTransfer::safePath(QString(300, QChar(0x591c)) + QStringLiteral(".flac"));
+        QVERIFY(longName.toUtf8().size() <= 200 && longName.endsWith(QStringLiteral(".flac")));
+    }
+
+    void service_sendsMusic()
+    {
+        Pair p;
+        makePair(p, QStringLiteral("send"));
+        if (QTest::currentTestFailed()) return;
+        // an album the phone does not have: two songs, one with lyrics, and a cover in the folder
+        const QString pcMusic = p.a->folders().first(), phoneMusic = p.b->folders().first();
+        const Track model = p.a->tracks()->allTracks().first();
+        const QString album = pcMusic + QStringLiteral("/New: Artist/Album?");
+        QVERIFY(QDir().mkpath(album));
+        QStringList names{QStringLiteral("01 - One"), QStringLiteral("02 - Two")};
+        const QString suffix = QFileInfo(model.path).suffix();
+        for (const QString &n : std::as_const(names)) {
+            const QString to = album + QLatin1Char('/') + n + QLatin1Char('.') + suffix;
+            QVERIFY(QFile::copy(model.path, to));
+            QFile::setPermissions(to, QFile::permissions(to) | QFile::WriteOwner);
+            TagEdit e;
+            e.title = n;
+            e.album = QStringLiteral("Sent album");
+            QVERIFY(TagWriter::write(to, e));
+        }
+        const auto put = [](const QString &path, const QByteArray &bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        QVERIFY(put(album + QStringLiteral("/01 - One.lrc"), "[00:00.10]la\n"));
+        const QByteArray cover = SyncChannel::randomBytes(700000); // several pieces
+        QVERIFY(put(album + QStringLiteral("/cover.jpg"), cover));
+        // and new lyrics for a song that is on both
+        const Track both = p.a->trackById([&] {
+            for (const Track &t : p.a->tracks()->allTracks())
+                if (idOf(*p.b, t.title) && !QFile::exists(t.path.left(t.path.lastIndexOf(QLatin1Char('.'))) + QStringLiteral(".lrc")))
+                    return t.id;
+            return qint64(0);
+        }());
+        QVERIFY(both.isValid());
+        const auto lrcOf = [](const QString &song) { return song.left(song.lastIndexOf(QLatin1Char('.'))) + QStringLiteral(".lrc"); };
+        QVERIFY(put(lrcOf(both.path), "[00:00.10]both\n"));
+        const QString phoneSong = p.b->trackById(idOf(*p.b, both.title)).path;
+        const bool hadLyrics = QFile::exists(lrcOf(phoneSong));
+        const int before = p.b->tracks()->totalCount();
+        p.a->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!p.a->scanning() && idOf(*p.a, names.at(1)), 15000);
+        QCOMPARE(p.a->pathInLibrary(album + QStringLiteral("/x.mp3")), QStringLiteral("New: Artist/Album?/x.mp3"));
+
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        QSignalSpy sent(p.pc.get(), &SyncService::transferFinished), got(p.phone.get(), &SyncService::transferFinished);
+        QSignalSpy arrives(p.phone.get(), &SyncService::transferStarted);
+        const QVariantList ids{idOf(*p.a, names.at(0)), idOf(*p.a, names.at(1)), both.id};
+        p.pc->sendMusic(p.phone->deviceId(), ids); // not paired: nothing at all
+        QTest::qWait(300);
+        QVERIFY(sent.isEmpty() && got.isEmpty());
+        QSignalSpy synced(p.pc.get(), &SyncService::synced);
+        p.pc->showCode();
+        p.phone->pair(p.pc->deviceId(), p.pc->code());
+        QTRY_VERIFY_WITH_TIMEOUT(synced.size() >= 1, 10000);
+
+        // hearts and a playlist with the songs the phone does not have yet
+        p.a->setFavorite(ids.at(0).toLongLong(), true);
+        const qint64 list = p.a->createPlaylist(QStringLiteral("Sent list"));
+        p.a->addToPlaylist(list, {ids.at(1), ids.at(2)});
+        p.pc->sendMusic(p.phone->deviceId(), ids);
+        QVERIFY(p.pc->transfer().value(QStringLiteral("active")).toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(sent.size() == 1 && got.size() == 1, 20000);
+        QVERIFY2(sent.at(0).at(2).toBool() && got.at(0).at(2).toBool(), qPrintable(sent.at(0).at(3).toString() + got.at(0).at(3).toString()));
+        QCOMPARE(sent.at(0).at(3).toString(), QStringLiteral("2 songs, 1 was there already"));
+        QCOMPARE(arrives.size(), 1);
+        QCOMPARE(arrives.at(0).at(2).toInt(), 2);
+        QVERIFY(!p.pc->transfer().value(QStringLiteral("active")).toBool());
+        QVERIFY(!p.phone->transfer().value(QStringLiteral("active")).toBool());
+        const QString there = phoneMusic + QStringLiteral("/New_ Artist/Album_");
+        QCOMPARE(QDir(there).entryList(QDir::Files | QDir::Hidden, QDir::Name),
+                 (QStringList{names.at(0) + QStringLiteral(".lrc"), names.at(0) + QLatin1Char('.') + suffix, names.at(1) + QLatin1Char('.') + suffix, QStringLiteral("cover.jpg")}));
+        const auto bytes = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+        QCOMPARE(bytes(there + QStringLiteral("/cover.jpg")), cover);
+        QCOMPARE(bytes(there + QLatin1Char('/') + names.at(1) + QLatin1Char('.') + suffix), bytes(album + QLatin1Char('/') + names.at(1) + QLatin1Char('.') + suffix));
+        if (!hadLyrics)
+            QCOMPARE(bytes(lrcOf(phoneSong)), QByteArray("[00:00.10]both\n"));
+
+        // the phone finds them by itself, and the next sync brings the heart and the playlist
+        QTRY_COMPARE_WITH_TIMEOUT(p.b->tracks()->totalCount(), before + 2, 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(p.b->isFavorite(idOf(*p.b, names.at(0))), 20000);
+        QTRY_COMPARE(titles(*p.b, QStringLiteral("Sent list")), (QStringList{names.at(1), both.title}));
+
+        // again: nothing to do; and from the phone to the computer
+        p.pc->sendMusic(p.phone->deviceId(), ids);
+        QTRY_VERIFY_WITH_TIMEOUT(sent.size() == 2, 20000);
+        QVERIFY(sent.at(1).at(2).toBool());
+        QCOMPARE(sent.at(1).at(3).toString(), QStringLiteral("All songs were there already"));
+        QVERIFY(QDir(album).removeRecursively());
+        p.a->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!p.a->scanning() && !idOf(*p.a, names.at(0)), 15000);
+        p.phone->sendMusic(p.pc->deviceId(), {idOf(*p.b, names.at(0))});
+        QTRY_VERIFY_WITH_TIMEOUT(idOf(*p.a, names.at(0)), 30000);
+        QCOMPARE(p.a->trackById(idOf(*p.a, names.at(0))).path, pcMusic + QStringLiteral("/New_ Artist/Album_/") + names.at(0) + QLatin1Char('.') + suffix);
+    }
+
+    // Stopped half way: whole songs stay, half ones go, and sending again does the rest.
+    void service_brokenOffTransferGoesOn()
+    {
+        Pair p;
+        makePair(p, QStringLiteral("broken"));
+        if (QTest::currentTestFailed()) return;
+        const Track model = p.a->tracks()->allTracks().first();
+        const QString album = p.a->folders().first() + QStringLiteral("/Big"), suffix = QFileInfo(model.path).suffix();
+        QVERIFY(QDir().mkpath(album));
+        QVariantList ids;
+        for (int i = 0; i < 6; ++i) {
+            const QString to = album + QStringLiteral("/Big %1.").arg(i) + suffix;
+            QVERIFY(QFile::copy(model.path, to));
+            QFile::setPermissions(to, QFile::permissions(to) | QFile::WriteOwner);
+            TagEdit e;
+            e.title = QStringLiteral("Big %1").arg(i);
+            QVERIFY(TagWriter::write(to, e));
+            QFile f(to);
+            QVERIFY(f.open(QIODevice::Append));
+            f.write(QByteArray(12 * 1024 * 1024, char(i))); // (players skip what follows the music)
+        }
+        p.a->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!p.a->scanning() && idOf(*p.a, QStringLiteral("Big 5")), 15000);
+        for (int i = 0; i < 6; ++i)
+            ids << idOf(*p.a, QStringLiteral("Big %1").arg(i));
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        QSignalSpy synced(p.pc.get(), &SyncService::synced);
+        p.pc->showCode();
+        p.phone->pair(p.pc->deviceId(), p.pc->code());
+        QTRY_VERIFY_WITH_TIMEOUT(synced.size() >= 1, 10000);
+
+        QSignalSpy sent(p.pc.get(), &SyncService::transferFinished), got(p.phone.get(), &SyncService::transferFinished);
+        connect(p.phone.get(), &SyncService::transferChanged, p.phone.get(), [&p, stopped = false]() mutable {
+            if (stopped || p.phone->transfer().value(QStringLiteral("songsDone")).toInt() < 2)
+                return;
+            stopped = true;
+            QTimer::singleShot(0, p.phone.get(), [&p] { p.phone->stopTransfer(); });
+        });
+        p.pc->sendMusic(p.phone->deviceId(), ids);
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 1, 30000);
+        QVERIFY(!sent.at(0).at(2).toBool());
+        QVERIFY2(sent.at(0).at(3).toString().contains(QStringLiteral("of 6 songs are there")), qPrintable(sent.at(0).at(3).toString()));
+        QVERIFY(got.isEmpty()); // the one who stopped it knows
+        const QString there = p.b->folders().first() + QStringLiteral("/Big");
+        QTRY_VERIFY_WITH_TIMEOUT(QDir(there).entryList({QStringLiteral("*.kaiku-part")}, QDir::Files).isEmpty(), 5000);
+        const int whole = int(QDir(there).entryList(QDir::Files).size());
+        QVERIFY2(whole >= 2 && whole < 6, qPrintable(QString::number(whole)));
+        p.pc->sendMusic(p.phone->deviceId(), ids);
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 2, 40000);
+        QVERIFY2(sent.at(1).at(2).toBool(), qPrintable(sent.at(1).at(3).toString()));
+        QCOMPARE(sent.at(1).at(3).toString(), (whole == 5 ? QStringLiteral("1 song") : QStringLiteral("%1 songs").arg(6 - whole)) + QStringLiteral(", %1 were there already").arg(whole));
+        QCOMPARE(QDir(there).entryList(QDir::Files).size(), 6);
     }
 
     // Garbage, strangers and people who guess.
@@ -626,6 +1045,7 @@ private slots:
         QVERIFY(ask(frame('H', "{}")).size() < 40);
         const QByteArray hello = "{\"kaiku\":\"sync\",\"v\":1,\"mode\":\"%1\",\"id\":\"x\",\"name\":\"X\",\"nonce\":\"\"}";
         QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "sync"))).contains("unknown"));
+        QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "send"))).contains("unknown"));
         QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "pair"))).contains("nocode"));
         QVERIFY(ask(frame('H', QByteArray(hello).replace("\"v\":1", "\"v\":2"))).contains("version"));
         // five wrong guesses use a code up

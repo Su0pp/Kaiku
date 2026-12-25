@@ -34,6 +34,9 @@ public:
     bool hasStorageAccess() const;
     bool canShare() const;
 
+    // Android: the screen stays on while music is sent or received (a phone that sleeps drops the connection).
+    void keepAwake(bool on);
+
     // Opens the share sheet with these song files.
     Q_INVOKABLE void shareFiles(const QStringList &paths);
     // For pictures the app draws (SharePopup): where to put one before it is shared or copied, ...

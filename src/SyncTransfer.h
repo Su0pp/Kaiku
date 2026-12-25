@@ -1,0 +1,94 @@
+#pragma once
+
+#include <QElapsedTimer>
+#include <QFile>
+#include <QJsonObject>
+#include <QObject>
+#include <QSet>
+#include <QStringList>
+#include <QVariantMap>
+#include <QVector>
+#include <functional>
+
+class Library;
+
+// Music from one paired device to another, over a connection that SyncService has opened and sealed.
+//
+//   sender                                receiver
+//   offer   songs with tags and size,
+//           lyrics files, folder covers   ->
+//                                         <-  want   what it does not have (or "no": why it cannot)
+//   file + its data, for each of them     ->         written under another name first, then renamed
+//   end                                   ->
+//                                         <-  stored
+//
+// Nothing that is there is ever overwritten. A transfer that breaks off leaves the finished songs; sending the same
+// again goes on from there, because the receiver only asks for what is missing. Hearts, playlists and plays of the
+// new songs come with the next sync.
+class SyncTransfer : public QObject
+{
+    Q_OBJECT
+public:
+    struct Wire {
+        std::function<void(const QJsonObject &, const char *)> say;
+        std::function<void(const QByteArray &)> data;
+        std::function<qint64()> waiting; // bytes not yet handed to the network
+    };
+
+    SyncTransfer(Library *library, Wire wire, bool sending, QObject *parent = nullptr);
+    ~SyncTransfer() override;
+
+    void setFolder(const QString &folder) { m_folder = folder; } // receiver: where the music goes
+    void offer(const QVector<qint64> &trackIds);                 // sender: starts it
+    void message(const QJsonObject &o);
+    void data(const QByteArray &bytes);                          // receiver
+    void more();                                                 // sender: there is room on the wire
+
+    bool sending() const { return m_sending; }
+    // {sending, songs, songsDone, bytes, bytesDone, current, had}
+    QVariantMap progress() const;
+    // "12 songs, 2 were there already"
+    QString summary() const;
+    int newSongs() const { return m_songsDone; }
+
+    // A path from another device as one that can be used in here: relative, no way out of the folder, no characters
+    // a phone's storage refuses. Empty if it is not a kind of file that belongs to music.
+    static QString safePath(const QString &path);
+
+signals:
+    void progressed();
+    void finished(bool ok, const QString &message); // once, unless the connection breaks first
+
+private:
+    struct Item {
+        QString kind;     // song | lyrics | cover
+        QString source;   // sender: the file
+        QString target;   // receiver: where it goes
+        QString title;
+        qint64 size = 0;
+        int song = -1;    // lyrics: of which song in the offer
+    };
+
+    void answer(const QJsonObject &o);
+    void startFile(const QJsonObject &o);
+    void closePart();
+    void finish(bool ok, const QString &message);
+    static QString freeName(const QString &path);
+
+    Library *m_library;
+    Wire m_wire;
+    bool m_sending;
+    bool m_over = false;
+    QString m_folder;
+    QVector<Item> m_items;   // everything offered; "want" names them by their place
+    QVector<int> m_wanted;
+    QSet<int> m_left;        // receiver: wanted and not yet arrived
+    int m_next = 0;          // sender: place in m_wanted
+    int m_now = -1;          // item under way
+    QFile m_file;
+    qint64 m_fileLeft = 0;
+    bool m_answered = false;
+    int m_songs = 0, m_songsDone = 0, m_lyricsDone = 0, m_had = 0;
+    qint64 m_bytes = 0, m_bytesDone = 0;
+    QString m_current;
+};

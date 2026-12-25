@@ -2,6 +2,7 @@
 
 #include "Library.h"
 #include "SyncChannel.h"
+#include "SyncTransfer.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -80,7 +81,10 @@ QJsonObject countsOf(const SyncChanges &c)
 {
     return {{QStringLiteral("plays"), int(c.plays.size())},
             {QStringLiteral("favorites"), int(c.heart.size() + c.unheart.size())},
-            {QStringLiteral("playlists"), int(c.lists.size() + c.dropLists.size())}};
+            {QStringLiteral("playlists"), int(c.lists.size() + c.dropLists.size())},
+            {QStringLiteral("smart"), int(c.smart.size() + c.dropSmart.size())},
+            {QStringLiteral("marks"), int(c.mark.size() + c.unmark.size())},
+            {QStringLiteral("spellings"), int(c.roman.size())}};
 }
 
 QString countsText(const QJsonObject &c)
@@ -92,6 +96,12 @@ QString countsText(const QJsonObject &c)
         parts << plural(n, SyncService::tr("favorite"), SyncService::tr("favorites"));
     if (const int n = c.value(QStringLiteral("playlists")).toInt())
         parts << plural(n, SyncService::tr("playlist"), SyncService::tr("playlists"));
+    if (const int n = c.value(QStringLiteral("smart")).toInt())
+        parts << plural(n, SyncService::tr("smart playlist"), SyncService::tr("smart playlists"));
+    if (const int n = c.value(QStringLiteral("marks")).toInt())
+        parts << plural(n, SyncService::tr("instrumental mark"), SyncService::tr("instrumental marks"));
+    if (const int n = c.value(QStringLiteral("spellings")).toInt())
+        parts << plural(n, SyncService::tr("corrected spelling"), SyncService::tr("corrected spellings"));
     return parts.join(QStringLiteral(", "));
 }
 
@@ -131,6 +141,12 @@ public:
         connect(&m_silence, &QTimer::timeout, this, [this] { fail(SyncService::tr("The other device does not answer")); });
         connect(socket, &QTcpSocket::readyRead, this, [this] { read(); });
         connect(socket, &QTcpSocket::connected, this, [this] { greet(); });
+        connect(socket, &QTcpSocket::bytesWritten, this, [this] {
+            if (!m_transfer || !m_outgoing)
+                return;
+            m_silence.start(); // (the other side takes it, if only silently)
+            m_transfer->more();
+        });
         connect(socket, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError e) {
             read(); // what came before it closed
             fail(e == QAbstractSocket::ConnectionRefusedError || e == QAbstractSocket::HostNotFoundError || e == QAbstractSocket::NetworkError
@@ -153,7 +169,17 @@ public:
         end(End::Retry, QString());
     }
 
+    // Stopped by hand on this side.
+    void stopTransfer()
+    {
+        say({}, "stop");
+        m_socket->flush();
+        end(End::Failed, QString());
+    }
+
     QString m_peerId, m_peerName, m_mode, m_message, m_codeTyped;
+    SyncTransfer *m_transfer = nullptr; // mode "send"
+    QVector<qint64> m_tracks;           // to send
     bool m_asked = false;
     bool m_outgoing;
     bool m_greeted = false; // the other side has answered
@@ -191,7 +217,12 @@ private:
 
     void read()
     {
-        while (!m_over && m_socket->bytesAvailable() >= 5) {
+        // (a few at a time: a song arriving must not keep the window from being drawn)
+        for (int n = 0; !m_over && m_socket->bytesAvailable() >= 5; ++n) {
+            if (n == 6) {
+                QTimer::singleShot(0, this, [this] { read(); });
+                return;
+            }
             const QByteArray head = m_socket->peek(5);
             const quint32 size = qFromBigEndian<quint32>(head.constData());
             if (size > (m_trusted ? kMaxFrame : kMaxGreeting)) {
@@ -199,8 +230,11 @@ private:
                 return;
             }
             m_silence.start(); // (a long message arrives in pieces)
-            if (m_socket->bytesAvailable() < qint64(size) + 5)
+            if (m_socket->bytesAvailable() < qint64(size) + 5) {
+                if (m_socket->readBufferSize() > 0 && m_socket->readBufferSize() < qint64(size) + 5)
+                    m_socket->setReadBufferSize(qint64(size) + 5);
                 return;
+            }
             m_socket->skip(5);
             frame(head.at(4), m_socket->read(size));
         }
@@ -212,6 +246,12 @@ private:
             refused(QString::fromLatin1(payload));
         } else if (type == 'H' && !m_greeted) {
             greeting(payload);
+        } else if (type == 'F' && m_transfer) {
+            const QByteArray plain = m_channel.openData(payload);
+            if (plain.isEmpty())
+                fail(SyncService::tr("The other device sent something unexpected"));
+            else
+                m_transfer->data(plain);
         } else if (type == 'S' && m_greeted) {
             const QByteArray plain = m_channel.open(payload);
             if (plain.isNull()) {
@@ -227,6 +267,8 @@ private:
             const QJsonObject o = QJsonDocument::fromJson(qUncompress(plain)).object();
             if (m_mode == QLatin1String("pair"))
                 pairing(o);
+            else if (m_mode == QLatin1String("send"))
+                sending(o);
             else
                 syncing(o);
         } else {
@@ -286,7 +328,7 @@ private:
                 no = m_s->m_code.isEmpty() ? "nocode" : nullptr;
             else
                 no = m_s->peer(id) ? nullptr : "unknown";
-            if (!no && m_mode == QLatin1String("sync") && m_s->m_library->scanning())
+            if (!no && m_mode != QLatin1String("pair") && m_s->m_library->scanning())
                 no = "busy";
             if (!no && m_s->m_session) {
                 // both called at once: the call of the device with the smaller id goes on
@@ -372,11 +414,47 @@ private:
         m_s->save();
     }
 
+    // ---- music -------------------------------------------------------------
+
+    void sending(const QJsonObject &o)
+    {
+        if (o.value(QStringLiteral("t")).toString() == QLatin1String("hi")) {
+            if (m_transfer)
+                return;
+            m_transfer = new SyncTransfer(m_s->m_library,
+                                          {[this](const QJsonObject &x, const char *what) { say(x, what); },
+                                           [this](const QByteArray &bytes) { write('F', m_channel.sealData(bytes)); },
+                                           [this] { return m_socket->bytesToWrite(); }},
+                                          m_outgoing, this);
+            connect(m_transfer, &SyncTransfer::progressed, this, [this] { m_s->transferMoved(false); });
+            connect(m_transfer, &SyncTransfer::finished, this, [this](bool ok, const QString &message) {
+                m_socket->flush();
+                end(ok ? End::Ok : End::Failed, message);
+            });
+            if (m_outgoing) {
+                m_transfer->offer(m_tracks);
+            } else {
+                // what does not fit waits at the sender, not in this device's memory
+                m_socket->setReadBufferSize(4 * 1024 * 1024);
+                m_transfer->setFolder(m_s->musicFolder());
+                say({}, "hi");
+            }
+        } else if (m_transfer) {
+            const bool began = m_transfer->progress().value(QStringLiteral("started")).toBool();
+            m_transfer->message(o);
+            const QVariantMap now = m_over ? QVariantMap() : m_transfer->progress();
+            if (!began && now.value(QStringLiteral("started")).toBool() && now.value(QStringLiteral("songs")).toInt() > 0) {
+                m_s->transferMoved(true);
+                emit m_s->transferStarted(m_peerName, m_outgoing, now.value(QStringLiteral("songs")).toInt());
+            }
+        }
+    }
+
     // ---- syncing -----------------------------------------------------------
 
     void sendState()
     {
-        const SyncState state = m_s->m_library->syncState();
+        const SyncState state = m_s->state();
         m_sentRevision = state.revision();
         say({{QStringLiteral("state"), state.toJson()}}, "state");
     }
@@ -393,7 +471,7 @@ private:
                     sendState();
             }
         } else if (t == QLatin1String("state") && m_merging && m_sentRevision.isEmpty()) {
-            const SyncState mine = m_s->m_library->syncState();
+            const SyncState mine = m_s->state();
             m_sentRevision = mine.revision();
             QFile f(m_s->baseFile(m_peerId));
             const QJsonObject base = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
@@ -410,7 +488,7 @@ private:
             m_sent = o.value(QStringLiteral("others")).toObject();
             m_shared = o.value(QStringLiteral("shared")).toInt();
             SyncMerge::Made made;
-            if (!m_s->m_library->applySync(c, &made)) {
+            if (!m_s->apply(c, &made)) {
                 fail(SyncService::tr("The changes could not be saved here"));
                 return;
             }
@@ -420,7 +498,7 @@ private:
             if (!unchanged())
                 return;
             SyncMerge::Made made;
-            if (!m_s->m_library->applySync(m_merged.mine, &made)) {
+            if (!m_s->apply(m_merged.mine, &made)) {
                 fail(SyncService::tr("The changes could not be saved here"));
                 return;
             }
@@ -441,7 +519,7 @@ private:
     // A heart given while the devices were talking: start over, or it would be taken for removed.
     bool unchanged()
     {
-        if (m_s->m_library->syncState().revision() == m_sentRevision)
+        if (m_s->state().revision() == m_sentRevision)
             return true;
         refuse("busy");
         end(End::Retry, SyncService::tr("Something changed meanwhile, trying again soon"));
@@ -527,6 +605,12 @@ SyncService::SyncService(Library *library, const QString &dataDir, QObject *pare
     connect(m_library, &Library::playlistsChanged, this, &SyncService::changedHere);
     connect(m_library, &Library::statsChanged, this, &SyncService::changedHere);
     connect(m_library, &Library::scanFinished, this, &SyncService::changedHere);
+    connect(m_library, &Library::smartChanged, this, &SyncService::changedHere);
+    connect(m_library, &Library::instrumentalChanged, this, &SyncService::changedHere);
+    connect(m_library, &Library::foldersChanged, this, &SyncService::changed); // musicFolder
+    m_transferTimer.setSingleShot(true);
+    m_transferTimer.setInterval(150);
+    connect(&m_transferTimer, &QTimer::timeout, this, [this] { transferMoved(true); });
     if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
         connect(app, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState s) {
             if (m_mobile && m_enabled && s == Qt::ApplicationActive)
@@ -555,6 +639,7 @@ void SyncService::load()
     if (m_name.isEmpty())
         m_name = defaultName();
     m_enabled = o.value(QStringLiteral("enabled")).toBool();
+    m_musicFolder = o.value(QStringLiteral("musicFolder")).toString();
     for (const QJsonValue &v : o.value(QStringLiteral("devices")).toArray()) {
         const QJsonObject d = v.toObject();
         Peer p;
@@ -593,6 +678,7 @@ void SyncService::save() const
     f.write(QJsonDocument(QJsonObject{{QStringLiteral("id"), m_id},
                                       {QStringLiteral("name"), m_name},
                                       {QStringLiteral("enabled"), m_enabled},
+                                      {QStringLiteral("musicFolder"), m_musicFolder},
                                       {QStringLiteral("devices"), devices}})
                 .toJson());
     f.commit();
@@ -659,6 +745,10 @@ void SyncService::stop()
     m_code.clear();
     m_pairingWith.clear();
     m_session = nullptr;
+    m_job = {};
+    m_transferTimer.stop();
+    m_transfer.clear();
+    emit transferChanged();
     const QObjectList all = children();
     for (QObject *o : all)
         if (auto *s = dynamic_cast<SyncSession *>(o))
@@ -738,7 +828,7 @@ QStringList SyncService::addresses() const
 QString SyncService::revision()
 {
     if (m_revision.isEmpty())
-        m_revision = m_library->syncState().revision();
+        m_revision = state().revision();
     return m_revision;
 }
 
@@ -758,6 +848,7 @@ void SyncService::send(const char *what, const QHostAddress &to, quint16 port)
                         {QStringLiteral("id"), m_id},
                         {QStringLiteral("name"), m_name},
                         {QStringLiteral("port"), int(m_server->serverPort())},
+                        {QStringLiteral("music"), true},
                         {QStringLiteral("revision"), m_peers.isEmpty() ? QString() : revision()}};
     m_udp->writeDatagram(json(o), to, port);
 }
@@ -819,6 +910,7 @@ void SyncService::readDatagrams()
         s.tcpPort = quint16(o.value(QStringLiteral("port")).toInt());
         s.revision = o.value(QStringLiteral("revision")).toString();
         s.at = nowMs();
+        s.music = o.value(QStringLiteral("music")).toBool();
         m_seen.insert(id, s);
         if (peer(id)) {
             // the one that asked goes first; this side only if nothing came of that
@@ -849,6 +941,8 @@ void SyncService::connectTo(const QString &id, const QString &mode, bool asked)
     m_session = new SyncSession(this, new QTcpSocket, true);
     m_session->m_asked = asked;
     m_session->m_codeTyped = m_codeTyped;
+    if (mode == QLatin1String("send"))
+        m_session->m_tracks = m_job.tracks;
     m_session->m_peerName = s.name;
     m_session->call(id, mode, s.address, s.tcpPort);
     emit changed();
@@ -881,6 +975,27 @@ void SyncService::finished(SyncSession *s)
         } else if (s->m_outgoing) {
             emit pairingFailed(s->m_message);
         }
+    } else if (s->m_mode == QLatin1String("send")) {
+        const bool sender = s->m_outgoing;
+        const int came = s->m_transfer && !sender ? s->m_transfer->newSongs() : 0;
+        m_transferTimer.stop();
+        m_transfer.clear();
+        if (came > 0 || (ok && !sender))
+            m_library->rescan(); // finds the new songs; then the next sync brings their hearts and playlists
+        if (sender && s->m_result == SyncSession::End::Retry && ++m_job.tries < 10) {
+            QTimer::singleShot(2500, this, &SyncService::startJob); // it is syncing or looking through its folders
+        } else {
+            if (sender)
+                m_job = {};
+            QString text = s->m_message;
+            const QVariantMap p = s->m_transfer ? s->m_transfer->progress() : QVariantMap();
+            if (!ok && p.value(QStringLiteral("songsDone")).toInt() > 0 && !text.isEmpty())
+                text += QStringLiteral(". ") + tr("%1 of %2 songs are there; send them again for the rest")
+                                                   .arg(p.value(QStringLiteral("songsDone")).toInt()).arg(p.value(QStringLiteral("songs")).toInt());
+            if (!text.isEmpty() && (sender || s->m_transfer))
+                emit transferFinished(s->m_peerName, sender, ok, text);
+        }
+        emit transferChanged();
     } else if (Peer *p = peer(s->m_peerId)) {
         if (ok) {
             p->error.clear();
@@ -971,7 +1086,10 @@ void SyncService::syncNow(const QString &deviceId)
 
 void SyncService::forget(const QString &deviceId)
 {
+    if (m_job.id == deviceId)
+        m_job = {};
     if (m_session && m_session->m_peerId == deviceId) {
+        m_transfer.clear();
         delete m_session;
         m_session = nullptr;
     }
@@ -979,4 +1097,123 @@ void SyncService::forget(const QString &deviceId)
     QFile::remove(baseFile(deviceId));
     save();
     emit changed();
+    emit transferChanged();
+}
+
+// ---------------------------------------------------------------------------
+// what is synced besides the library, and sending music
+// ---------------------------------------------------------------------------
+
+SyncState SyncService::state() const
+{
+    SyncState s = m_library->syncState();
+    if (m_spellings.get) {
+        s.roman = m_spellings.get();
+        s.romanKnown = m_spellings.known();
+    }
+    return s;
+}
+
+bool SyncService::apply(const SyncChanges &c, SyncMerge::Made *made)
+{
+    if (!m_library->applySync(c, made))
+        return false;
+    return c.roman.isEmpty() || !m_spellings.apply || m_spellings.apply(c.roman);
+}
+
+QString SyncService::musicFolder() const
+{
+    if (!m_musicFolder.isEmpty() && m_library->coversFolder(m_musicFolder))
+        return m_musicFolder;
+    return m_library->folders().value(0);
+}
+
+void SyncService::setMusicFolder(const QString &folder)
+{
+    if (folder == m_musicFolder)
+        return;
+    m_musicFolder = folder;
+    save();
+    emit changed();
+}
+
+QVariantMap SyncService::transfer() const
+{
+    QVariantMap t = m_transfer;
+    t.insert(QStringLiteral("active"), !m_job.id.isEmpty() || !m_transfer.isEmpty());
+    if (m_transfer.isEmpty() && !m_job.id.isEmpty()) {
+        const auto p = std::find_if(m_peers.cbegin(), m_peers.cend(), [this](const Peer &x) { return x.id == m_job.id; });
+        t.insert(QStringLiteral("waiting"), true);
+        t.insert(QStringLiteral("sending"), true);
+        t.insert(QStringLiteral("name"), p != m_peers.cend() ? p->name : QString());
+    }
+    return t;
+}
+
+void SyncService::transferMoved(bool now)
+{
+    if (!now) {
+        if (!m_transferTimer.isActive())
+            m_transferTimer.start();
+        return;
+    }
+    if (!m_session || !m_session->m_transfer)
+        return;
+    m_transfer = m_session->m_transfer->progress();
+    m_transfer.insert(QStringLiteral("name"), m_session->m_peerName);
+    emit transferChanged();
+}
+
+void SyncService::sendMusic(const QString &deviceId, const QVariantList &trackIds)
+{
+    const Peer *p = peer(deviceId);
+    if (!p || !m_enabled || trackIds.isEmpty())
+        return;
+    if (transfer().value(QStringLiteral("active")).toBool()) {
+        emit transferFinished(p->name, true, false, tr("Other music is still on its way"));
+        return;
+    }
+    const auto seen = m_seen.constFind(deviceId);
+    if (seen == m_seen.cend() || nowMs() - seen->at >= kOnlineMs) {
+        look(true);
+        emit transferFinished(p->name, true, false, tr("Not found yet. Open Kaiku on %1, in the same network").arg(p->name));
+        return;
+    }
+    if (!seen->music) {
+        emit transferFinished(p->name, true, false, tr("Kaiku on %1 is too old for this. Update it").arg(p->name));
+        return;
+    }
+    m_job.id = deviceId;
+    m_job.tries = 0;
+    m_job.tracks.clear();
+    for (const QVariant &v : trackIds)
+        m_job.tracks.append(v.toLongLong());
+    emit transferChanged();
+    startJob();
+}
+
+void SyncService::startJob()
+{
+    if (m_job.id.isEmpty() || !m_enabled)
+        return;
+    if (m_session) { // a sync is running: right after it
+        QTimer::singleShot(500, this, &SyncService::startJob);
+        return;
+    }
+    if (!peer(m_job.id)) {
+        m_job = {};
+        emit transferChanged();
+        return;
+    }
+    connectTo(m_job.id, QStringLiteral("send"), true);
+}
+
+void SyncService::stopTransfer()
+{
+    m_job = {};
+    if (m_session && m_session->m_transfer)
+        m_session->stopTransfer(); // (tells the other side; finished() follows)
+    else if (m_session && m_session->m_mode == QLatin1String("send"))
+        m_session->giveWay();
+    emit transferChanged();
 }

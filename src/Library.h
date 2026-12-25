@@ -321,6 +321,13 @@ public:
     SyncState syncState() const;
     // Takes over what a sync decided, all of it or nothing; `made` gets the ids of new playlists.
     bool applySync(const SyncChanges &changes, SyncMerge::Made *made);
+    // A file's path from its library folder on ("Artist/Album/01.flac"), for its place on another device.
+    QString pathInLibrary(const QString &path) const;
+    // What can be chosen to send there: [{kind: favorites|playlist|smart|album, key, title, subtitle, coverTrackId, count}]
+    Q_INVOKABLE QVariantList sendChoices() const;
+    // The songs behind some of those ([{kind, key}]), each once.
+    Q_INVOKABLE QVariantList sendTracks(const QVariantList &choices) const;
+    Q_INVOKABLE double sizeOf(const QVariantList &trackIds) const; // bytes
 
     // --- playlists -----------------------------------------------------------
     Q_INVOKABLE qint64 createPlaylist(const QString &name); // returns the id, 0 on failure
@@ -379,7 +386,7 @@ private:
     QVector<Track> tracksOfPlaylist(qint64 playlistId) const;
     void saveFolders();
     void loadSmart();
-    void saveSmart() const;
+    void saveSmart();
     const SmartPlaylist *findSmart(const QString &id) const;
     QVector<SmartPlaylist> allSmart() const;
     void startScan();
@@ -425,6 +432,7 @@ private:
     QVector<SmartPlaylist> m_smart;   // your own, in the order they were made
     QVector<SmartPlaylist> m_builtinSmart;
     int m_smartRevision = 0;
+    bool m_smartKnown = false; // their file was there, or has been written since
 
     QThread m_thread;
     Scanner *m_scanner = nullptr;
