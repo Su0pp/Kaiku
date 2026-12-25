@@ -66,6 +66,7 @@ ApplicationWindow {
         else if (searchOpen) { search.text = ""; searchOpen = false }
         else if (inDetail) back()
         else if (section === "match") goTo("health")
+        else if (section === "compare") goTo("settings")
         else if (section !== "home") goTo("home")
         else return false
         return true
@@ -192,6 +193,7 @@ ApplicationWindow {
     function shareYear(info, title) { sharePopup.openYear(info, title) }
     function shareLyrics() { sharePopup.openLyrics() }
     function sendMusic(ids, title) { sendPopup.openFor(ids, title) } // to a paired device
+    function compareLibraries(deviceId) { goTo("compare"); libraryCompare.open(deviceId) } // what each lacks of the other
     function chooseMusicToSend(deviceId) { sendPopup.openChooser(deviceId) }
     function renameFiles(ids) { renamePopup.openFor(ids) }
     function openEqualizer() { equalizerPopup.openIt() }
@@ -224,7 +226,7 @@ ApplicationWindow {
                                       : section === "artists" ? library.artists
                                       : section === "favorites" ? library.favorites : null
     readonly property var sectionTitles: ({home: qsTr("Home"), songs: qsTr("Library"), albums: qsTr("Albums"), artists: qsTr("Artists"),
-                                           playlists: qsTr("Playlists"), favorites: qsTr("Favorites"), stats: qsTr("Stats"), year: qsTr("Year in review"), downloads: qsTr("Downloads"), settings: qsTr("Settings"), health: qsTr("Library health"), match: qsTr("Match on MusicBrainz"), shortcuts: qsTr("Keyboard shortcuts")})
+                                           playlists: qsTr("Playlists"), favorites: qsTr("Favorites"), stats: qsTr("Stats"), year: qsTr("Year in review"), downloads: qsTr("Downloads"), settings: qsTr("Settings"), health: qsTr("Library health"), match: qsTr("Match on MusicBrainz"), compare: qsTr("Compare libraries"), shortcuts: qsTr("Keyboard shortcuts")})
 
     function resetSearch() {
         searchOpen = false
@@ -782,7 +784,7 @@ ApplicationWindow {
                 topMargin: 12
                 bottom: parent.bottom
             }
-            currentIndex: win.inDetail ? (win.route.type === "top" ? 7 : 4) : win.section === "favorites" ? 5 : win.section === "stats" ? 6 : win.section === "year" ? 13 : win.section === "home" ? 8 : win.section === "downloads" ? 9 : win.section === "settings" ? 10 : win.section === "health" ? 11 : win.section === "shortcuts" ? 12 : win.section === "match" ? 14 : ["songs", "albums", "artists", "playlists"].indexOf(win.section)
+            currentIndex: win.inDetail ? (win.route.type === "top" ? 7 : 4) : win.section === "favorites" ? 5 : win.section === "stats" ? 6 : win.section === "year" ? 13 : win.section === "home" ? 8 : win.section === "downloads" ? 9 : win.section === "settings" ? 10 : win.section === "health" ? 11 : win.section === "shortcuts" ? 12 : win.section === "match" ? 14 : win.section === "compare" ? 15 : ["songs", "albums", "artists", "playlists"].indexOf(win.section)
 
             SongsPage {
                 id: songsPage
@@ -851,6 +853,11 @@ ApplicationWindow {
             MatchPage {
                 id: matchPage
                 objectName: "matchPage"
+                app: win
+            }
+            ComparePage {
+                id: comparePage
+                objectName: "comparePage"
                 app: win
             }
         }

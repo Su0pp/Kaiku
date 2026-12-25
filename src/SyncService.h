@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SyncCompare.h"
 #include "SyncMerge.h"
 
 #include <QElapsedTimer>
@@ -29,6 +30,8 @@ class SyncSession;
 //              that breaks anywhere leaves both sides in a state the next sync can carry on from.
 //
 // Music files are not synced, but can be sent from one to the other (SyncTransfer), over the same kind of connection.
+//
+// Two libraries can also be compared (SyncCompare): both send the list of their songs, nothing else.
 //
 // Automatic syncs start when a paired device answers with a revision that was not there after the last sync.
 class SyncService : public QObject
@@ -75,6 +78,14 @@ public:
     void setMusicFolder(const QString &folder);
     // Sends songs with their lyrics files and covers. What the other device has already is left out.
     Q_INVOKABLE void sendMusic(const QString &deviceId, const QVariantList &trackIds);
+    // Asks the other device for songs of its library (its ids). The connection goes from here to there, like everything
+    // else this device asks for, so it works behind a firewall that lets nothing in.
+    void getMusic(const QString &deviceId, const QVector<qint64> &theirIds);
+    struct SongPair { qint64 mine = 0, theirs = 0; };
+    // Lyrics files only, for songs both have: `there` from this device to the other, `here` the other way.
+    void fillLyrics(const QString &deviceId, const QVector<SongPair> &there, const QVector<SongPair> &here);
+    // Ends with compared() or compareFailed().
+    void compareWith(const QString &deviceId);
     Q_INVOKABLE void stopTransfer();
     // The spellings corrected by hand are the lyrics' business, not the library's: how to get and change them.
     struct Spellings {
@@ -104,6 +115,8 @@ public:
 
 signals:
     void changed();
+    void compared(const QString &deviceId, const QVector<CompareSong> &mine, const QVector<CompareSong> &theirs);
+    void compareFailed(const QString &deviceId, const QString &message);
     void transferChanged();
     // it begins to arrive, or is about to leave
     void transferStarted(const QString &name, bool sending, int songs);
@@ -138,11 +151,15 @@ private:
         QString revision;
         qint64 at = 0;
         bool music = false; // its Kaiku can be sent music
+        bool compare = false; // and compared with, and asked for music
     };
-    struct Job { // music to send
+    struct Job { // music to send or to get
         QString id;
-        QVector<qint64> tracks;
+        QVector<qint64> tracks;     // ids of the side that sends
         int tries = 0;
+        bool get = false;
+        bool lyricsOnly = false;
+        QVector<qint64> partners;   // lyricsOnly: ids of the side that receives
     };
 
     void start();
@@ -155,7 +172,11 @@ private:
     QString revision();
     SyncState state() const;
     bool apply(const SyncChanges &c, SyncMerge::Made *made);
+    // a reason why nothing can be done with this device now, or empty
+    QString notNow(const QString &deviceId, bool compare);
+    void addJobs(const QVector<Job> &jobs);
     void startJob();
+    void startCompare();
     void transferMoved(bool now);
     void maybeSync(const QString &id);
     void connectTo(const QString &id, const QString &mode, bool asked);
@@ -180,7 +201,9 @@ private:
     QTcpServer *m_server = nullptr;
     SyncSession *m_session = nullptr; // one at a time
     Spellings m_spellings;
-    Job m_job;
+    QVector<Job> m_jobs; // one after the other
+    QString m_compareId;
+    int m_compareTries = 0;
     QString m_musicFolder;
     QVariantMap m_transfer;
     QTimer m_transferTimer;

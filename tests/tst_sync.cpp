@@ -7,6 +7,8 @@
 #include "SyncMerge.h"
 #include "SyncService.h"
 #include "SyncTransfer.h"
+#include "SyncCompare.h"
+#include "LibraryCompare.h"
 #include "TagWriter.h"
 #include "TrackModel.h"
 
@@ -835,6 +837,178 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(synced.size() + failed.size() + failedPhone.size() > 1, 20000);
         QVERIFY2(failed.isEmpty() && failedPhone.isEmpty(), qPrintable(why()));
         QCOMPARE(p.a->playlists()->count(), 3001);
+    }
+
+    void compare_findsWhatIsMissing()
+    {
+        const auto song = [](qint64 id, const char *path, const char *title, const char *artist, const char *album, qint64 ms, bool lyrics = false) {
+            CompareSong s;
+            s.track.id = id;
+            s.track.path = QString::fromUtf8(path);
+            s.track.title = QString::fromUtf8(title);
+            s.track.artist = QString::fromUtf8(artist);
+            s.track.album = QString::fromUtf8(album);
+            s.track.durationMs = ms;
+            s.lyrics = lyrics;
+            return s;
+        };
+        const QVector<CompareSong> mine{
+            song(1, "/A/X/01 - One.flac", "One", "A", "X", 200000, true),
+            song(2, "/A/X/02 - Two.flac", "Two", "A", "X", 180000),
+            song(3, "/A/X/03 - Three.flac", "Three", "A", "X", 100000),
+            song(4, "/B/Y/01 - Intro.flac", "Intro", "B", "Y", 60000),
+            song(5, "/C/Z/Song.flac", "Bjork (Remastered 2011)", "C", "Z", 240000),
+            song(6, "/A/X/One again.flac", "One", "A", "Best of", 200000)};
+        const QVector<CompareSong> theirs{
+            song(101, "/Music/A/X/01 One.opus", "one", "A", "X", 200900),          // converted: other name, same tags
+            song(102, "/A/X/02 - Two.flac", "Two (typo)", "A", "X", 180000, true), // same place, other title
+            song(103, "/D/01 - Intro.flac", "Intro", "D", "Q", 200000),            // another song, same file name
+            song(104, "/elsewhere/s.mp3", "Björk", "Somebody", "?", 241000)};      // maybe number 5
+        const auto r = SyncCompare::compare(mine, SyncCompare::fromJson(SyncCompare::toJson(theirs)));
+        const auto ids = [](const auto &v) {
+            QVector<qint64> out;
+            for (const auto &x : v)
+                out << x.track.id;
+            return out;
+        };
+        QCOMPARE(r.shared, 2);
+        QCOMPARE(ids(r.there), (Ids{3, 4, 5, 6}));
+        QCOMPARE(ids(r.here), (Ids{103, 104}));
+        QVERIFY(!r.there.at(0).maybe() && !r.there.at(1).maybe());
+        QCOMPARE(r.there.at(2).like.id, qint64(104));
+        QCOMPARE(r.there.at(3).like.id, qint64(101)); // on another album
+        QCOMPARE(r.here.at(1).like.id, qint64(5));
+        QCOMPARE(ids(r.lyricsThere), (Ids{1}));
+        QCOMPARE(r.lyricsThere.at(0).theirs, qint64(101));
+        QCOMPARE(ids(r.lyricsHere), (Ids{2}));
+        // the same seen from the other side
+        const auto x = SyncCompare::compare(theirs, mine);
+        QCOMPARE(ids(x.there), ids(r.here));
+        QCOMPARE(ids(x.here), ids(r.there));
+        // two copies on one side of one on the other: nothing is missing
+        const QVector<CompareSong> twice{mine.at(1), song(9, "/copy/A/X/02 - Two.flac", "Two", "A", "X", 180000)};
+        const auto y = SyncCompare::compare(twice, {song(102, "/A/X/02 - Two.flac", "Two", "A", "X", 180000)});
+        QVERIFY(y.there.isEmpty() && y.here.isEmpty());
+
+        QCOMPARE(SyncCompare::loose(QStringLiteral("Sóng! (Live) feat. X")), QStringLiteral("song"));
+        QCOMPARE(SyncCompare::loose(QStringLiteral("(untitled)")), QStringLiteral("untitled"));
+        QCOMPARE(SyncCompare::loose(QString::fromUtf8("夜に駆ける")), SyncCompare::loose(QString::fromUtf8("夜に駆ける [MV]")));
+
+        // a big library
+        QVector<CompareSong> a, b;
+        for (int i = 1; i <= 8000; ++i) {
+            const QByteArray n = QByteArray::number(i), album = QByteArray::number(i / 12);
+            const auto s = song(i, "/Artist " + album + "/Album " + album + "/" + n + ".flac", "Song " + n, "Artist " + album, "Album " + album, 100000 + i * 17 % 200000);
+            a << s;
+            if (i % 3)
+                b << s;
+        }
+        QElapsedTimer t;
+        t.start();
+        const auto big = SyncCompare::compare(a, b);
+        qInfo("8000 and %d songs compared in %d ms", int(b.size()), int(t.elapsed()));
+        QCOMPARE(int(big.there.size()), 2666);
+        QVERIFY(big.here.isEmpty());
+    }
+
+    void service_comparesAndCopiesBothWays()
+    {
+        Pair p;
+        makePair(p, QStringLiteral("compare"));
+        if (QTest::currentTestFailed()) return;
+        const auto put = [](const QString &path, const QByteArray &bytes) {
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+        };
+        const auto lrcOf = [](const QString &song) { return song.left(song.lastIndexOf(QLatin1Char('.'))) + QStringLiteral(".lrc"); };
+        // two songs that are on both, without lyrics: one gets them on the computer, one on the phone
+        QVector<Track> both;
+        for (const Track &t : p.a->tracks()->allTracks())
+            if (idOf(*p.b, t.title) && !t.title.isEmpty() && QDir(QFileInfo(t.path).path()).entryList({QFileInfo(t.path).completeBaseName() + QStringLiteral(".*")}, QDir::Files).size() == 1)
+                both << t;
+        QVERIFY(both.size() >= 2);
+        const QString phoneOne = p.b->trackById(idOf(*p.b, both.at(1).title)).path, phoneZero = p.b->trackById(idOf(*p.b, both.at(0).title)).path;
+        QVERIFY(put(lrcOf(both.at(0).path), "[00:00.10]from the computer\n"));
+        QVERIFY(put(lrcOf(phoneOne), "[00:00.10]from the phone\n"));
+
+        LibraryCompare c(p.a.get(), p.pc.get(), p.dirA), d(p.b.get(), p.phone.get(), p.dirB);
+        c.open(p.phone->deviceId());
+        QVERIFY(!c.busy() && !c.ready() && !c.message().isEmpty()); // not paired
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        p.pc->showCode();
+        p.phone->pair(p.pc->deviceId(), p.pc->code());
+        QTRY_VERIFY(p.pc->hasPaired() && p.phone->hasPaired());
+
+        c.open(p.phone->deviceId());
+        QVERIFY(c.busy());
+        QTRY_VERIFY_WITH_TIMEOUT(c.ready() && !c.busy(), 20000);
+        QCOMPARE(c.deviceName(), QStringLiteral("My phone"));
+        QCOMPARE(c.shared(), p.b->tracks()->totalCount());
+        QCOMPARE(c.thereSongs(), 1);
+        QCOMPARE(c.hereSongs(), 0);
+        QCOMPARE(c.lyricsThere(), 1);
+        QCOMPARE(c.lyricsHere(), 1);
+        const auto text = [](const LibraryCompare &m, int row, LibraryCompare::Role role) { return m.data(m.index(row), role); };
+        QCOMPARE(c.rowCount(), 1);
+        c.toggleOpen(0);
+        QCOMPARE(c.rowCount(), 2);
+        const QString missing = text(c, 1, LibraryCompare::TitleRole).toString();
+        QVERIFY(!idOf(*p.b, missing) && idOf(*p.a, missing));
+
+        // the lyrics, both ways with one press
+        QSignalSpy pcDone(p.pc.get(), &SyncService::transferFinished);
+        c.setSide(QStringLiteral("lyrics"));
+        QCOMPARE(c.rowCount(), 4);
+        c.fillLyrics();
+        QTRY_COMPARE_WITH_TIMEOUT(pcDone.size(), 2, 20000);
+        QCOMPARE(pcDone.at(0).at(3).toString(), QStringLiteral("1 lyrics file"));
+        QCOMPARE(pcDone.at(1).at(3).toString(), QStringLiteral("1 lyrics file"));
+        QVERIFY(pcDone.at(0).at(1).toBool() && !pcDone.at(1).at(1).toBool());
+        QVERIFY(QFile::exists(lrcOf(phoneZero)) && QFile::exists(lrcOf(both.at(1).path)));
+        QTRY_VERIFY_WITH_TIMEOUT(c.lyricsThere() == 0 && c.lyricsHere() == 0, 20000); // compared again by itself
+        QCOMPARE(c.thereSongs(), 1); // no songs went with them
+
+        // the phone asks for the song it lacks
+        d.open(p.pc->deviceId());
+        QTRY_VERIFY_WITH_TIMEOUT(d.ready() && !d.busy(), 20000);
+        QCOMPARE(d.hereSongs(), 1);
+        QCOMPARE(d.thereSongs(), 0);
+        d.setSide(QStringLiteral("here"));
+        // hidden: not counted, not picked, still hidden next time
+        d.togglePicked(0);
+        QCOMPARE(d.picked(), 1);
+        QVERIFY(d.pickedBytes() > 0);
+        d.toggleHidden(0);
+        QVERIFY(d.picked() == 0 && d.hereSongs() == 0 && d.hiddenAlbums() == 1 && d.rowCount() == 0);
+        d.close();
+        d.open(p.pc->deviceId());
+        QTRY_VERIFY_WITH_TIMEOUT(d.ready() && !d.busy(), 20000);
+        d.setSide(QStringLiteral("here"));
+        QCOMPARE(d.hereSongs(), 0);
+        d.setShowHidden(true);
+        QCOMPARE(d.rowCount(), 1);
+        d.toggleHidden(0);
+        QVERIFY(!d.showHidden() && d.hereSongs() == 1 && d.rowCount() == 1);
+        d.pickAll(true);
+        QCOMPARE(d.picked(), 1);
+        QSignalSpy phoneDone(p.phone.get(), &SyncService::transferFinished);
+        d.copyPicked();
+        QTRY_COMPARE_WITH_TIMEOUT(phoneDone.size(), 1, 20000);
+        QVERIFY2(phoneDone.at(0).at(2).toBool() && !phoneDone.at(0).at(1).toBool(), qPrintable(phoneDone.at(0).at(3).toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(idOf(*p.b, missing), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(d.hereSongs() == 0 && !d.busy(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(c.thereSongs() == 0 && !c.busy(), 20000); // the other page follows
+
+        // songs that went away meanwhile, and a device that is gone
+        p.phone->getMusic(p.pc->deviceId(), {999999});
+        QTRY_COMPARE_WITH_TIMEOUT(phoneDone.size(), 2, 20000);
+        QCOMPARE(phoneDone.at(1).at(3).toString(), QStringLiteral("These songs are not there any more"));
+        p.phone->setEnabled(false);
+        c.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!c.busy() && !c.message().isEmpty(), 25000);
+        QVERIFY(c.ready()); // what was found before can still be looked at
     }
 
     void transfer_pathsStayInTheFolder()

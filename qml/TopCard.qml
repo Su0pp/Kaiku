@@ -172,23 +172,29 @@ Rectangle {
             }
         }
 
-        Repeater {
-            model: Math.max(0, Math.min(root.rows.length, root.shown) - 1)
+        Column { // (not straight in the layout: rows that change while hidden can crash it, Qt 6.4)
+            Layout.fillWidth: true
+            visible: topRows.count > 0
+            spacing: 8
+            Repeater {
+                id: topRows
+                model: Math.max(0, Math.min(root.rows.length, root.shown) - 1)
 
-            delegate: StatsRow {
-                required property int index
-                readonly property var row: root.rows[index + 1]
-                objectName: "topRow_" + root.kind
-                Layout.fillWidth: true
-                rank: index + 2
-                coverTrackId: row.coverTrackId || 0
-                artist: root.kind === "artists" ? row.key || "" : ""
-                title: row.title
-                subtitle: row.subtitle
-                plays: row.plays
-                coverRounding: root.rounding
-                fallbackIcon: root.fallbackIcon
-                onClicked: root.rowClicked(index + 1)
+                delegate: StatsRow {
+                    required property int index
+                    readonly property var row: root.rows[index + 1]
+                    objectName: "topRow_" + root.kind
+                    width: parent ? parent.width : 0
+                    rank: index + 2
+                    coverTrackId: row.coverTrackId || 0
+                    artist: root.kind === "artists" ? row.key || "" : ""
+                    title: row.title
+                    subtitle: row.subtitle
+                    plays: row.plays
+                    coverRounding: root.rounding
+                    fallbackIcon: root.fallbackIcon
+                    onClicked: root.rowClicked(index + 1)
+                }
             }
         }
 

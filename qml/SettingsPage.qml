@@ -38,34 +38,40 @@ Item {
                         color: Theme.text
                         font.pixelSize: 15
                     }
-                    Repeater {
-                        model: library.folders
-                        delegate: RowLayout {
-                            id: folderRow
-                            required property int index
-                            required property string modelData
-                            Layout.fillWidth: true
-                            spacing: 10
-                            Icon {
-                                name: "folder"
-                                size: 20
-                                color: Theme.textDim
-                            }
-                            Label {
-                                objectName: "settingsFolder"
-                                Layout.fillWidth: true
-                                text: library.shownPath(folderRow.modelData)
-                                color: Theme.textDim
-                                font.pixelSize: 13
-                                elide: Text.ElideMiddle
-                            }
-                            IconButton {
-                                objectName: "removeFolder"
-                                implicitWidth: 36
-                                implicitHeight: 36
-                                icon: "close"
-                                iconSize: 18
-                                onClicked: library.removeFolder(folderRow.modelData)
+                    Column { // (not straight in the layout: rows that change while hidden can crash it, Qt 6.4)
+                        Layout.fillWidth: true
+                        visible: folderRows.count > 0
+                        spacing: 6
+                        Repeater {
+                            id: folderRows
+                            model: library.folders
+                            delegate: RowLayout {
+                                id: folderRow
+                                required property int index
+                                required property string modelData
+                                width: parent ? parent.width : 0
+                                spacing: 10
+                                Icon {
+                                    name: "folder"
+                                    size: 20
+                                    color: Theme.textDim
+                                }
+                                Label {
+                                    objectName: "settingsFolder"
+                                    Layout.fillWidth: true
+                                    text: library.shownPath(folderRow.modelData)
+                                    color: Theme.textDim
+                                    font.pixelSize: 13
+                                    elide: Text.ElideMiddle
+                                }
+                                IconButton {
+                                    objectName: "removeFolder"
+                                    implicitWidth: 36
+                                    implicitHeight: 36
+                                    icon: "close"
+                                    iconSize: 18
+                                    onClicked: library.removeFolder(folderRow.modelData)
+                                }
                             }
                         }
                     }

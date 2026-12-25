@@ -30,8 +30,6 @@ QString lyricsEnding(const QString &file)
     return {};
 }
 
-QString norm(const QString &s) { return s.simplified().toCaseFolded(); }
-
 } // namespace
 
 SyncTransfer::SyncTransfer(Library *library, Wire wire, bool sending, QObject *parent)
@@ -78,8 +76,12 @@ QString SyncTransfer::safePath(const QString &path)
 
 // ---- the sender -----------------------------------------------------------
 
-void SyncTransfer::offer(const QVector<qint64> &trackIds)
+void SyncTransfer::offer(const QVector<qint64> &trackIds, bool lyricsOnly, const QVector<qint64> &partners)
 {
+    if (m_offered || m_over)
+        return;
+    m_offered = true;
+    m_lyricsOnly = lyricsOnly;
     QJsonArray items;
     QSet<qint64> seen;
     QSet<QString> folders;
@@ -89,7 +91,8 @@ void SyncTransfer::offer(const QVector<qint64> &trackIds)
         m_items.append(i);
         items.append(o);
     };
-    for (qint64 id : trackIds) {
+    for (int n = 0; n < trackIds.size(); ++n) {
+        const qint64 id = trackIds.at(n);
         const Track t = m_library->trackById(id);
         const QFileInfo file(t.path);
         if (seen.contains(id) || !t.isValid() || !file.isFile() || file.size() == 0)
@@ -100,14 +103,15 @@ void SyncTransfer::offer(const QVector<qint64> &trackIds)
         const int song = int(m_items.size());
         add({QStringLiteral("song"), t.path, {}, t.displayTitle(), file.size(), -1},
             {{QStringLiteral("path"), path}, {QStringLiteral("title"), t.title}, {QStringLiteral("artist"), t.artist},
-             {QStringLiteral("album"), t.album}, {QStringLiteral("ms"), double(t.durationMs)}});
+             {QStringLiteral("album"), t.album}, {QStringLiteral("ms"), double(t.durationMs)},
+             {QStringLiteral("yours"), double(partners.value(n))}});
         for (const QString &lyrics : {LyricsText::lyricsfilePath(t.path), LyricsText::sidecarPath(t.path)}) {
             const qint64 size = lyrics.isEmpty() ? 0 : QFileInfo(lyrics).size();
             if (size > 0 && size < kMaxSide)
                 add({QStringLiteral("lyrics"), lyrics, {}, t.displayTitle(), size, song},
                     {{QStringLiteral("path"), dir + QFileInfo(lyrics).fileName()}, {QStringLiteral("song"), song}});
         }
-        if (!folders.contains(file.path())) {
+        if (!lyricsOnly && !folders.contains(file.path())) {
             folders.insert(file.path());
             const QString cover = TagReader::folderCover(t.path);
             const qint64 size = cover.isEmpty() ? 0 : QFileInfo(cover).size();
@@ -118,10 +122,11 @@ void SyncTransfer::offer(const QVector<qint64> &trackIds)
         ++m_songs;
     }
     if (m_songs == 0) {
+        m_wire.say({}, "gone");
         finish(false, tr("These songs are not there any more"));
         return;
     }
-    m_wire.say({{QStringLiteral("items"), items}}, "offer");
+    m_wire.say({{QStringLiteral("items"), items}, {QStringLiteral("lyricsOnly"), lyricsOnly}}, "offer");
 }
 
 void SyncTransfer::more()
@@ -194,7 +199,8 @@ void SyncTransfer::answer(const QJsonObject &o)
         no("folder", tr("Music cannot be saved to %1").arg(m_folder));
         return;
     }
-    const TrackMatcher matcher(m_library->tracks()->allTracks());
+    m_lyricsOnly = o.value(QStringLiteral("lyricsOnly")).toBool();
+    const SongFinder finder(m_library->tracks()->allTracks());
     QSet<QString> taken;                 // file names given out in here
     QSet<QString> folders;               // where a new song goes
     QHash<int, QString> songAt;          // offered song -> its file on this device, new or not
@@ -209,12 +215,16 @@ void SyncTransfer::answer(const QJsonObject &o)
         const QString place = m_folder + QLatin1Char('/') + path;
         if (item.kind == QLatin1String("song") && want && TagReader::supportedExtensions().contains(QFileInfo(path).suffix().toLower())) {
             const qint64 ms = num(x.value(QStringLiteral("ms")));
-            const Track have = m_library->trackById(matcher.find(path, item.title, x.value(QStringLiteral("artist")).toString(),
-                                                                 x.value(QStringLiteral("album")).toString(), ms));
-            // (the same file name alone, "01 - Intro.flac", does not make it the same song)
-            const bool sameLength = ms <= 0 || have.durationMs <= 0 || qAbs(ms - have.durationMs) <= 3000;
-            if (have.isValid() && sameLength
-                && (norm(have.title) == norm(item.title) || have.path.endsWith(QLatin1Char('/') + path, Qt::CaseInsensitive))) {
+            Track have;
+            if (const qint64 yours = num(x.value(QStringLiteral("yours"))))
+                have = m_library->trackById(yours); // (it has been compared: this very song)
+            if (!have.isValid())
+                have = finder.find(path, item.title, x.value(QStringLiteral("artist")).toString(), x.value(QStringLiteral("album")).toString(), ms);
+            if (m_lyricsOnly) {
+                want = false;
+                if (have.isValid())
+                    songAt.insert(i, have.path);
+            } else if (have.isValid()) {
                 ++m_had;
                 want = false;
                 songAt.insert(i, have.path);
@@ -369,6 +379,8 @@ void SyncTransfer::message(const QJsonObject &o)
         m_songsDone = o.value(QStringLiteral("songs")).toInt();
         m_lyricsDone = o.value(QStringLiteral("lyrics")).toInt();
         finish(true, summary());
+    } else if (!m_sending && t == QLatin1String("gone")) {
+        finish(false, tr("These songs are not there any more"));
     } else if (!m_sending && t == QLatin1String("offer") && !m_answered) {
         answer(o);
     } else if (!m_sending && t == QLatin1String("file")) {
@@ -398,6 +410,8 @@ QVariantMap SyncTransfer::progress() const
 QString SyncTransfer::summary() const
 {
     const auto songs = [](int n) { return n == 1 ? tr("1 song") : tr("%1 songs").arg(n); };
+    if (m_lyricsOnly)
+        return m_lyricsDone == 0 ? tr("No new lyrics") : m_lyricsDone == 1 ? tr("1 lyrics file") : tr("%1 lyrics files").arg(m_lyricsDone);
     if (m_songsDone == 0 && m_lyricsDone > 0)
         return m_lyricsDone == 1 ? tr("The songs were there already, 1 lyrics file is new")
                                  : tr("The songs were there already, %1 lyrics files are new").arg(m_lyricsDone);

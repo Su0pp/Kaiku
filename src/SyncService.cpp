@@ -3,6 +3,7 @@
 #include "Library.h"
 #include "SyncChannel.h"
 #include "SyncTransfer.h"
+#include "TrackModel.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -16,6 +17,8 @@
 #include <QSysInfo>
 #include <QTcpSocket>
 #include <QUuid>
+#include <QFutureWatcher>
+#include <QtConcurrent>
 #include <QtEndian>
 #include <algorithm>
 
@@ -142,7 +145,7 @@ public:
         connect(socket, &QTcpSocket::readyRead, this, [this] { read(); });
         connect(socket, &QTcpSocket::connected, this, [this] { greet(); });
         connect(socket, &QTcpSocket::bytesWritten, this, [this] {
-            if (!m_transfer || !m_outgoing)
+            if (!m_transfer || !sends())
                 return;
             m_silence.start(); // (the other side takes it, if only silently)
             m_transfer->more();
@@ -169,6 +172,10 @@ public:
         end(End::Retry, QString());
     }
 
+    bool moves() const { return m_mode == QLatin1String("send") || m_mode == QLatin1String("get"); }
+    // Does the music go from here to there?
+    bool sends() const { return (m_mode == QLatin1String("send")) == m_outgoing; }
+
     // Stopped by hand on this side.
     void stopTransfer()
     {
@@ -178,8 +185,9 @@ public:
     }
 
     QString m_peerId, m_peerName, m_mode, m_message, m_codeTyped;
-    SyncTransfer *m_transfer = nullptr; // mode "send"
-    QVector<qint64> m_tracks;           // to send
+    SyncTransfer *m_transfer = nullptr; // modes "send" and "get"
+    SyncService::Job m_job;             // outgoing "send" and "get"
+    QVector<CompareSong> m_mine, m_theirs; // mode "compare"
     bool m_asked = false;
     bool m_outgoing;
     bool m_greeted = false; // the other side has answered
@@ -267,8 +275,10 @@ private:
             const QJsonObject o = QJsonDocument::fromJson(qUncompress(plain)).object();
             if (m_mode == QLatin1String("pair"))
                 pairing(o);
-            else if (m_mode == QLatin1String("send"))
+            else if (moves())
                 sending(o);
+            else if (m_mode == QLatin1String("compare"))
+                comparing(o);
             else
                 syncing(o);
         } else {
@@ -425,29 +435,96 @@ private:
                                           {[this](const QJsonObject &x, const char *what) { say(x, what); },
                                            [this](const QByteArray &bytes) { write('F', m_channel.sealData(bytes)); },
                                            [this] { return m_socket->bytesToWrite(); }},
-                                          m_outgoing, this);
+                                          sends(), this);
             connect(m_transfer, &SyncTransfer::progressed, this, [this] { m_s->transferMoved(false); });
             connect(m_transfer, &SyncTransfer::finished, this, [this](bool ok, const QString &message) {
                 m_socket->flush();
                 end(ok ? End::Ok : End::Failed, message);
             });
-            if (m_outgoing) {
-                m_transfer->offer(m_tracks);
-            } else {
+            if (!sends()) {
                 // what does not fit waits at the sender, not in this device's memory
                 m_socket->setReadBufferSize(4 * 1024 * 1024);
                 m_transfer->setFolder(m_s->musicFolder());
-                say({}, "hi");
             }
+            if (!m_outgoing)
+                say({}, "hi");
+            else if (sends())
+                m_transfer->offer(m_job.tracks, m_job.lyricsOnly, m_job.partners);
+            else
+                say({{QStringLiteral("songs"), numbers(m_job.tracks)}, {QStringLiteral("lyricsOnly"), m_job.lyricsOnly},
+                     {QStringLiteral("partners"), numbers(m_job.partners)}}, "please");
+        } else if (o.value(QStringLiteral("t")).toString() == QLatin1String("please")) {
+            if (m_transfer && !m_outgoing && sends())
+                m_transfer->offer(numbersFrom(o.value(QStringLiteral("songs"))), o.value(QStringLiteral("lyricsOnly")).toBool(),
+                                  numbersFrom(o.value(QStringLiteral("partners"))));
         } else if (m_transfer) {
             const bool began = m_transfer->progress().value(QStringLiteral("started")).toBool();
             m_transfer->message(o);
             const QVariantMap now = m_over ? QVariantMap() : m_transfer->progress();
             if (!began && now.value(QStringLiteral("started")).toBool() && now.value(QStringLiteral("songs")).toInt() > 0) {
                 m_s->transferMoved(true);
-                emit m_s->transferStarted(m_peerName, m_outgoing, now.value(QStringLiteral("songs")).toInt());
+                emit m_s->transferStarted(m_peerName, sends(), now.value(QStringLiteral("songs")).toInt());
             }
         }
+    }
+
+    static QJsonArray numbers(const QVector<qint64> &v)
+    {
+        QJsonArray a;
+        for (qint64 n : v)
+            a.append(double(n));
+        return a;
+    }
+
+    static QVector<qint64> numbersFrom(const QJsonValue &v)
+    {
+        QVector<qint64> out;
+        for (const QJsonValue &n : v.toArray())
+            out.append(qint64(n.toDouble()));
+        return out;
+    }
+
+    // ---- comparing ---------------------------------------------------------
+
+    void comparing(const QJsonObject &o)
+    {
+        const QString t = o.value(QStringLiteral("t")).toString();
+        if (t == QLatin1String("hi") && !m_listing) {
+            m_listing = true;
+            if (!m_outgoing)
+                say({}, "hi");
+            // (looking for the lyrics files takes a moment, on a phone's storage above all)
+            auto *w = new QFutureWatcher<QVector<CompareSong>>(this);
+            connect(w, &QFutureWatcher<QVector<CompareSong>>::finished, this, [this, w] {
+                w->deleteLater();
+                if (m_over)
+                    return;
+                m_mine = w->result();
+                m_listed = true;
+                if (!m_outgoing)
+                    say({{QStringLiteral("songs"), SyncCompare::toJson(m_mine)}}, "songs");
+                compareEnd();
+            });
+            QVector<QPair<Track, QString>> songs; // with the path the other device gets to see
+            for (const Track &x : m_s->m_library->tracks()->allTracks())
+                songs.append({x, m_s->m_library->pathInLibrary(x.path)});
+            w->setFuture(QtConcurrent::run([songs] { return SyncCompare::list(songs); }));
+        } else if (t == QLatin1String("songs") && m_outgoing && !m_gotList) {
+            m_theirs = SyncCompare::fromJson(o.value(QStringLiteral("songs")).toArray());
+            m_gotList = true;
+            compareEnd();
+        } else if (t == QLatin1String("bye") && !m_outgoing) {
+            end(End::Ok, QString());
+        }
+    }
+
+    void compareEnd()
+    {
+        if (!m_outgoing || !m_listed || !m_gotList)
+            return;
+        say({}, "bye");
+        m_socket->flush();
+        end(End::Ok, QString());
     }
 
     // ---- syncing -----------------------------------------------------------
@@ -570,6 +647,7 @@ private:
     bool m_trusted = false; // something sealed with the right key has arrived
     bool m_merging = false;
     bool m_over = false;
+    bool m_listing = false, m_listed = false, m_gotList = false; // comparing
     QString m_sentRevision;
     SyncMerge::Result m_merged;
     QJsonObject m_got, m_sent;
@@ -745,7 +823,9 @@ void SyncService::stop()
     m_code.clear();
     m_pairingWith.clear();
     m_session = nullptr;
-    m_job = {};
+    m_jobs.clear();
+    if (!m_compareId.isEmpty())
+        emit compareFailed(std::exchange(m_compareId, QString()), tr("Sync is turned off"));
     m_transferTimer.stop();
     m_transfer.clear();
     emit transferChanged();
@@ -849,6 +929,7 @@ void SyncService::send(const char *what, const QHostAddress &to, quint16 port)
                         {QStringLiteral("name"), m_name},
                         {QStringLiteral("port"), int(m_server->serverPort())},
                         {QStringLiteral("music"), true},
+                        {QStringLiteral("compare"), true},
                         {QStringLiteral("revision"), m_peers.isEmpty() ? QString() : revision()}};
     m_udp->writeDatagram(json(o), to, port);
 }
@@ -911,6 +992,7 @@ void SyncService::readDatagrams()
         s.revision = o.value(QStringLiteral("revision")).toString();
         s.at = nowMs();
         s.music = o.value(QStringLiteral("music")).toBool();
+        s.compare = o.value(QStringLiteral("compare")).toBool();
         m_seen.insert(id, s);
         if (peer(id)) {
             // the one that asked goes first; this side only if nothing came of that
@@ -941,8 +1023,8 @@ void SyncService::connectTo(const QString &id, const QString &mode, bool asked)
     m_session = new SyncSession(this, new QTcpSocket, true);
     m_session->m_asked = asked;
     m_session->m_codeTyped = m_codeTyped;
-    if (mode == QLatin1String("send"))
-        m_session->m_tracks = m_job.tracks;
+    if ((mode == QLatin1String("send") || mode == QLatin1String("get")) && !m_jobs.isEmpty())
+        m_session->m_job = m_jobs.first();
     m_session->m_peerName = s.name;
     m_session->call(id, mode, s.address, s.tcpPort);
     emit changed();
@@ -975,24 +1057,41 @@ void SyncService::finished(SyncSession *s)
         } else if (s->m_outgoing) {
             emit pairingFailed(s->m_message);
         }
-    } else if (s->m_mode == QLatin1String("send")) {
-        const bool sender = s->m_outgoing;
-        const int came = s->m_transfer && !sender ? s->m_transfer->newSongs() : 0;
+    } else if (s->m_mode == QLatin1String("compare")) {
+        if (s->m_outgoing && m_compareId == s->m_peerId) {
+            if (s->m_result == SyncSession::End::Retry && ++m_compareTries < 12) {
+                QTimer::singleShot(1500, this, &SyncService::startCompare); // it is looking through its folders
+            } else {
+                const QString id = std::exchange(m_compareId, QString());
+                if (ok)
+                    emit compared(id, s->m_mine, s->m_theirs);
+                else
+                    emit compareFailed(id, s->m_message);
+            }
+        }
+    } else if (s->moves()) {
+        const bool sender = s->sends();
+        const bool own = s->m_outgoing; // this device asked for it
+        const bool came = s->m_transfer && !sender && s->m_transfer->newSongs() > 0;
         m_transferTimer.stop();
         m_transfer.clear();
-        if (came > 0 || (ok && !sender))
+        if (came || (ok && !sender))
             m_library->rescan(); // finds the new songs; then the next sync brings their hearts and playlists
-        if (sender && s->m_result == SyncSession::End::Retry && ++m_job.tries < 10) {
+        if (own && s->m_result == SyncSession::End::Retry && !m_jobs.isEmpty() && ++m_jobs.first().tries < 10) {
             QTimer::singleShot(2500, this, &SyncService::startJob); // it is syncing or looking through its folders
         } else {
-            if (sender)
-                m_job = {};
+            if (own && ok && m_jobs.size() > 1) {
+                m_jobs.removeFirst();
+                QTimer::singleShot(300, this, &SyncService::startJob);
+            } else if (own) {
+                m_jobs.clear();
+            }
             QString text = s->m_message;
             const QVariantMap p = s->m_transfer ? s->m_transfer->progress() : QVariantMap();
             if (!ok && p.value(QStringLiteral("songsDone")).toInt() > 0 && !text.isEmpty())
                 text += QStringLiteral(". ") + tr("%1 of %2 songs are there; send them again for the rest")
                                                    .arg(p.value(QStringLiteral("songsDone")).toInt()).arg(p.value(QStringLiteral("songs")).toInt());
-            if (!text.isEmpty() && (sender || s->m_transfer))
+            if (!text.isEmpty() && (own || s->m_transfer))
                 emit transferFinished(s->m_peerName, sender, ok, text);
         }
         emit transferChanged();
@@ -1086,8 +1185,7 @@ void SyncService::syncNow(const QString &deviceId)
 
 void SyncService::forget(const QString &deviceId)
 {
-    if (m_job.id == deviceId)
-        m_job = {};
+    m_jobs.removeIf([&](const Job &j) { return j.id == deviceId; });
     if (m_session && m_session->m_peerId == deviceId) {
         m_transfer.clear();
         delete m_session;
@@ -1140,11 +1238,11 @@ void SyncService::setMusicFolder(const QString &folder)
 QVariantMap SyncService::transfer() const
 {
     QVariantMap t = m_transfer;
-    t.insert(QStringLiteral("active"), !m_job.id.isEmpty() || !m_transfer.isEmpty());
-    if (m_transfer.isEmpty() && !m_job.id.isEmpty()) {
-        const auto p = std::find_if(m_peers.cbegin(), m_peers.cend(), [this](const Peer &x) { return x.id == m_job.id; });
+    t.insert(QStringLiteral("active"), !m_jobs.isEmpty() || !m_transfer.isEmpty());
+    if (m_transfer.isEmpty() && !m_jobs.isEmpty()) {
+        const auto p = std::find_if(m_peers.cbegin(), m_peers.cend(), [this](const Peer &x) { return x.id == m_jobs.first().id; });
         t.insert(QStringLiteral("waiting"), true);
-        t.insert(QStringLiteral("sending"), true);
+        t.insert(QStringLiteral("sending"), !m_jobs.first().get);
         t.insert(QStringLiteral("name"), p != m_peers.cend() ? p->name : QString());
     }
     return t;
@@ -1164,56 +1262,128 @@ void SyncService::transferMoved(bool now)
     emit transferChanged();
 }
 
-void SyncService::sendMusic(const QString &deviceId, const QVariantList &trackIds)
+QString SyncService::notNow(const QString &deviceId, bool compare)
 {
     const Peer *p = peer(deviceId);
-    if (!p || !m_enabled || trackIds.isEmpty())
-        return;
-    if (transfer().value(QStringLiteral("active")).toBool()) {
-        emit transferFinished(p->name, true, false, tr("Other music is still on its way"));
-        return;
-    }
+    if (!p || !m_enabled)
+        return tr("This device is not paired any more");
     const auto seen = m_seen.constFind(deviceId);
     if (seen == m_seen.cend() || nowMs() - seen->at >= kOnlineMs) {
         look(true);
-        emit transferFinished(p->name, true, false, tr("Not found yet. Open Kaiku on %1, in the same network").arg(p->name));
+        return tr("Not found yet. Open Kaiku on %1, in the same network").arg(p->name);
+    }
+    if (compare ? !seen->compare : !seen->music)
+        return tr("Kaiku on %1 is too old for this. Update it").arg(p->name);
+    return {};
+}
+
+void SyncService::addJobs(const QVector<Job> &jobs)
+{
+    if (jobs.isEmpty() || !peer(jobs.first().id) || !m_enabled)
+        return;
+    const Job &first = jobs.first();
+    QString no;
+    if (transfer().value(QStringLiteral("active")).toBool())
+        no = tr("Other music is still on its way");
+    else
+        no = notNow(first.id, first.get || first.lyricsOnly);
+    if (!no.isEmpty()) {
+        emit transferFinished(peer(first.id)->name, !first.get, false, no);
         return;
     }
-    if (!seen->music) {
-        emit transferFinished(p->name, true, false, tr("Kaiku on %1 is too old for this. Update it").arg(p->name));
-        return;
-    }
-    m_job.id = deviceId;
-    m_job.tries = 0;
-    m_job.tracks.clear();
-    for (const QVariant &v : trackIds)
-        m_job.tracks.append(v.toLongLong());
+    m_jobs = jobs;
     emit transferChanged();
     startJob();
 }
 
+void SyncService::sendMusic(const QString &deviceId, const QVariantList &trackIds)
+{
+    Job j;
+    j.id = deviceId;
+    for (const QVariant &v : trackIds)
+        j.tracks.append(v.toLongLong());
+    if (!j.tracks.isEmpty())
+        addJobs({j});
+}
+
+void SyncService::getMusic(const QString &deviceId, const QVector<qint64> &theirIds)
+{
+    Job j;
+    j.id = deviceId;
+    j.tracks = theirIds;
+    j.get = true;
+    if (!j.tracks.isEmpty())
+        addJobs({j});
+}
+
+void SyncService::fillLyrics(const QString &deviceId, const QVector<SongPair> &there, const QVector<SongPair> &here)
+{
+    QVector<Job> jobs;
+    for (const bool get : {false, true}) {
+        Job j;
+        j.id = deviceId;
+        j.get = get;
+        j.lyricsOnly = true;
+        for (const SongPair &p : get ? here : there) {
+            j.tracks.append(get ? p.theirs : p.mine);
+            j.partners.append(get ? p.mine : p.theirs);
+        }
+        if (!j.tracks.isEmpty())
+            jobs.append(j);
+    }
+    addJobs(jobs);
+}
+
 void SyncService::startJob()
 {
-    if (m_job.id.isEmpty() || !m_enabled)
+    if (m_jobs.isEmpty() || !m_enabled)
         return;
-    if (m_session) { // a sync is running: right after it
+    if (m_session || m_library->scanning()) { // right after it
         QTimer::singleShot(500, this, &SyncService::startJob);
         return;
     }
-    if (!peer(m_job.id)) {
-        m_job = {};
-        emit transferChanged();
-        return;
-    }
-    connectTo(m_job.id, QStringLiteral("send"), true);
+    const Job j = m_jobs.first();
+    connectTo(j.id, j.get ? QStringLiteral("get") : QStringLiteral("send"), true);
 }
 
 void SyncService::stopTransfer()
 {
-    m_job = {};
+    m_jobs.clear();
     if (m_session && m_session->m_transfer)
         m_session->stopTransfer(); // (tells the other side; finished() follows)
-    else if (m_session && m_session->m_mode == QLatin1String("send"))
+    else if (m_session && m_session->moves())
         m_session->giveWay();
     emit transferChanged();
+}
+
+void SyncService::compareWith(const QString &deviceId)
+{
+    if (!m_compareId.isEmpty()) {
+        if (m_compareId == deviceId)
+            return; // on its way
+        const QString old = std::exchange(m_compareId, QString());
+        emit compareFailed(old, QString());
+    }
+    if (const QString no = notNow(deviceId, true); !no.isEmpty()) {
+        emit compareFailed(deviceId, no);
+        return;
+    }
+    m_compareId = deviceId;
+    m_compareTries = 0;
+    startCompare();
+}
+
+void SyncService::startCompare()
+{
+    if (m_compareId.isEmpty() || !m_enabled)
+        return;
+    if (!peer(m_compareId)) {
+        emit compareFailed(std::exchange(m_compareId, QString()), tr("This device is not paired any more"));
+        return;
+    }
+    if (m_session || m_library->scanning()) {
+        QTimer::singleShot(500, this, &SyncService::startCompare);
+        return;
+    }
+    connectTo(m_compareId, QStringLiteral("compare"), true);
 }

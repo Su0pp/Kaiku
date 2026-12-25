@@ -60,7 +60,7 @@ SheetPopup {
             boundsBehavior: Flickable.StopAtBounds
             interactive: contentHeight > height
 
-            ColumnLayout {
+            Column { // (a layout can crash when its rows change while hidden, Qt 6.4)
                 id: names
                 width: listScroller.width
                 spacing: 0
@@ -72,7 +72,7 @@ SheetPopup {
                         required property string name
                         required property int trackCount
                         objectName: "pickerEntry"
-                        Layout.fillWidth: true
+                        width: names.width
                         icon: "playlist"
                         text: name
                         detail: trackCount

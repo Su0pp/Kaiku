@@ -87,3 +87,30 @@ private:
     QMultiHash<QString, Track> byName;
     QMultiHash<QString, Track> byTags;
 };
+
+// Is a song from another device in here? Stricter than TrackMatcher: the same file name alone ("01 - Intro.flac") does
+// not make it the same song. Used both to say what is missing and to decide what to take over, so that the two agree.
+class SongFinder
+{
+public:
+    explicit SongFinder(const QVector<Track> &all) : m_matcher(all)
+    {
+        for (const Track &t : all)
+            m_byId.insert(t.id, t);
+    }
+
+    // path: from the library folder on, "Artist/Album/01.flac"
+    Track find(const QString &path, const QString &title, const QString &artist, const QString &album, qint64 ms) const
+    {
+        const Track t = m_byId.value(m_matcher.find(path, title, artist, album, ms));
+        if (!t.isValid() || (ms > 0 && t.durationMs > 0 && qAbs(ms - t.durationMs) > 3000))
+            return {};
+        const bool sameTitle = t.title.simplified().toCaseFolded() == title.simplified().toCaseFolded();
+        const QString end = path.startsWith(QLatin1Char('/')) ? path : QLatin1Char('/') + path;
+        return sameTitle || t.path.endsWith(end, Qt::CaseInsensitive) ? t : Track();
+    }
+
+private:
+    TrackMatcher m_matcher;
+    QHash<qint64, Track> m_byId;
+};

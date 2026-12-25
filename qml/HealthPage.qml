@@ -73,151 +73,157 @@ Item {
                 text: coverFetcher.message
             }
 
-            Repeater {
-                model: root.total > 0 ? root.report : []
-                delegate: Rectangle {
-                    id: row
-                    required property var modelData
-                    readonly property bool pending: modelData.pending === true
-                    readonly property bool clean: modelData.count === 0 && !pending
-                    // is there a button (or a progress) for this line?
-                    readonly property bool hasActions: modelData.key === "no-lyrics" ? lyricsFetcher.status === "running" || (!clean && !pending)
-                                                       : modelData.key === "no-cover" ? coverFetcher.status === "running" || (!clean && !pending)
-                                                       : modelData.key === "unmatched" ? appSettings.musicBrainz && !clean
-                                                       : modelData.key === "duplicates" && !clean
-                    objectName: "healthRow_" + modelData.key
-                    Layout.fillWidth: true
-                    implicitHeight: textCol.implicitHeight + 28
-                    radius: Theme.radiusM
-                    color: !clean && rowHover.hovered ? Theme.cardHigh : Theme.card
+            Column { // (not straight in the layout: rows that change while hidden can crash it, Qt 6.4)
+                Layout.fillWidth: true
+                visible: reportRows.count > 0
+                spacing: 8
+                Repeater {
+                    id: reportRows
+                    model: root.total > 0 ? root.report : []
+                    delegate: Rectangle {
+                        id: row
+                        required property var modelData
+                        readonly property bool pending: modelData.pending === true
+                        readonly property bool clean: modelData.count === 0 && !pending
+                        // is there a button (or a progress) for this line?
+                        readonly property bool hasActions: modelData.key === "no-lyrics" ? lyricsFetcher.status === "running" || (!clean && !pending)
+                                                           : modelData.key === "no-cover" ? coverFetcher.status === "running" || (!clean && !pending)
+                                                           : modelData.key === "unmatched" ? appSettings.musicBrainz && !clean
+                                                           : modelData.key === "duplicates" && !clean
+                        objectName: "healthRow_" + modelData.key
+                        width: parent ? parent.width : 0
+                        implicitHeight: textCol.implicitHeight + 28
+                        radius: Theme.radiusM
+                        color: !clean && rowHover.hovered ? Theme.cardHigh : Theme.card
 
-                    RowLayout {
-                        id: mainRow
-                        anchors.fill: parent
-                        anchors.leftMargin: 18
-                        anchors.rightMargin: 18
-                        spacing: 16
-
-                        Icon {
-                            name: row.clean ? "check" : row.modelData.severity === "tags" ? "warning" : "note"
-                            size: 24
-                            color: row.clean ? Theme.primary : row.modelData.severity === "tags" ? Theme.error : Theme.textMuted
-                        }
-                        ColumnLayout {
-                            id: textCol
-                            Layout.fillWidth: true
-                            Layout.fillHeight: false // as high as its text, so that it sits in the middle
-                            Layout.alignment: Qt.AlignVCenter
-                            spacing: 2
-                            Label {
-                                objectName: "healthTitle_" + row.modelData.key
-                                Layout.fillWidth: true
-                                wrapMode: platform.isMobile ? Text.WordWrap : Text.NoWrap
-                                text: row.modelData.title
-                                color: Theme.text
-                                font.pixelSize: 16
-                                font.weight: Font.Medium
-                                elide: Text.ElideRight
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                visible: text.length > 0 && !row.clean
-                                text: row.modelData.hint
-                                color: Theme.textMuted
-                                font.pixelSize: 13
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-                        RowLayout { // the actions: right of the line on a desktop, under its text on a phone
-                            id: actions
-                            visible: row.hasActions
-                            parent: platform.isMobile ? textCol : mainRow
-                            Layout.topMargin: platform.isMobile ? 6 : 0
+                        RowLayout {
+                            id: mainRow
+                            anchors.fill: parent
+                            anchors.leftMargin: 18
+                            anchors.rightMargin: 18
                             spacing: 16
-                            PillButton {
-                                objectName: "lyricsFetch"
-                                visible: row.modelData.key === "no-lyrics" && !row.clean && !row.pending && lyricsFetcher.status !== "running"
-                                implicitHeight: 34
-                                text: qsTr("Fetch lyrics…")
-                                filled: false
-                                onClicked: root.app.fetchLyrics(row.modelData.count)
+
+                            Icon {
+                                name: row.clean ? "check" : row.modelData.severity === "tags" ? "warning" : "note"
+                                size: 24
+                                color: row.clean ? Theme.primary : row.modelData.severity === "tags" ? Theme.error : Theme.textMuted
+                            }
+                            ColumnLayout {
+                                id: textCol
+                                Layout.fillWidth: true
+                                Layout.fillHeight: false // as high as its text, so that it sits in the middle
+                                Layout.alignment: Qt.AlignVCenter
+                                spacing: 2
+                                Label {
+                                    objectName: "healthTitle_" + row.modelData.key
+                                    Layout.fillWidth: true
+                                    wrapMode: platform.isMobile ? Text.WordWrap : Text.NoWrap
+                                    text: row.modelData.title
+                                    color: Theme.text
+                                    font.pixelSize: 16
+                                    font.weight: Font.Medium
+                                    elide: Text.ElideRight
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: text.length > 0 && !row.clean
+                                    text: row.modelData.hint
+                                    color: Theme.textMuted
+                                    font.pixelSize: 13
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                            RowLayout { // the actions: right of the line on a desktop, under its text on a phone
+                                id: actions
+                                visible: row.hasActions
+                                parent: platform.isMobile ? textCol : mainRow
+                                Layout.topMargin: platform.isMobile ? 6 : 0
+                                spacing: 16
+                                PillButton {
+                                    objectName: "lyricsFetch"
+                                    visible: row.modelData.key === "no-lyrics" && !row.clean && !row.pending && lyricsFetcher.status !== "running"
+                                    implicitHeight: 34
+                                    text: qsTr("Fetch lyrics…")
+                                    filled: false
+                                    onClicked: root.app.fetchLyrics(row.modelData.count)
+                                }
+                                Label {
+                                    objectName: "lyricsFetchProgress"
+                                    visible: row.modelData.key === "no-lyrics" && lyricsFetcher.status === "running"
+                                    text: qsTr("Fetching %1 / %2").arg(lyricsFetcher.done).arg(lyricsFetcher.total)
+                                    color: Theme.textDim
+                                    font.pixelSize: 13
+                                }
+                                PillButton {
+                                    objectName: "lyricsFetchStop"
+                                    visible: row.modelData.key === "no-lyrics" && lyricsFetcher.status === "running"
+                                    implicitHeight: 34
+                                    text: qsTr("Stop")
+                                    filled: false
+                                    onClicked: lyricsFetcher.cancel()
+                                }
+                                PillButton {
+                                    objectName: "coverFetch"
+                                    visible: row.modelData.key === "no-cover" && !row.clean && !row.pending && coverFetcher.status !== "running"
+                                    implicitHeight: 34
+                                    text: qsTr("Find covers…")
+                                    filled: false
+                                    onClicked: root.app.fetchCovers(row.modelData.count)
+                                }
+                                Label {
+                                    objectName: "coverFetchProgress"
+                                    visible: row.modelData.key === "no-cover" && coverFetcher.status === "running"
+                                    text: qsTr("Looking %1 / %2").arg(coverFetcher.done).arg(coverFetcher.total)
+                                    color: Theme.textDim
+                                    font.pixelSize: 13
+                                }
+                                PillButton {
+                                    objectName: "coverFetchStop"
+                                    visible: row.modelData.key === "no-cover" && coverFetcher.status === "running"
+                                    implicitHeight: 34
+                                    text: qsTr("Stop")
+                                    filled: false
+                                    onClicked: coverFetcher.cancel()
+                                }
+                                PillButton {
+                                    objectName: row.modelData.key === "unmatched" ? "matchAll" : "" // (every line has one, hidden)
+                                    visible: row.modelData.key === "unmatched" && row.hasActions
+                                    implicitHeight: 34
+                                    text: bulkMatcher.running ? qsTr("Matching %1 / %2").arg(bulkMatcher.done).arg(bulkMatcher.total) : qsTr("Match all…")
+                                    filled: false
+                                    onClicked: root.app.goTo("match")
+                                }
+                                PillButton {
+                                    objectName: "dupCleanup"
+                                    visible: row.modelData.key === "duplicates" && !row.clean
+                                    implicitHeight: 34
+                                    text: qsTr("Clean up…")
+                                    filled: false
+                                    onClicked: root.app.cleanDuplicates()
+                                }
                             }
                             Label {
-                                objectName: "lyricsFetchProgress"
-                                visible: row.modelData.key === "no-lyrics" && lyricsFetcher.status === "running"
-                                text: qsTr("Fetching %1 / %2").arg(lyricsFetcher.done).arg(lyricsFetcher.total)
-                                color: Theme.textDim
-                                font.pixelSize: 13
+                                objectName: "healthCount_" + row.modelData.key
+                                text: row.pending ? qsTr("Checking… %1%").arg(library.lyricsCheckProgress)
+                                      : row.clean ? qsTr("none") : Theme.songs(row.modelData.count)
+                                color: row.clean ? Theme.textMuted : Theme.text
+                                font.pixelSize: 14
                             }
-                            PillButton {
-                                objectName: "lyricsFetchStop"
-                                visible: row.modelData.key === "no-lyrics" && lyricsFetcher.status === "running"
-                                implicitHeight: 34
-                                text: qsTr("Stop")
-                                filled: false
-                                onClicked: lyricsFetcher.cancel()
-                            }
-                            PillButton {
-                                objectName: "coverFetch"
-                                visible: row.modelData.key === "no-cover" && !row.clean && !row.pending && coverFetcher.status !== "running"
-                                implicitHeight: 34
-                                text: qsTr("Find covers…")
-                                filled: false
-                                onClicked: root.app.fetchCovers(row.modelData.count)
-                            }
-                            Label {
-                                objectName: "coverFetchProgress"
-                                visible: row.modelData.key === "no-cover" && coverFetcher.status === "running"
-                                text: qsTr("Looking %1 / %2").arg(coverFetcher.done).arg(coverFetcher.total)
-                                color: Theme.textDim
-                                font.pixelSize: 13
-                            }
-                            PillButton {
-                                objectName: "coverFetchStop"
-                                visible: row.modelData.key === "no-cover" && coverFetcher.status === "running"
-                                implicitHeight: 34
-                                text: qsTr("Stop")
-                                filled: false
-                                onClicked: coverFetcher.cancel()
-                            }
-                            PillButton {
-                                objectName: row.modelData.key === "unmatched" ? "matchAll" : "" // (every line has one, hidden)
-                                visible: row.modelData.key === "unmatched" && row.hasActions
-                                implicitHeight: 34
-                                text: bulkMatcher.running ? qsTr("Matching %1 / %2").arg(bulkMatcher.done).arg(bulkMatcher.total) : qsTr("Match all…")
-                                filled: false
-                                onClicked: root.app.goTo("match")
-                            }
-                            PillButton {
-                                objectName: "dupCleanup"
-                                visible: row.modelData.key === "duplicates" && !row.clean
-                                implicitHeight: 34
-                                text: qsTr("Clean up…")
-                                filled: false
-                                onClicked: root.app.cleanDuplicates()
+                            Icon {
+                                visible: !row.clean && !row.pending
+                                name: "chevronRight"
+                                size: 22
+                                color: Theme.textMuted
                             }
                         }
-                        Label {
-                            objectName: "healthCount_" + row.modelData.key
-                            text: row.pending ? qsTr("Checking… %1%").arg(library.lyricsCheckProgress)
-                                  : row.clean ? qsTr("none") : Theme.songs(row.modelData.count)
-                            color: row.clean ? Theme.textMuted : Theme.text
-                            font.pixelSize: 14
+                        HoverHandler {
+                            id: rowHover
+                            cursorShape: row.clean ? Qt.ArrowCursor : Qt.PointingHandCursor
                         }
-                        Icon {
-                            visible: !row.clean && !row.pending
-                            name: "chevronRight"
-                            size: 22
-                            color: Theme.textMuted
+                        TapHandler {
+                            enabled: !row.clean && !row.pending
+                            onTapped: root.app.showHealth(row.modelData.key)
                         }
-                    }
-                    HoverHandler {
-                        id: rowHover
-                        cursorShape: row.clean ? Qt.ArrowCursor : Qt.PointingHandCursor
-                    }
-                    TapHandler {
-                        enabled: !row.clean && !row.pending
-                        onTapped: root.app.showHealth(row.modelData.key)
                     }
                 }
             }

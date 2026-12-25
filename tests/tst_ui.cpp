@@ -21,6 +21,8 @@
 #include "ArtistPictures.h"
 #include "BulkMatcher.h"
 #include "SyncService.h"
+#include "LibraryCompare.h"
+#include "TagWriter.h"
 #include "UpdateChecker.h"
 #include "CoverFetcher.h"
 #include "Equalizer.h"
@@ -313,6 +315,7 @@ private slots:
         m_sync->setQuiet(true); // nothing goes out into the network the tests run in
         m_sync->setDeviceName(QStringLiteral("This computer"));
         m_engine->rootContext()->setContextProperty(QStringLiteral("deviceSync"), m_sync);
+        m_engine->rootContext()->setContextProperty(QStringLiteral("libraryCompare"), new LibraryCompare(m_library, m_sync, m_work.filePath(QStringLiteral("data")), this));
         m_engine->rootContext()->setContextProperty(QStringLiteral("spectrum"), m_spectrum);
         m_engine->rootContext()->setContextProperty(QStringLiteral("downloader"), m_downloader);
         m_fakeMb = new FakeMusicBrainz;
@@ -2912,6 +2915,129 @@ private slots:
         press("setting_sync");
         QVERIFY(!m_sync->enabled());
         QCOMPARE(m_sync->udpPort(), quint16(0));
+    }
+
+    void compare_pageShowsAndCopiesWhatIsMissing()
+    {
+        const bool phoneLayout = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
+        resetPlayer();
+        // the other device: one album of this one, and one song this one does not have
+        const QString there = m_work.filePath(QStringLiteral("compare-other/Music"));
+        const QVector<Track> all = m_library->tracks()->allTracks();
+        Track model;
+        for (const Track &t : all) {
+            if (t.album != QStringLiteral("Night Drive"))
+                continue;
+            model = t;
+            const QString to = there + QLatin1Char('/') + m_library->pathInLibrary(t.path);
+            QVERIFY(QDir().mkpath(QFileInfo(to).path()) && QFile::copy(t.path, to));
+        }
+        QVERIFY(model.isValid());
+        const QString extra = there + QStringLiteral("/Far away/Only there.") + QFileInfo(model.path).suffix();
+        QVERIFY(QDir().mkpath(QFileInfo(extra).path()) && QFile::copy(model.path, extra));
+        QFile::setPermissions(extra, QFile::permissions(extra) | QFile::WriteOwner);
+        TagEdit e;
+        e.title = QStringLiteral("Only there");
+        e.album = QStringLiteral("Far away");
+        QVERIFY(TagWriter::write(extra, e));
+        const QString lrc = there + QLatin1Char('/') + m_library->pathInLibrary(model.path);
+        QFile l(lrc.left(lrc.lastIndexOf(QLatin1Char('.'))) + QStringLiteral(".lrc"));
+        QVERIFY(l.open(QIODevice::WriteOnly) && l.write("[00:00.10]la\n") > 0);
+        l.close();
+        Library other(m_work.filePath(QStringLiteral("compare-other/data")));
+        for (const QString &f : other.folders())
+            other.removeFolder(f);
+        other.addFolderPath(there);
+        SyncService phone(&other, m_work.filePath(QStringLiteral("compare-other/data")));
+        phone.setPort(0);
+        phone.setQuiet(true);
+        phone.setMobile(true);
+        phone.setDeviceName(QStringLiteral("My phone"));
+        phone.setEnabled(true);
+        const auto cleanup = qScopeGuard([&] {
+            for (const QVariant &d : m_sync->devices())
+                m_sync->forget(d.toMap().value(QStringLiteral("id")).toString());
+            m_sync->setEnabled(false);
+            // (what came over goes again: the other tests count the songs)
+            QDir(m_library->folders().first() + QStringLiteral("/Far away")).removeRecursively();
+            QFile::remove(model.path.left(model.path.lastIndexOf(QLatin1Char('.'))) + QStringLiteral(".lrc"));
+            m_library->rescan();
+            (void)QTest::qWaitFor([&] { return !m_library->scanning() && m_library->tracks()->totalCount() == all.size(); }, 10000);
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(!other.scanning() && other.tracks()->totalCount() > 1, 15000);
+        if (phoneLayout)
+            m_platform->pretendToBeAPhone();
+        m_window->resize(phoneLayout ? 411 : 1200, phoneLayout ? 890 : 760);
+        const auto look = [&](const char *what) {
+            QTest::qWait(300);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/compare-%1.png").arg(QLatin1String(what)));
+        };
+        m_sync->setEnabled(true);
+        QVERIFY(m_sync->askAddress(QStringLiteral("127.0.0.1:%1").arg(phone.udpPort())));
+        QTRY_COMPARE(m_sync->devices().size(), 1);
+        phone.showCode();
+        m_sync->pair(phone.deviceId(), phone.code());
+        QTRY_VERIFY(m_sync->hasPaired());
+
+        go("settings");
+        QTRY_VERIFY(shown("syncCompare"));
+        QQuickItem *flick = named("settingsPage")->property("flick").value<QQuickItem *>();
+        flick->setProperty("contentY", named("syncSettings")->y() - 20);
+        look("settings");
+        QVERIFY(named(phoneLayout ? "syncForgetIcon" : "syncForget")->mapToScene(QPointF(30, 0)).x() <= m_window->width() - 20);
+        clickNamed("syncCompare");
+        QTRY_VERIFY_WITH_TIMEOUT(shown("compareList"), 10000);
+        QObject *c = m_engine->rootContext()->contextProperty(QStringLiteral("libraryCompare")).value<QObject *>();
+        QCOMPARE(c->property("shared").toInt(), 12);
+        QCOMPARE(c->property("thereSongs").toInt(), int(all.size()) - 12);
+        QCOMPARE(c->property("hereSongs").toInt(), 1);
+        QVERIFY(!shown("compareBar"));
+        look("there");
+        clickNamed("compareRow_Formats");
+        clickNamed("compareAll");
+        QTRY_VERIFY(shown("compareBar"));
+        look("picked");
+        clickNamed("compareAll"); // none again
+        QTRY_VERIFY(!shown("compareBar"));
+
+        // hide an album and find it again
+        const int before = c->property("thereSongs").toInt();
+        named("compareFilter")->setProperty("text", QStringLiteral("formats"));
+        QTRY_COMPARE(named("compareList")->property("count").toInt(), 9); // it is open: 8 songs
+        clickNamed("compareHide");
+        QTRY_COMPARE(c->property("hiddenAlbums").toInt(), 1);
+        QCOMPARE(c->property("thereSongs").toInt(), before - 8);
+        named("compareFilter")->setProperty("text", QString());
+        clickNamed("compareHidden");
+        QTRY_VERIFY(shown("compareRow_Formats"));
+        look("hidden");
+        clickNamed("compareHide");
+        QTRY_COMPARE(c->property("thereSongs").toInt(), before);
+        QVERIFY(!shown("compareHidden"));
+
+        // lyrics, and a song from the other device
+        clickNamed("compareSide_lyrics");
+        QTRY_VERIFY(shown("compareFill"));
+        look("lyrics");
+        QSignalSpy moved(m_sync, &SyncService::transferFinished);
+        clickNamed("compareFill");
+        QTRY_COMPARE_WITH_TIMEOUT(moved.size(), 1, 15000);
+        QCOMPARE(moved.at(0).at(3).toString(), QStringLiteral("1 lyrics file"));
+        QTRY_COMPARE_WITH_TIMEOUT(c->property("lyricsHere").toInt(), 0, 20000);
+        clickNamed("compareSide_here");
+        QTRY_VERIFY(shown("compareRow_Far away"));
+        clickNamed("compareTick");
+        QTRY_VERIFY(shown("compareCopy"));
+        look("here");
+        clickNamed("compareCopy");
+        QTRY_COMPARE_WITH_TIMEOUT(moved.size(), 2, 15000);
+        QVERIFY2(moved.at(1).at(2).toBool(), qPrintable(moved.at(1).at(3).toString()));
+        QTRY_COMPARE_WITH_TIMEOUT(c->property("hereSongs").toInt(), 0, 20000);
+        QTRY_VERIFY(shown("compareEmpty"));
+        look("empty");
+        go("home");
+        QVERIFY(!c->property("ready").toBool());
     }
 
     void send_popupPicksAndSends()
@@ -5839,7 +5965,7 @@ private slots:
                                       QDateTime(QDate(2025, 1 + i % 11, 1 + (i * 5) % 27), QTime(8 + i % 14, 20)).toSecsSinceEpoch());
         }
         m_library->setSortKey(QStringLiteral("title"));
-        for (const char *s : {"home", "songs", "albums", "artists", "playlists", "favorites", "stats", "year", "downloads", "settings", "health", "match", "shortcuts"}) {
+        for (const char *s : {"home", "songs", "albums", "artists", "playlists", "favorites", "stats", "year", "downloads", "settings", "health", "match", "compare", "shortcuts"}) {
             go(s);
             shot(QString::fromLatin1(s));
         }

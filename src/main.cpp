@@ -17,6 +17,7 @@
 #include "ArtistPictures.h"
 #include "BulkMatcher.h"
 #include "SyncService.h"
+#include "LibraryCompare.h"
 #include "UpdateChecker.h"
 #include "MusicBrainz.h"
 #include "SpectrumAnalyzer.h"
@@ -209,6 +210,7 @@ int main(int argc, char *argv[])
     WidgetLyrics widgetLyrics(&lyrics, &appSettings); // the line being sung, for the home-screen widget
 #endif
     SyncService deviceSync(&library, dataDir); // plays, favorites and playlists with your other devices
+    LibraryCompare libraryCompare(&library, &deviceSync, dataDir); // what they lack of each other
     deviceSync.setSpellings({[&lyrics] { return lyrics.corrections(); }, [&lyrics] { return lyrics.correctionsKnown(); },
                              [&lyrics](const QHash<QString, QString> &c) { return lyrics.applyCorrections(c); }});
     QObject::connect(&lyrics, &LyricsController::correctionsChanged, &deviceSync, &SyncService::changedHere);
@@ -293,6 +295,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("lyricsIndex"), &lyricsIndex);
     engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
     engine.rootContext()->setContextProperty(QStringLiteral("deviceSync"), &deviceSync);
+    engine.rootContext()->setContextProperty(QStringLiteral("libraryCompare"), &libraryCompare);
     engine.rootContext()->setContextProperty(QStringLiteral("bulkMatcher"), &bulkMatcher);
     engine.rootContext()->setContextProperty(QStringLiteral("artistPictures"), &artistPictures);
     if (!parser.isSet(shotOpt))

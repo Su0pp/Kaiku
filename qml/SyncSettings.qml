@@ -90,59 +90,74 @@ SettingsSection {
     }
 
     // the devices
-    Repeater {
-        model: deviceSync.enabled ? deviceSync.devices : []
-        delegate: SettingsRow {
-            id: row
-            required property var modelData
-            objectName: "syncDevice"
-            text: modelData.name
-            hint: root.clock >= 0 ? root.status(modelData) : ""
-            PillButton {
-                objectName: "syncNow"
-                visible: row.modelData.paired
-                enabled: !row.modelData.syncing
-                icon: row.narrow ? "" : "refresh"
-                text: qsTr("Sync now")
-                filled: false
-                onClicked: deviceSync.syncNow(row.modelData.id)
-            }
-            PillButton {
-                objectName: "syncSend"
-                visible: row.modelData.paired
-                enabled: row.modelData.online || deviceSync.transfer.active === true
-                icon: row.narrow ? "" : "send"
-                text: deviceSync.transfer.active === true ? qsTr("Progress") : qsTr("Send music")
-                filled: false
-                onClicked: root.app.chooseMusicToSend(row.modelData.id)
-            }
-            PillButton {
-                objectName: "syncForget"
-                visible: row.modelData.paired && !row.narrow
-                text: qsTr("Forget")
-                filled: false
-                onClicked: deviceSync.forget(row.modelData.id)
-            }
-            IconButton { // (three words do not fit beside each other on a phone)
-                objectName: "syncForgetIcon"
-                visible: row.modelData.paired && row.narrow
-                implicitWidth: 40
-                implicitHeight: 40
-                icon: "delete"
-                iconSize: 20
-                onClicked: {
-                    const id = row.modelData.id
-                    root.app.dialog.confirm(qsTr("Forget %1?").arg(row.modelData.name), qsTr("To sync with it again you have to pair it again."),
-                                            qsTr("Forget"), true, () => deviceSync.forget(id))
+    Column { // (not straight in the layout: rows that change while the page is hidden can crash it, Qt 6.4)
+        Layout.fillWidth: true
+        visible: deviceRows.count > 0
+        spacing: 16
+        Repeater {
+            id: deviceRows
+            model: deviceSync.enabled ? deviceSync.devices : []
+            delegate: SettingsRow {
+                id: row
+                width: parent ? parent.width : 0
+                required property var modelData
+                objectName: "syncDevice"
+                text: modelData.name
+                hint: root.clock >= 0 ? root.status(modelData) : ""
+                PillButton {
+                    objectName: "syncNow"
+                    visible: row.modelData.paired
+                    enabled: !row.modelData.syncing
+                    icon: row.narrow ? "" : "refresh"
+                    text: row.narrow ? qsTr("Sync") : qsTr("Sync now")
+                    filled: false
+                    onClicked: deviceSync.syncNow(row.modelData.id)
                 }
-            }
-            PillButton {
-                objectName: "syncPair"
-                visible: !row.modelData.paired
-                icon: "link"
-                text: qsTr("Pair")
-                filled: false
-                onClicked: root.startPairing(row.modelData.id, row.modelData.name)
+                PillButton {
+                    objectName: "syncCompare"
+                    visible: row.modelData.paired
+                    enabled: row.modelData.online
+                    text: qsTr("Compare")
+                    filled: false
+                    onClicked: root.app.compareLibraries(row.modelData.id)
+                }
+                PillButton {
+                    objectName: "syncSend"
+                    visible: row.modelData.paired
+                    enabled: row.modelData.online || deviceSync.transfer.active === true
+                    icon: row.narrow ? "" : "send"
+                    text: deviceSync.transfer.active === true ? qsTr("Progress") : row.narrow ? qsTr("Send") : qsTr("Send music")
+                    filled: false
+                    onClicked: root.app.chooseMusicToSend(row.modelData.id)
+                }
+                PillButton {
+                    objectName: "syncForget"
+                    visible: row.modelData.paired && !row.narrow
+                    text: qsTr("Forget")
+                    filled: false
+                    onClicked: deviceSync.forget(row.modelData.id)
+                }
+                IconButton { // (three words do not fit beside each other on a phone)
+                    objectName: "syncForgetIcon"
+                    visible: row.modelData.paired && row.narrow
+                    implicitWidth: 40
+                    implicitHeight: 40
+                    icon: "delete"
+                    iconSize: 20
+                    onClicked: {
+                        const id = row.modelData.id
+                        root.app.dialog.confirm(qsTr("Forget %1?").arg(row.modelData.name), qsTr("To sync with it again you have to pair it again."),
+                                                qsTr("Forget"), true, () => deviceSync.forget(id))
+                    }
+                }
+                PillButton {
+                    objectName: "syncPair"
+                    visible: !row.modelData.paired
+                    icon: "link"
+                    text: qsTr("Pair")
+                    filled: false
+                    onClicked: root.startPairing(row.modelData.id, row.modelData.name)
+                }
             }
         }
     }

@@ -61,7 +61,8 @@ on your phone.
 - **Share cards**: a year, month or day of listening, or some lines of a song's lyrics, as a picture.
 - **Sync between devices**: plays, favorites, playlists, smart playlists, instrumental marks and corrected romanization
   stay the same on your computer and your phone, directly over the home network without an account or a server. Albums,
-  playlists and songs can be sent from one to the other (see [Sync](#sync)).
+  playlists and songs can be sent from one to the other, and two libraries compared to see what each is missing (see
+  [Sync](#sync)).
 
 ### Playback
 - Gapless playback, with an optional crossfade that keeps albums gapless.
@@ -287,6 +288,12 @@ and playlists also have **Send to another device…** in their menu. It works in
 and the folder's cover go with the songs, folders keep their names, songs the other device has already are left out and nothing
 there is overwritten. The music goes to a library folder of the receiving device (**Music from other devices goes to**).
 Keep Kaiku open on both; if the connection breaks, send the same again and it goes on with what is missing.
+
+**Comparing.** **Compare** next to a paired device lists the songs that only one of the two has, album by album, and the
+songs that have a lyrics file on one of them only. Pick what you want and press **Send** or **Get**; **Copy the missing lyrics**
+fills the gaps in both directions. Nothing is copied by itself. Albums you do not want on the other device can be hidden from the
+list. A song that is there with the same title and length but other tags is marked as "maybe there already" and not picked
+with its album.
 
 If the devices do not find each other:
 

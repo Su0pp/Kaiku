@@ -47,18 +47,24 @@ Popup {
             font.pixelSize: 16
             font.weight: Font.Medium
         }
-        Repeater {
-            model: player.audioDevices
-            delegate: MenuEntry {
-                required property int index
-                required property var modelData
-                objectName: "output_" + index
-                Layout.fillWidth: true
-                text: modelData.missing ? qsTr("%1 (not connected)").arg(modelData.label) : modelData.label
-                checked: modelData.name === player.audioDevice
-                onTriggered: {
-                    root.close()
-                    player.audioDevice = modelData.name
+        Column { // (not straight in the layout: rows that change while hidden can crash it, Qt 6.4)
+            Layout.fillWidth: true
+            visible: deviceRows.count > 0
+            spacing: 2
+            Repeater {
+                id: deviceRows
+                model: player.audioDevices
+                delegate: MenuEntry {
+                    required property int index
+                    required property var modelData
+                    objectName: "output_" + index
+                    width: parent ? parent.width : 0
+                    text: modelData.missing ? qsTr("%1 (not connected)").arg(modelData.label) : modelData.label
+                    checked: modelData.name === player.audioDevice
+                    onTriggered: {
+                        root.close()
+                        player.audioDevice = modelData.name
+                    }
                 }
             }
         }

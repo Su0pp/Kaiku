@@ -39,7 +39,9 @@ public:
     ~SyncTransfer() override;
 
     void setFolder(const QString &folder) { m_folder = folder; } // receiver: where the music goes
-    void offer(const QVector<qint64> &trackIds);                 // sender: starts it
+    // sender: starts it. lyricsOnly: just the lyrics files, for songs both have; partners (as long as trackIds) are
+    // the other device's ids of the same songs.
+    void offer(const QVector<qint64> &trackIds, bool lyricsOnly = false, const QVector<qint64> &partners = {});
     void message(const QJsonObject &o);
     void data(const QByteArray &bytes);                          // receiver
     void more();                                                 // sender: there is room on the wire
@@ -88,6 +90,8 @@ private:
     QFile m_file;
     qint64 m_fileLeft = 0;
     bool m_answered = false;
+    bool m_offered = false;
+    bool m_lyricsOnly = false;
     int m_songs = 0, m_songsDone = 0, m_lyricsDone = 0, m_had = 0;
     qint64 m_bytes = 0, m_bytesDone = 0;
     QString m_current;
