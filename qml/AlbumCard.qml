@@ -7,6 +7,7 @@ Item {
 
     property real side: 176              // card width
     property int coverTrackId: 0
+    property string artist: ""          // an artist's card: their picture
     property string title
     property string subtitle
     property bool circle: false
@@ -47,6 +48,7 @@ Item {
             width: parent.width
             height: width
             trackId: root.coverTrackId
+            artist: root.artist
             rounding: root.circle ? 0.5 : 0.12
             pixels: 360
             fallbackIcon: root.fallbackIcon

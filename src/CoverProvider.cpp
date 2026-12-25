@@ -4,6 +4,7 @@
 
 #include <QCache>
 #include <QHash>
+#include <QImageReader>
 #include <QMutex>
 #include <QPainter>
 #include <QPainterPath>
@@ -184,13 +185,18 @@ QImage CoverProvider::requestImage(const QString &id, QSize *size, const QSize &
     const double fade = std::clamp(query.queryItemValue(QStringLiteral("fade")).toDouble(), 0.0, 1.0);
     const bool blur = query.queryItemValue(QStringLiteral("blur")) == QLatin1String("1");
 
+    // "file-<path as hex>-<version>": a picture by itself (an artist's, see ArtistPictures)
+    const bool isFile = idPart.startsWith(QLatin1String("file-"));
     bool ok = false;
     const qint64 trackId = idPart.toLongLong(&ok);
-    if (!ok)
+    if (!ok && !isFile)
         return {};
 
     Entry entry;
-    {
+    if (isFile) {
+        entry.path = QString::fromUtf8(QByteArray::fromHex(idPart.section(QLatin1Char('-'), 1, 1).toLatin1()));
+        entry.albumKey = idPart;
+    } else {
         QReadLocker lock(&g_registryLock);
         const Entry *found = nullptr;
         if (const auto it = g_registry.constFind(trackId); it != g_registry.constEnd())
@@ -219,7 +225,17 @@ QImage CoverProvider::requestImage(const QString &id, QSize *size, const QSize &
         }
     }
 
-    QImage img = loadCover(entry);
+    QImage img;
+    if (isFile) {
+        QImageReader reader(entry.path);
+        reader.setAutoTransform(true);
+        img = reader.read();
+        // the square out of a portrait: nearer the top, where the face is
+        if (img.height() > img.width())
+            img = img.copy(0, int((img.height() - img.width()) * 0.2), img.width(), img.width());
+    } else {
+        img = loadCover(entry);
+    }
     if (img.isNull())
         return {};
 

@@ -150,6 +150,8 @@ add_library(kaiku_core STATIC
     src/CursorHider.cpp
     src/LyricsController.cpp
     src/MusicBrainz.cpp
+    src/BulkMatcher.cpp
+    src/ArtistPictures.cpp
     src/ReplayGain.cpp
     src/Shortcuts.cpp
     src/LibraryRename.cpp
@@ -208,7 +210,7 @@ set(KAIKU_QML
     Sidebar.qml TrackRow.qml PlayerBar.qml EmptyState.qml
     WheelScroll.qml CoverImage.qml MenuEntry.qml AppDialog.qml SheetPopup.qml YearPage.qml AlphaScroller.qml AppLogo.qml AppToolTip.qml SelectionBar.qml TrackMenu.qml PlaylistPicker.qml TagEditor.qml
     TrackList.qml AlbumCard.qml CardGrid.qml
-    SongsPage.qml AlbumsPage.qml ArtistsPage.qml PlaylistsPage.qml QueuePanel.qml DetailPage.qml LyricsPanel.qml FavoritesPage.qml ArtistLinks.qml MarqueeShift.qml PillSlider.qml LyricsList.qml FullPlayer.qml QueueTabs.qml FolderRow.qml FolderTree.qml SortMenu.qml FullQueue.qml StatsRow.qml TopCard.qml TopListPage.qml StatsPage.qml HomeRow.qml HomePage.qml ToggleSwitch.qml DownloadOptions.qml DownloadRow.qml DownloadsPage.qml SettingsSection.qml SettingsRow.qml SettingsPage.qml Picker.qml SmartEditor.qml DragLayer.qml MatchPopup.qml HealthPage.qml
+    SongsPage.qml AlbumsPage.qml ArtistsPage.qml PlaylistsPage.qml QueuePanel.qml DetailPage.qml LyricsPanel.qml FavoritesPage.qml ArtistLinks.qml MarqueeShift.qml PillSlider.qml LyricsList.qml FullPlayer.qml QueueTabs.qml FolderRow.qml FolderTree.qml SortMenu.qml FullQueue.qml StatsRow.qml TopCard.qml TopListPage.qml StatsPage.qml HomeRow.qml HomePage.qml ToggleSwitch.qml DownloadOptions.qml DownloadRow.qml DownloadsPage.qml SettingsSection.qml SettingsRow.qml SettingsPage.qml Picker.qml SmartEditor.qml DragLayer.qml ArtistPicturePopup.qml ShareCard.qml SharePopup.qml MatchPopup.qml MatchPage.qml HealthPage.qml
 )
 
 # Every file in qml/ must be in the list above: a type that is missing from it works in the UI tests

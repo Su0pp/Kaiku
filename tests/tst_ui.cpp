@@ -18,6 +18,8 @@
 #include "Library.h"
 #include "LyricsController.h"
 #include "LyricsIndex.h"
+#include "ArtistPictures.h"
+#include "BulkMatcher.h"
 #include "SyncService.h"
 #include "UpdateChecker.h"
 #include "CoverFetcher.h"
@@ -53,6 +55,7 @@
 #include <QFontInfo>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QClipboard>
 #include <QtTest>
 #include <QScopeGuard>
 
@@ -89,6 +92,8 @@ private:
     LyricsIndex *m_index = nullptr;
     UpdateChecker *m_updates = nullptr;
     SyncService *m_sync = nullptr;
+    BulkMatcher *m_bulk = nullptr;
+    ArtistPictures *m_artistPictures = nullptr;
     SpectrumAnalyzer *m_spectrum = nullptr;
     Downloader *m_downloader = nullptr;
     AppSettings *m_appSettings = nullptr;
@@ -316,6 +321,15 @@ private slots:
         m_mb->setMinInterval(0);
         m_mb->setTrackLookup([this](qint64 id) { return m_library->trackById(id); });
         m_engine->rootContext()->setContextProperty(QStringLiteral("musicbrainz"), m_mb);
+        m_bulk = new BulkMatcher(m_library, m_work.filePath(QStringLiteral("data")), this);
+        m_bulk->musicBrainz()->setBaseUrls(m_fakeMb->api(), m_fakeMb->cover());
+        m_bulk->musicBrainz()->setMinInterval(0);
+        m_engine->rootContext()->setContextProperty(QStringLiteral("bulkMatcher"), m_bulk);
+        m_artistPictures = new ArtistPictures(m_library, m_work.filePath(QStringLiteral("data")), this);
+        const QString fakeRoot = m_fakeMb->api().section(QLatin1Char('/'), 0, 2);
+        m_artistPictures->setBaseUrls(m_fakeMb->api(), fakeRoot + QStringLiteral("/wikidata"), fakeRoot + QStringLiteral("/commons"), fakeRoot + QStringLiteral("/fanart"));
+        m_artistPictures->setMinInterval(0);
+        m_engine->rootContext()->setContextProperty(QStringLiteral("artistPictures"), m_artistPictures);
         m_gain = new ReplayGainScanner(m_library);
         m_fetcher = new LyricsFetcher(this);
         m_fetcher->setTrackLookup([this](qint64 id) { return m_library->trackById(id); });
@@ -3392,6 +3406,304 @@ private slots:
             m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/health-phone.png"));
     }
 
+    // From Library health: every unmatched album at once, on a computer and on a phone.
+    void matchAll_findsTicksWritesAndUndoes()
+    {
+        resetPlayer();
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE")) {
+            m_platform->pretendToBeAPhone();
+            m_window->resize(411, 890);
+            QTest::qWait(300);
+        }
+        const auto look = [&](const char *what) {
+            QTest::qWait(300);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/matchall-%1.png").arg(QLatin1String(what)));
+        };
+        const auto confirm = [&] {
+            QObject *dlg = m_window->findChild<QObject *>(QStringLiteral("appDialog"));
+            QTRY_VERIFY_WITH_TIMEOUT(dlg->property("opened").toBool(), 2000);
+            QTest::qWait(200);
+            QMetaObject::invokeMethod(dlg, "accept");
+            QTRY_VERIFY_WITH_TIMEOUT(!dlg->property("opened").toBool(), 2000);
+        };
+        // the test library has every album four times: only one copy stays "Night Drive", as in a real library
+        QVariantList copies;
+        for (const Track &t : m_library->tracks()->allTracks())
+            if (t.album == QLatin1String("Night Drive") && !t.path.contains(QLatin1String("/copy1/")))
+                copies << t.id;
+        m_library->saveTags(copies, {{"album", "Another Drive"}});
+        m_fakeMb->requests.clear();
+        m_fakeMb->replies["/ws/2/release"] = {200, fakeReleaseSearch()};
+        m_fakeMb->replies["/ws/2/release/aaaa-1111"] = {200, fakeRelease()};
+        m_fakeMb->replies["/ws/2/release/bbbb-2222"] = {200, fakeRelease()};
+        m_fakeMb->replies["/ws/2/recording"] = {200, "{\"recordings\":[]}"};
+
+        go("health");
+        QQuickItem *flick = named("healthPage")->property("flick").value<QQuickItem *>();
+        flick->setProperty("contentY", qMax<qreal>(0, flick->property("contentHeight").toReal() - flick->height()));
+        QTest::qWait(200);
+        clickNamed("matchAll");
+        QTRY_VERIFY(shown("matchPage"));
+        QVERIFY(m_bulk->total() > 1);
+        look("start");
+        clickNamed("matchStart");
+        QTest::qWait(100);
+        QVERIFY(m_fakeMb->requests.isEmpty()); // asks before anything is sent
+        confirm();
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY_WITH_TIMEOUT(!m_bulk->running() && m_bulk->done() == m_bulk->total(), 15000);
+        QCOMPARE(m_bulk->sure() + m_bulk->check(), 1);
+        look("all");
+        QVERIFY(!shown("matchStart")); // nothing is left
+        const char *which = m_bulk->sure() ? "matchFilter_sure" : "matchFilter_check";
+        clickNamed(which);
+        QTRY_COMPARE(m_bulk->rows()->rowCount(), 1);
+        look("one");
+        if (m_bulk->ticked() == 0)
+            clickNamed("matchTick");
+        QCOMPARE(m_bulk->ticked(), 1);
+        clickNamed("matchTick");
+        QCOMPARE(m_bulk->ticked(), 0);
+        QTRY_VERIFY(!shown("matchWrite"));
+        clickNamed("matchTick");
+        QTRY_VERIFY(shown("matchWrite"));
+        look("ticked");
+
+        // tapping the album compares it, with that release open
+        QQuickItem *row = named("matchAnswer");
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, row->mapToScene(QPointF(30, 6)).toPoint());
+        QTRY_VERIFY_WITH_TIMEOUT(shown("mbCompare") && shown("mbSongTheirs"), 3000);
+        QTest::keyClick(m_window, Qt::Key_Escape);
+        QTRY_VERIFY(!shown("mbCompare"));
+
+        const QVariantList ids = nightDriveIds();
+        QHash<qint64, Track> before;
+        for (const QVariant &id : ids)
+            before.insert(id.toLongLong(), m_library->trackById(id.toLongLong()));
+        const int total = m_bulk->total();
+        clickNamed("matchWrite");
+        confirm();
+        if (QTest::currentTestFailed()) return;
+        QTRY_COMPARE_WITH_TIMEOUT(m_bulk->total(), total - 1, 10000);
+        QCOMPARE(m_library->trackById(ids.first().toLongLong()).mbReleaseId.isEmpty(), false);
+        QTRY_VERIFY(shown("matchUndo"));
+        look("written");
+        clickNamed("matchUndo");
+        confirm();
+        if (QTest::currentTestFailed()) return;
+        QTRY_COMPARE_WITH_TIMEOUT(m_bulk->total(), total, 10000);
+        for (const QVariant &id : ids) {
+            const Track t = m_library->trackById(id.toLongLong()), was = before.value(id.toLongLong());
+            QVERIFY(t.mbReleaseId.isEmpty());
+            QCOMPARE(t.trackNo, was.trackNo);
+            QCOMPARE(t.genre, was.genre);
+            QCOMPARE(t.title, was.title);
+        }
+    }
+
+    // An artist's page: the picture button, choosing, looking online, the credit line, and back to a cover.
+    void artist_pictureCanBeChosenLookedUpAndRemoved()
+    {
+        resetPlayer();
+        const bool phone = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
+        if (phone) {
+            m_platform->pretendToBeAPhone();
+            m_window->resize(411, 890);
+        }
+        const auto look = [&](const char *what) {
+            QTest::qWait(400);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/artist-%1.png").arg(QLatin1String(what)));
+        };
+        const QString kite = QStringLiteral("Aurora Kite");
+        QMetaObject::invokeMethod(m_window, "showArtist", Q_ARG(QVariant, kite));
+        QTRY_VERIFY(shown("artistPicture"));
+        look("before");
+        QVERIFY(m_artistPictures->imageId(kite).isEmpty());
+
+        // looking online: the fake server knows a photo
+        const QByteArray root = m_fakeMb->api().section(QLatin1Char('/'), 0, 2).toUtf8();
+        QImage photo(300, 400, QImage::Format_RGB32);
+        photo.fill(QColor("#e07a5f"));
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        photo.save(&buffer, "PNG");
+        m_fakeMb->replies["/ws/2/artist"] = {200, "{\"artists\":[{\"id\":\"mb-kite\",\"name\":\"Aurora Kite\"}]}"};
+        m_fakeMb->replies["/ws/2/artist/mb-kite"] = {200, "{\"relations\":[{\"type\":\"wikidata\",\"url\":{\"resource\":\"w:/wiki/Q42\"}}]}"};
+        m_fakeMb->replies["/wikidata/w/api.php"] = {200, "{\"claims\":{\"P18\":[{\"mainsnak\":{\"datavalue\":{\"value\":\"K.jpg\"}}}]}}"};
+        m_fakeMb->replies["/commons/w/api.php"] = {200, "{\"query\":{\"pages\":{\"1\":{\"imageinfo\":[{\"thumburl\":\"" + root + "/t.png\",\"descriptionurl\":\"x\",\"extmetadata\":"
+                                                         "{\"Artist\":{\"value\":\"Jane Doe\"},\"LicenseShortName\":{\"value\":\"CC BY 4.0\"}}}]}}}}"};
+        m_fakeMb->replies["/t.png"] = {200, png, "image/png"};
+        clickNamed("artistPicture");
+        QObject *menu = m_window->findChild<QObject *>(QStringLiteral("artistPicturePopup"));
+        QTRY_VERIFY(menu->property("opened").toBool());
+        look("menu");
+        QVERIFY(!shown("pictureRemove"));
+        clickNamed("pictureLook");
+        QTRY_VERIFY_WITH_TIMEOUT(!m_artistPictures->imageId(kite).isEmpty(), 5000);
+        QTRY_VERIFY(shown("artistCredit"));
+        QCOMPARE(named("artistCredit")->property("text").toString(), QStringLiteral("Picture: Jane Doe, CC BY 4.0, Wikimedia Commons"));
+        look("found");
+        const QColor c = m_window->grabWindow().pixelColor(named("artistPicture")->mapToScene(QPointF(-40, -40)).toPoint());
+        QVERIFY2(qAbs(c.red() - 0xe0) < 12 && qAbs(c.green() - 0x7a) < 12, qPrintable(c.name()));
+
+        // it is on the artists page too, and in the stats
+        go("artists");
+        look("page");
+        QMetaObject::invokeMethod(m_window, "showArtist", Q_ARG(QVariant, kite));
+        QTRY_VERIFY(shown("artistPicture"));
+        QTest::qWait(200);
+        clickNamed("artistPicture");
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QTest::qWait(400);
+        clickNamed("pictureRemove");
+        QTRY_VERIFY(m_artistPictures->imageId(kite).isEmpty());
+        QTRY_VERIFY(!shown("artistCredit"));
+    }
+
+    // Pictures to pass on: the year, and some lines of a song.
+    // The rows for the key and for everyone come with the switch, which is off at first.
+    void artist_settingsShowWhatIsNeeded()
+    {
+        resetPlayer();
+        const bool phone = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
+        if (phone)
+            m_platform->pretendToBeAPhone();
+        m_window->resize(phone ? 411 : 1200, phone ? 890 : 760);
+        auto *pictures = m_engine->rootContext()->contextProperty(QStringLiteral("artistPictures")).value<QObject *>();
+        QVERIFY(pictures);
+        const auto off = qScopeGuard([&] { pictures->setProperty("online", false); });
+        pictures->setProperty("online", false);
+        go("settings");
+        QTRY_VERIFY(shown("setting_artistPictures"));
+        QVERIFY(!shown("setting_fanartKey"));
+        QVERIFY(!shown("artistsFetchAll"));
+        pictures->setProperty("online", true);
+        QTRY_VERIFY(shown("setting_fanartKey"));
+        QVERIFY(shown("artistsFetchAll"));
+        QTest::qWait(200);
+        QQuickItem *flick = named("settingsPage")->property("flick").value<QQuickItem *>();
+        flick->setProperty("contentY", flick->property("contentY").toReal()
+                                           + named("setting_fanartKey")->mapToItem(flick, QPointF()).y() - flick->height() / 2);
+        QTest::qWait(300);
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/artist-settings.png"));
+    }
+
+    // Icons of a menu or dialog that is closed and opened again (Qt takes them out of the window in between).
+    void icon_survivesLeavingAndEnteringTheWindow()
+    {
+        resetPlayer();
+        QQmlComponent c(qmlEngine(m_window));
+        c.setData("import QtQuick\nItem { id: box; property int n: 0; Repeater { model: 20; Icon { x: index * 20; name: \"share\"; "
+                  "color: box.n % 2 ? \"red\" : \"blue\" } } }",
+                  qmlContext(m_window)->baseUrl().resolved(QUrl(QStringLiteral("iconTest.qml"))));
+        std::unique_ptr<QObject> made(c.create(qmlContext(m_window)));
+        QVERIFY2(made, qPrintable(c.errorString()));
+        auto *box = qobject_cast<QQuickItem *>(made.get());
+        QQuickItem *home = qobject_cast<QQuickWindow *>(m_window)->contentItem();
+        for (int i = 0; i < 160; ++i) {
+            box->setProperty("n", i);
+            box->setParentItem(i % 2 ? nullptr : home);
+            QTest::qWait(20);
+        }
+        box->setParentItem(nullptr);
+    }
+
+    void share_drawsTheYearAndLyrics()
+    {
+        resetPlayer();
+        const bool phone = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
+        if (phone) {
+            m_platform->pretendToBeAPhone();
+            m_window->resize(411, 890);
+        } else {
+            m_window->resize(1200, 760);
+        }
+        const auto look = [&](const char *what) {
+            QTest::qWait(500);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/share-%1.png").arg(QLatin1String(what)));
+        };
+        const auto drawn = [&](const char *what) {
+            QObject *popup = m_window->findChild<QObject *>(QStringLiteral("sharePopup"));
+            QGuiApplication::clipboard()->clear();
+            clickNamed("shareCopy");
+            QImage i;
+            [&] { QTRY_VERIFY_WITH_TIMEOUT(!(i = QGuiApplication::clipboard()->image()).isNull(), 5000); }();
+            [&] { QTRY_VERIFY(!popup->property("opened").toBool()); }();
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                i.save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/card-%1.png").arg(QLatin1String(what)));
+            return i;
+        };
+        const QVector<Track> all = m_library->tracks()->allTracks();
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        for (int i = 0; i < 60; ++i)
+            m_library->recordPlay(all.at(i * i % all.size()).id, now - i * 60);
+        go("year");
+        QTRY_VERIFY(shown("yearShare"));
+        clickNamed("yearShare");
+        QTRY_VERIFY(shown("shareCard"));
+        look("year");
+        QImage card = drawn("year");
+        QCOMPARE(card.size(), QSize(1080, 1350));
+        QTest::qWait(200);
+        clickNamed("yearShare");
+        QTRY_VERIFY(shown("shareCard"));
+        QTest::qWait(200);
+        clickNamed("shareStory");
+        look("story");
+        card = drawn("story");
+        QCOMPARE(card.size(), QSize(1080, 1920));
+
+        // lyrics: from a song with its own .lrc
+        Track t;
+        for (const Track &c : all)
+            if (c.title == QLatin1String("Neon Rain"))
+                t = c;
+        QVERIFY(t.isValid());
+        const QString lrc = t.path.section(QLatin1Char('.'), 0, -2) + QStringLiteral(".lrc");
+        const bool had = QFile::exists(lrc);
+        const QByteArray old = had ? [&] { QFile f(lrc); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }() : QByteArray();
+        {
+            QFile f(lrc);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("[00:00.10]A made up line about the rain\n[00:00.20]and one more that is quite a bit longer than the first\n[00:00.30]\n"
+                    "[00:00.40]short\n[00:00.50]the fourth line of this test\n[00:00.60]a fifth\n[00:00.70]6\n[00:00.80]7\n[00:00.90]8\n[00:01.00]9\n[00:01.10]10\n");
+        }
+        m_player->setQueue({t}, 0);
+        QTRY_COMPARE(m_lyrics->status(), QStringLiteral("ready"));
+        m_player->pause();
+        QMetaObject::invokeMethod(m_window, "shareLyrics");
+        QTRY_VERIFY(shown("shareLines"));
+        look("lyrics");
+        QObject *popup = m_window->findChild<QObject *>(QStringLiteral("sharePopup"));
+        const auto lines = [&] { return named("shareLyrics")->property("text").toString().split(QLatin1Char('\n')); };
+        QCOMPARE(lines().size(), 4);
+        QVERIFY(!lines().contains(QString())); // the empty line is left out
+        // a line out, and never more than fit
+        const int first = popup->property("rows").toList().first().toInt();
+        clickNamed(qPrintable(QStringLiteral("shareLine_%1").arg(first)));
+        QCOMPARE(lines().size(), 3);
+        for (int i = 0; i < 11; ++i) {
+            const QVariantMap picked = popup->property("picked").toMap();
+            if (!picked.contains(QString::number(i)) && i != 2)
+                QMetaObject::invokeMethod(popup, "toggle", Q_ARG(QVariant, i), Q_ARG(QVariant, QStringLiteral("line %1").arg(i)));
+        }
+        QCOMPARE(lines().size(), 8);
+        card = drawn("lyrics");
+        QCOMPARE(card.width(), 1080);
+        if (had) {
+            QFile f(lrc);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(old);
+        } else {
+            QFile::remove(lrc);
+        }
+    }
+
     void match_errorsAreShownAndEscapeCloses()
     {
         m_fakeMb->replies["/ws/2/release"] = {503, "{}"};
@@ -4518,6 +4830,50 @@ private slots:
         resetPlayer();
     }
 
+    // The phone has no lyrics panel: its lyrics page has to offer saving what LRCLIB found.
+    void lyrics_canBeSavedOnAPhone()
+    {
+        resetPlayer();
+        m_platform->pretendToBeAPhone();
+        m_window->resize(411, 890);
+        Track t;
+        for (const Track &c : m_library->tracks()->allTracks())
+            if (!c.title.isEmpty() && !c.artist.isEmpty() && !c.album.isEmpty() && c.durationMs >= 1000)
+                t = c;
+        QVERIFY(t.isValid());
+        const QString base = QFileInfo(t.path).dir().filePath(QFileInfo(t.path).completeBaseName());
+        QFile::remove(base + QStringLiteral(".lrc"));
+        FakeMusicBrainz lrclib; // any path will do
+        lrclib.replies["/ws/2/get"] = {200, QJsonDocument(QJsonObject{{"id", 1}, {"trackName", t.title}, {"artistName", t.artist}, {"albumName", t.album},
+                                                {"duration", t.durationMs / 1000.0}, {"instrumental", false},
+                                                {"plainLyrics", "one\ntwo"}, {"syncedLyrics", "[00:00.10] one\n[00:01.00] two"}}).toJson()};
+        m_lyrics->setBaseUrl(lrclib.api());
+        m_lyrics->setOnlineEnabled(true);
+        m_player->setQueue({t}, 0);
+        QTRY_VERIFY2_WITH_TIMEOUT(m_lyrics->canSave(), qPrintable(t.title + QLatin1Char(' ') + m_lyrics->status() + QLatin1Char(' ') + m_lyrics->source()
+                                                                  + QStringLiteral(", %1 requests").arg(lrclib.requests.size())), 5000);
+        m_window->setProperty("fullOpen", true);
+        QTRY_VERIFY_WITH_TIMEOUT(shown("fullLyricsButton"), 2000);
+        QTest::qWait(500);
+        clickNamed("fullLyricsButton");
+        QTRY_VERIFY_WITH_TIMEOUT(shown("fullLyricsSave"), 2000);
+        QTest::qWait(500);
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/lyrics-save-phone.png"));
+        clickNamed("fullLyricsSave");
+        QFile f(base + QStringLiteral(".lrc"));
+        QTRY_VERIFY_WITH_TIMEOUT(f.exists(), 2000);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(f.readAll().contains("[00:01.00]"));
+        QTRY_VERIFY(!shown("fullLyricsSave")); // it is the song's own now
+        QVERIFY(shown("fullLyricsEdit"));
+        QVERIFY(named("toast")->property("text").toString().contains(QStringLiteral("saved next to the song")));
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR")) {
+            QTest::qWait(300);
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/lyrics-saved-phone.png"));
+        }
+    }
+
     void lyrics_submitToLrclibAsksFirst()
     {
         resetPlayer();
@@ -5376,7 +5732,7 @@ private slots:
                                       QDateTime(QDate(2025, 1 + i % 11, 1 + (i * 5) % 27), QTime(8 + i % 14, 20)).toSecsSinceEpoch());
         }
         m_library->setSortKey(QStringLiteral("title"));
-        for (const char *s : {"home", "songs", "albums", "artists", "playlists", "favorites", "stats", "year", "downloads", "settings", "health", "shortcuts"}) {
+        for (const char *s : {"home", "songs", "albums", "artists", "playlists", "favorites", "stats", "year", "downloads", "settings", "health", "match", "shortcuts"}) {
             go(s);
             shot(QString::fromLatin1(s));
         }

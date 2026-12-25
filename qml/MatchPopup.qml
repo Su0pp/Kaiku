@@ -48,7 +48,7 @@ Popup {
     onClosed: musicbrainz.reset()
 
     // ---- state ------------------------------------------------------------------------------
-    function openFor(ids) {
+    function openFor(ids, releaseId) {
         trackIds = ids
         info = library.tagInfo(ids)
         if (info.count === 0)
@@ -64,7 +64,9 @@ Popup {
         artistBox.text = info.albumArtist || info.artist || ""
         albumBox.text = info.album || ""
         titleBox.text = info.count === 1 ? (info.title || "") : ""
-        if (info.mbReleaseId && info.mbReleaseId.length > 0)
+        if (releaseId && releaseId.length > 0)
+            choose(releaseId)
+        else if (info.mbReleaseId && info.mbReleaseId.length > 0)
             choose(info.mbReleaseId) // matched before: straight to the comparison (Back searches)
         else if (albumBox.text.length > 0 || titleBox.text.length > 0)
             find()

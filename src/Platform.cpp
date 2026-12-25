@@ -1,6 +1,14 @@
 #include "Platform.h"
 
+#include <QClipboard>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
+#include <QRegularExpression>
+#include <QStandardPaths>
 #include <QWindow>
 #include <QEvent>
 #include <QKeyEvent>
@@ -173,6 +181,51 @@ void Platform::shareFiles(const QStringList &paths)
                                        activity.object(), array);
     env.checkAndClearExceptions();
 #endif
+}
+
+QString Platform::pictureFile(const QString &name) const
+{
+    // (Android: the one folder besides songs that ShareProvider hands files out of)
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/share");
+    QDir().mkpath(dir);
+    for (const QFileInfo &old : QDir(dir).entryInfoList({QStringLiteral("*.png")}, QDir::Files)) // yesterday's are not needed any more
+        if (old.lastModified().secsTo(QDateTime::currentDateTime()) > 24 * 3600)
+            QFile::remove(old.filePath());
+    QString clean = name;
+    static const QRegularExpression bad(QStringLiteral("[/\\\\:*?\"<>|\\x00-\\x1f]"));
+    clean.replace(bad, QStringLiteral("_"));
+    return dir + QLatin1Char('/') + clean.left(80).trimmed() + QStringLiteral(".png");
+}
+
+bool Platform::copyPicture(const QString &path)
+{
+    const QImage img(path);
+    if (img.isNull())
+        return false;
+    QGuiApplication::clipboard()->setImage(img);
+    return true;
+}
+
+QString Platform::keepPicture(const QString &path)
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + QStringLiteral("/Kaiku");
+    QDir().mkpath(dir);
+    const QFileInfo f(path);
+    QString to = dir + QLatin1Char('/') + f.fileName();
+    for (int n = 2; QFile::exists(to); ++n)
+        to = dir + QLatin1Char('/') + f.completeBaseName() + QStringLiteral(" %1.").arg(n) + f.suffix();
+    if (!QFile::copy(path, to))
+        return {};
+#ifdef Q_OS_ANDROID
+    // tells the gallery about it
+    QJniObject activity = QNativeInterface::QAndroidApplication::context();
+    if (activity.isValid()) {
+        QJniObject::callStaticMethod<void>("org/kaiku/Share", "announce", "(Landroid/content/Context;Ljava/lang/String;)V",
+                                           activity.object(), QJniObject::fromString(to).object<jstring>());
+        QJniEnvironment().checkAndClearExceptions();
+    }
+#endif
+    return to;
 }
 
 bool Platform::backMinimizes() const

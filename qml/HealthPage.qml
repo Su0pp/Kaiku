@@ -83,6 +83,7 @@ Item {
                     // is there a button (or a progress) for this line?
                     readonly property bool hasActions: modelData.key === "no-lyrics" ? lyricsFetcher.status === "running" || (!clean && !pending)
                                                        : modelData.key === "no-cover" ? coverFetcher.status === "running" || (!clean && !pending)
+                                                       : modelData.key === "unmatched" ? appSettings.musicBrainz && !clean
                                                        : modelData.key === "duplicates" && !clean
                     objectName: "healthRow_" + modelData.key
                     Layout.fillWidth: true
@@ -178,6 +179,14 @@ Item {
                                 text: qsTr("Stop")
                                 filled: false
                                 onClicked: coverFetcher.cancel()
+                            }
+                            PillButton {
+                                objectName: row.modelData.key === "unmatched" ? "matchAll" : "" // (every line has one, hidden)
+                                visible: row.modelData.key === "unmatched" && row.hasActions
+                                implicitHeight: 34
+                                text: bulkMatcher.running ? qsTr("Matching %1 / %2").arg(bulkMatcher.done).arg(bulkMatcher.total) : qsTr("Match all…")
+                                filled: false
+                                onClicked: root.app.goTo("match")
                             }
                             PillButton {
                                 objectName: "dupCleanup"

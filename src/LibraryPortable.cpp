@@ -31,7 +31,8 @@ QString plainPath(const QString &fileOrUrl)
 
 QUrl Library::suggestedFile(const QString &where, const QString &name) const
 {
-    const auto loc = where == QLatin1String("music") ? QStandardPaths::MusicLocation : QStandardPaths::DocumentsLocation;
+    const auto loc = where == QLatin1String("music") ? QStandardPaths::MusicLocation
+                     : where == QLatin1String("pictures") ? QStandardPaths::PicturesLocation : QStandardPaths::DocumentsLocation;
     QString dir = QStandardPaths::writableLocation(loc);
     if (dir.isEmpty())
         dir = QDir::homePath();

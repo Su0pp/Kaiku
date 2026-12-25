@@ -90,6 +90,7 @@ Item {
                 coverSize: 48
                 rank: index + 1
                 coverTrackId: modelData.coverTrackId || 0
+                artist: root.kind === "artists" ? modelData.key || "" : ""
                 title: modelData.title
                 subtitle: modelData.subtitle
                 plays: modelData.plays

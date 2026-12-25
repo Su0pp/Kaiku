@@ -441,6 +441,67 @@ Item {
                 }
             }
 
+            // ---- artist pictures ---------------------------------------------------
+            SettingsSection {
+                Layout.fillWidth: true
+                title: qsTr("Artist pictures")
+
+                SettingsRow {
+                    text: qsTr("Look for pictures online")
+                    hint: qsTr("When you open an artist. The name goes to MusicBrainz, which leads to a photo on Wikimedia Commons. Without a picture there is an album cover, as always")
+                    ToggleSwitch {
+                        objectName: "setting_artistPictures"
+                        checked: artistPictures.online
+                        onToggled: artistPictures.online = checked
+                    }
+                }
+                SettingsRow {
+                    visible: artistPictures.online
+                    text: qsTr("fanart.tv key")
+                    hint: artistPictures.keyProblem.length > 0 ? artistPictures.keyProblem
+                          : qsTr("Optional: finds more artists. Make an account on fanart.tv and ask for a project key at fanart.tv/get-an-api-key (a personal key does not work by itself)")
+                    TextField {
+                        id: fanartKey
+                        objectName: "setting_fanartKey"
+                        Layout.preferredWidth: 240
+                        Layout.fillWidth: platform.isMobile
+                        implicitHeight: 40
+                        text: artistPictures.fanartKey
+                        placeholderText: qsTr("Project key")
+                        color: Theme.text
+                        placeholderTextColor: Theme.textMuted
+                        font.pixelSize: 14
+                        leftPadding: 14
+                        selectByMouse: true
+                        inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                        onEditingFinished: artistPictures.fanartKey = text
+                        background: Rectangle {
+                            radius: 20
+                            color: Theme.cardHigh
+                            border.width: 2
+                            border.color: fanartKey.activeFocus ? Theme.primary : "transparent"
+                        }
+                    }
+                }
+                SettingsRow {
+                    visible: artistPictures.online
+                    text: qsTr("All artists")
+                    hint: artistPictures.running ? qsTr("%1 of %2 looked up, %3 found: %4").arg(artistPictures.done).arg(artistPictures.total).arg(artistPictures.found).arg(artistPictures.current)
+                          : artistPictures.message.length > 0 ? artistPictures.message
+                          : qsTr("Looks up everyone without a picture, a few seconds each. You can go on using Kaiku meanwhile")
+                    PillButton {
+                        objectName: "artistsFetchAll"
+                        filled: false
+                        text: artistPictures.running ? qsTr("Stop") : qsTr("Find pictures")
+                        onClicked: artistPictures.running ? artistPictures.stop() : artistPictures.fetchAll()
+                    }
+                }
+                SettingsRow {
+                    text: qsTr("Your own pictures")
+                    hint: qsTr("Pick one with the button on an artist's page, or put artist.jpg into the artist's folder")
+                }
+            }
+
             // ---- sync --------------------------------------------------------------
             SyncSettings {
                 objectName: "syncSettings"

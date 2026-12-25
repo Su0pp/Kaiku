@@ -201,6 +201,12 @@ Item {
                     onClicked: root.daily ? root.day = 0 : root.month = 0
                 }
                 IconButton {
+                    objectName: "yearShare"
+                    enabled: root.hasPlays // (always there: a button that appears while the page is hidden is not laid out, Qt 6.4)
+                    icon: "share"
+                    onClicked: root.app.shareYear(root.info, root.shownPeriod)
+                }
+                IconButton {
                     objectName: "yearOlder"
                     icon: "chevronLeft"
                     enabled: root.hasBeside(-1)

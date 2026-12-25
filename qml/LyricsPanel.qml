@@ -9,6 +9,7 @@ Rectangle {
     id: root
 
     signal closeRequested
+    signal pictureRequested
     signal editRequested
     signal publishRequested
     signal romanRequested(int line)
@@ -54,6 +55,14 @@ Rectangle {
                     const err = lyrics.saveToFile()
                     root.notice = err.length > 0 ? err : qsTr("Saved next to the song.")
                 }
+            }
+            IconButton { // some lines as a picture
+                objectName: "lyricsPicture"
+                implicitWidth: 40
+                implicitHeight: 40
+                icon: "image"
+                visible: lyrics.status === "ready"
+                onClicked: root.pictureRequested()
             }
             IconButton {
                 objectName: "lyricsEdit"

@@ -74,3 +74,19 @@ add_test(NAME sync COMMAND tst_sync)
 set_tests_properties(sync PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 180)
+
+# Matching the whole library on MusicBrainz, against the same fake server.
+qt_add_executable(tst_match tst_match.cpp)
+target_link_libraries(tst_match PRIVATE kaiku_core Qt6::Test)
+add_test(NAME match COMMAND tst_match)
+set_tests_properties(match PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 120)
+
+# Pictures of artists, against the same fake server.
+qt_add_executable(tst_artists tst_artists.cpp)
+target_link_libraries(tst_artists PRIVATE kaiku_core Qt6::Test)
+add_test(NAME artists COMMAND tst_artists)
+set_tests_properties(artists PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 120)

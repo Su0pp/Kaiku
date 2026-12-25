@@ -36,6 +36,13 @@ public:
 
     // Opens the share sheet with these song files.
     Q_INVOKABLE void shareFiles(const QStringList &paths);
+    // For pictures the app draws (SharePopup): where to put one before it is shared or copied, ...
+    Q_INVOKABLE QString pictureFile(const QString &name) const;
+    // ... to the clipboard, ...
+    Q_INVOKABLE bool copyPicture(const QString &path);
+    // ... and into the Pictures folder, under Kaiku (Android, where there is no save dialog worth the name).
+    // Where it went, "" if that failed.
+    Q_INVOKABLE QString keepPicture(const QString &path);
     // Tests: pretend sharing works; what was shared is kept here.
     void pretendToShare(bool on = true) { m_pretendShare = on; emit storageAccessChanged(); }
     QStringList lastShared() const { return m_lastShared; }

@@ -8,6 +8,7 @@
 #include <QTcpSocket>
 #include <QUrl>
 #include <QUrlQuery>
+#include <functional>
 
 class FakeMusicBrainz : public QObject
 {
@@ -17,6 +18,8 @@ public:
     // path (without the query) -> {status, body}
     struct Reply { int status = 200; QByteArray body; QByteArray type = "application/json"; };
     QMap<QString, Reply> replies;
+    // instead of the map, when the answer depends on the question
+    std::function<Reply(const Request &)> handler;
 
     FakeMusicBrainz()
     {
@@ -27,7 +30,7 @@ public:
                     const QList<QByteArray> first = s->readAll().split('\n').value(0).split(' ');
                     const QUrl u(QString::fromLatin1(first.value(1)));
                     requests.append({u.path(), QUrlQuery(u)});
-                    Reply r = replies.value(u.path(), Reply{404, "{}", "application/json"});
+                    Reply r = handler ? handler(requests.last()) : replies.value(u.path(), Reply{404, "{}", "application/json"});
                     s->write("HTTP/1.1 " + QByteArray::number(r.status) + " X\r\nContent-Type: " + r.type + "\r\nContent-Length: "
                              + QByteArray::number(r.body.size()) + "\r\nConnection: close\r\n\r\n" + r.body);
                     s->disconnectFromHost();

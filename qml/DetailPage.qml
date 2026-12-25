@@ -45,7 +45,10 @@ Item {
 
     // The header grows after it first lays out (the artist's album cards load
     // late), which would leave the view scrolled part-way down it.
-    onRouteChanged: list.positionViewAtBeginning()
+    onRouteChanged: {
+        list.positionViewAtBeginning()
+        if (isArtist) artistPictures.visit(route.key) // looks for a picture, if that is turned on
+    }
     Connections {
         target: list.headerItem
         function onHeightChanged() {
@@ -83,9 +86,26 @@ Item {
                     Layout.leftMargin: root.narrow ? 0 : 12
                     Layout.alignment: root.narrow ? Qt.AlignHCenter : Qt.AlignVCenter
                     trackId: root.info.coverTrackId || 0
+                    artist: root.isArtist ? root.route.key : ""
                     rounding: root.isArtist ? 0.5 : 0.08
                     pixels: 400
                     fallbackIcon: root.isHealth ? "warning" : root.isPlaylist || root.isSmart ? "playlist" : root.isArtist ? "person" : "album"
+
+                    // choose another picture
+                    IconButton {
+                        id: pictureButton
+                        objectName: "artistPicture"
+                        visible: root.isArtist && root.route.key.length > 0
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        implicitWidth: 44
+                        implicitHeight: 44
+                        icon: "image"
+                        color: Theme.card
+                        border.width: 1
+                        border.color: Theme.outline
+                        onClicked: root.app.artistPicture(root.route.key, pictureButton)
+                    }
                 }
 
                 ColumnLayout {
@@ -157,6 +177,27 @@ Item {
                         elide: Text.ElideRight
                     }
 
+                    // who took the photo: its licence asks for that
+                    Label {
+                        id: credit
+                        objectName: "artistCredit"
+                        readonly property var picture: { artistPictures.revision; return root.isArtist ? artistPictures.info(root.route.key) : ({}) }
+                        visible: root.isArtist && text.length > 0
+                        Layout.fillWidth: true
+                        text: artistPictures.current === root.route.key && root.isArtist ? qsTr("Looking for a picture…")
+                              : (picture.credit || "").length > 0 ? qsTr("Picture: %1").arg(picture.credit) : ""
+                        color: creditArea.containsMouse ? Theme.primary : Theme.textMuted
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                        MouseArea {
+                            id: creditArea
+                            anchors.fill: parent
+                            enabled: (credit.picture.page || "").length > 0
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Qt.openUrlExternally(credit.picture.page)
+                        }
+                    }
                     Label {
                         objectName: "healthHint"
                         visible: root.isHealth && text.length > 0

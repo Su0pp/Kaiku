@@ -113,6 +113,7 @@ Rectangle {
                     Layout.preferredWidth: 68
                     Layout.preferredHeight: 68
                     trackId: hero.row.coverTrackId || 0
+                    artist: root.kind === "artists" ? hero.row.key || "" : ""
                     rounding: root.rounding
                     fallbackIcon: root.fallbackIcon
                     pixels: 160
@@ -181,6 +182,7 @@ Rectangle {
                 Layout.fillWidth: true
                 rank: index + 2
                 coverTrackId: row.coverTrackId || 0
+                artist: root.kind === "artists" ? row.key || "" : ""
                 title: row.title
                 subtitle: row.subtitle
                 plays: row.plays

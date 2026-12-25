@@ -508,6 +508,20 @@ Item {
             }
             visible: root.phone && root.lyricsShown && !root.queueOpen && !root.app.landscape && lyrics.canEdit
             spacing: 4
+            IconButton { // lyrics that came from LRCLIB, into a file next to the song
+                objectName: "fullLyricsSave"
+                visible: lyrics.canSave
+                icon: "download"
+                iconColor: root.inkDim
+                onClicked: root.app.saveLyrics()
+            }
+            IconButton { // some lines as a picture
+                objectName: "fullLyricsPicture"
+                visible: lyrics.status === "ready"
+                icon: "image"
+                iconColor: root.inkDim
+                onClicked: root.app.shareLyrics()
+            }
             IconButton {
                 objectName: "fullLyricsSubmit"
                 visible: lyrics.canPublish

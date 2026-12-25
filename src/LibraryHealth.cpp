@@ -22,7 +22,7 @@ const Category kCategories[] = {
     {"no-year", "No year", "", true},
     {"no-genre", "No genre", "", true},
     {"no-cover", "No cover", "No picture in the file and no cover.jpg beside it.", true},
-    {"unmatched", "Not matched on MusicBrainz", "Songs that do not remember a MusicBrainz release yet. Use “Match on MusicBrainz…” in a song's menu.", false},
+    {"unmatched", "Not matched on MusicBrainz", "Songs that do not remember a MusicBrainz release yet. Match them all at once here, or one by one from a song's menu.", false},
     {"duplicates", "Possible duplicates", "Songs with the same title and artist and nearly the same length.", false},
     {"no-lyrics", "No local lyrics", "No usable .lrc or Lyricsfile next to the song and no lyrics in its tags. Songs marked as instrumental are left out.", false},
 };

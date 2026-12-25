@@ -10,12 +10,13 @@ import android.provider.OpenableColumns;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.util.Locale;
 
 /**
  * Lets the app a song is shared with read that one file ("content://org.kaiku.share/<path>"). Nothing is
  * reachable that was not handed out: the provider is not exported, the receiving app only gets a one-time
- * read grant with the share intent, and only audio files are served.
+ * read grant with the share intent, and only audio files and the pictures Kaiku drew to share are served.
  */
 public final class ShareProvider extends ContentProvider {
     public static final String AUTHORITY = "org.kaiku.share";
@@ -27,6 +28,17 @@ public final class ShareProvider extends ContentProvider {
         return false;
     }
 
+    /** In <cache>/share, where Platform::pictureFile() puts them. */
+    private boolean isOurPicture(File f) {
+        if (!f.getName().endsWith(".png") || getContext() == null) return false;
+        try {
+            File dir = new File(getContext().getCacheDir(), "share").getCanonicalFile();
+            return dir.equals(f.getCanonicalFile().getParentFile());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     static Uri uriFor(File file) {
         return new Uri.Builder().scheme("content").authority(AUTHORITY).appendPath(file.getAbsolutePath().substring(1)).build();
     }
@@ -35,7 +47,7 @@ public final class ShareProvider extends ContentProvider {
         String path = uri.getPath(); // "/storage/emulated/0/Music/a.opus"
         if (path == null || path.length() < 2) throw new FileNotFoundException();
         File f = new File(path);
-        if (!isAudio(f.getName()) || !f.isFile()) throw new FileNotFoundException(path);
+        if (!(isAudio(f.getName()) || isOurPicture(f)) || !f.isFile()) throw new FileNotFoundException(path);
         return f;
     }
 
@@ -65,6 +77,7 @@ public final class ShareProvider extends ContentProvider {
         if (n.endsWith(".opus") || n.endsWith(".ogg") || n.endsWith(".oga")) return "audio/ogg";
         if (n.endsWith(".flac")) return "audio/flac";
         if (n.endsWith(".wav")) return "audio/wav";
+        if (n.endsWith(".png")) return "image/png";
         return "audio/*";
     }
 

@@ -51,21 +51,6 @@ QString term(const QString &field, const QString &value)
     return v.isEmpty() ? QString() : field + QStringLiteral(":\"") + v + QLatin1Char('"');
 }
 
-QString normalized(const QString &s)
-{
-    const QString d = s.normalized(QString::NormalizationForm_D);
-    QString out;
-    for (const QChar c : d) {
-        if (c.category() == QChar::Mark_NonSpacing)
-            continue;
-        if (c.isLetterOrNumber())
-            out += c.toLower();
-        else if (!out.isEmpty() && !out.endsWith(QLatin1Char(' ')))
-            out += QLatin1Char(' ');
-    }
-    return out.trimmed();
-}
-
 QString titleCase(const QString &s)
 {
     QString out = s;
@@ -100,6 +85,21 @@ QVariantMap candidateOf(const QJsonObject &r, int score, const QString &fallback
 }
 
 } // namespace
+
+QString MusicBrainz::normalized(const QString &s)
+{
+    const QString d = s.normalized(QString::NormalizationForm_D);
+    QString out;
+    for (const QChar c : d) {
+        if (c.category() == QChar::Mark_NonSpacing)
+            continue;
+        if (c.isLetterOrNumber())
+            out += c.toLower();
+        else if (!out.isEmpty() && !out.endsWith(QLatin1Char(' ')))
+            out += QLatin1Char(' ');
+    }
+    return out.trimmed();
+}
 
 MusicBrainz::MusicBrainz(const QString &cacheDir, QObject *parent) : QObject(parent), m_cacheDir(cacheDir)
 {
@@ -195,8 +195,8 @@ void MusicBrainz::pump()
 {
     if (m_busy || m_queue.isEmpty())
         return;
-    if (m_sinceLast.isValid() && m_interval > 0) {
-        const qint64 wait = m_interval - m_sinceLast.elapsed();
+    if (s_sinceLast.isValid() && m_interval > 0) {
+        const qint64 wait = m_interval - s_sinceLast.elapsed();
         if (wait > 0) {
             m_timer.start(int(wait));
             return;
@@ -208,7 +208,7 @@ void MusicBrainz::pump()
         return;
     }
     m_busy = true;
-    m_sinceLast.start();
+    s_sinceLast.start();
     QNetworkReply *reply = m_net.get(p.request);
     m_reply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, p] {
@@ -239,6 +239,7 @@ void MusicBrainz::search(const QVariantMap &query)
     setStatus(QStringLiteral("searching"));
 
     auto failed = [this](int code) {
+        m_errorCode = code;
         setStatus(QStringLiteral("error"), code == 503 || code == 429
                                               ? tr("MusicBrainz is busy right now. Try again in a moment.")
                                               : code == 0 ? tr("Couldn't reach MusicBrainz. Check your connection and try again.")
@@ -368,7 +369,7 @@ void MusicBrainz::openRelease(const QString &mbid)
                              {QStringLiteral("releaseGroupId"), r.value(QStringLiteral("release-group")).toObject().value(QStringLiteral("id")).toString()},
                              {QStringLiteral("tracks"), tracks}};
                 setStatus(QStringLiteral("release"));
-                if (cover)
+                if (cover && m_coversWanted)
                     fetchCover(mbid);
                 else {
                     m_coverStatus = QStringLiteral("missing");
@@ -376,6 +377,7 @@ void MusicBrainz::openRelease(const QString &mbid)
                 }
             },
             [this](int code) {
+                m_errorCode = code;
                 setStatus(QStringLiteral("error"), code == 404 ? tr("MusicBrainz doesn't have that release any more.")
                                                    : code == 503 || code == 429 ? tr("MusicBrainz is busy right now. Try again in a moment.")
                                                    : code == 0 ? tr("Couldn't reach MusicBrainz. Check your connection and try again.")

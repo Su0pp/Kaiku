@@ -65,6 +65,7 @@ ApplicationWindow {
         else if (fullOpen) fullOpen = false
         else if (searchOpen) { search.text = ""; searchOpen = false }
         else if (inDetail) back()
+        else if (section === "match") goTo("health")
         else if (section !== "home") goTo("home")
         else return false
         return true
@@ -185,7 +186,11 @@ ApplicationWindow {
     readonly property var dnd: dragLayer
     function editTags(ids) { tagEditor.edit(ids) }
     function bulkTags(ids) { bulkTagsPopup.openFor(ids) }
-    function matchTags(ids) { matchPopup.openFor(ids) }
+    function matchTags(ids) { matchPopup.openFor(ids, "") }
+    function compareWith(ids, releaseId) { matchPopup.openFor(ids, releaseId) } // straight to that release ("" = search)
+    function artistPicture(name, item) { artistPicturePopup.openFor(name, item) }
+    function shareYear(info, title) { sharePopup.openYear(info, title) }
+    function shareLyrics() { sharePopup.openLyrics() }
     function renameFiles(ids) { renamePopup.openFor(ids) }
     function openEqualizer() { equalizerPopup.openIt() }
     function openOutputs(button) { outputPopup.openAt(button) } // where the sound goes
@@ -193,6 +198,12 @@ ApplicationWindow {
     function measureLoudness(ids) { gainScanner.start(ids, false); goTo("settings") }
     function openSearch() { globalSearch.openIt() }
     function cleanDuplicates() { duplicatesPopup.openIt() }
+    function saveLyrics() {
+        const what = lyrics.saveFormat === "lyricsfile" ? qsTr("Lyrics saved next to the song (Lyricsfile)") : qsTr("Lyrics saved next to the song (.lrc)")
+        const why = lyrics.saveToFile()
+        if (why.length > 0) toast.showError(why, "", null)
+        else notify(what)
+    }
     function editLyrics() { lyricsEditor.openIt() }
     function editRoman(line) { romanEditor.openFor(line) } // fix how a line is spelled in Latin letters
     // the song's own lyrics -> LRCLIB (asks first: it is public and cannot be taken back from here)
@@ -211,7 +222,7 @@ ApplicationWindow {
                                       : section === "artists" ? library.artists
                                       : section === "favorites" ? library.favorites : null
     readonly property var sectionTitles: ({home: qsTr("Home"), songs: qsTr("Library"), albums: qsTr("Albums"), artists: qsTr("Artists"),
-                                           playlists: qsTr("Playlists"), favorites: qsTr("Favorites"), stats: qsTr("Stats"), year: qsTr("Year in review"), downloads: qsTr("Downloads"), settings: qsTr("Settings"), health: qsTr("Library health"), shortcuts: qsTr("Keyboard shortcuts")})
+                                           playlists: qsTr("Playlists"), favorites: qsTr("Favorites"), stats: qsTr("Stats"), year: qsTr("Year in review"), downloads: qsTr("Downloads"), settings: qsTr("Settings"), health: qsTr("Library health"), match: qsTr("Match on MusicBrainz"), shortcuts: qsTr("Keyboard shortcuts")})
 
     function resetSearch() {
         searchOpen = false
@@ -400,6 +411,20 @@ ApplicationWindow {
         onAccepted: win.exportPlaylistFile(win.exportingId, selectedFile.toString())
     }
     FileDialog {
+        id: artistPictureDialog
+        property string artist
+        title: qsTr("Choose a picture of %1").arg(artist)
+        nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.webp *.bmp)")]
+        onAccepted: {
+            const why = artistPictures.choose(artist, selectedFile.toString())
+            if (why.length > 0) toast.showError(why, "", null)
+        }
+    }
+    Connections {
+        target: artistPictures
+        function onLooked(artist, found, message) { if (!found) toast.show(message, "", null) }
+    }
+    FileDialog {
         id: backupSaveDialog
         title: qsTr("Back up your data")
         fileMode: FileDialog.SaveFile
@@ -442,6 +467,20 @@ ApplicationWindow {
     BulkTagsPopup {
         id: bulkTagsPopup
         objectName: "bulkTagsPopup"
+        app: win
+    }
+    ArtistPicturePopup {
+        id: artistPicturePopup
+        objectName: "artistPicturePopup"
+        app: win
+        onChooseRequested: (name) => {
+            artistPictureDialog.artist = name
+            artistPictureDialog.open()
+        }
+    }
+    SharePopup {
+        id: sharePopup
+        objectName: "sharePopup"
         app: win
     }
     MatchPopup {
@@ -736,7 +775,7 @@ ApplicationWindow {
                 topMargin: 12
                 bottom: parent.bottom
             }
-            currentIndex: win.inDetail ? (win.route.type === "top" ? 7 : 4) : win.section === "favorites" ? 5 : win.section === "stats" ? 6 : win.section === "year" ? 13 : win.section === "home" ? 8 : win.section === "downloads" ? 9 : win.section === "settings" ? 10 : win.section === "health" ? 11 : win.section === "shortcuts" ? 12 : ["songs", "albums", "artists", "playlists"].indexOf(win.section)
+            currentIndex: win.inDetail ? (win.route.type === "top" ? 7 : 4) : win.section === "favorites" ? 5 : win.section === "stats" ? 6 : win.section === "year" ? 13 : win.section === "home" ? 8 : win.section === "downloads" ? 9 : win.section === "settings" ? 10 : win.section === "health" ? 11 : win.section === "shortcuts" ? 12 : win.section === "match" ? 14 : ["songs", "albums", "artists", "playlists"].indexOf(win.section)
 
             SongsPage {
                 id: songsPage
@@ -802,6 +841,11 @@ ApplicationWindow {
                 objectName: "yearPage"
                 app: win
             }
+            MatchPage {
+                id: matchPage
+                objectName: "matchPage"
+                app: win
+            }
         }
     }
 
@@ -856,6 +900,7 @@ ApplicationWindow {
 
     LyricsPanel {
         id: lyricsPanel
+        onPictureRequested: win.shareLyrics()
         onEditRequested: win.editLyrics()
         onPublishRequested: win.publishLyrics()
         onRomanRequested: line => win.editRoman(line)

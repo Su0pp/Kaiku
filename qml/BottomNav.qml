@@ -39,7 +39,7 @@ Rectangle {
     function tabOf(s) {
         if (["songs", "albums", "artists", "favorites"].includes(s)) return "songs"
         if (s === "playlists") return "playlists"
-        if (["settings", "stats", "year", "downloads", "health", "shortcuts"].includes(s)) return "settings"
+        if (["settings", "stats", "year", "downloads", "health", "match", "shortcuts"].includes(s)) return "settings"
         return s
     }
 

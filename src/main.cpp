@@ -14,6 +14,8 @@
 #include "Equalizer.h"
 #include "LyricsFetcher.h"
 #include "LyricsIndex.h"
+#include "ArtistPictures.h"
+#include "BulkMatcher.h"
 #include "SyncService.h"
 #include "UpdateChecker.h"
 #include "MusicBrainz.h"
@@ -200,6 +202,8 @@ int main(int argc, char *argv[])
     musicbrainz.setAcoustidKey(appSettings.acoustidKey());
     QObject::connect(&appSettings, &AppSettings::changed, &musicbrainz, [&] { musicbrainz.setAcoustidKey(appSettings.acoustidKey()); });
     musicbrainz.setTrackLookup([&library](qint64 id) { return library.trackById(id); });
+    ArtistPictures artistPictures(&library, dataDir);
+    BulkMatcher bulkMatcher(&library, dataDir); // the whole library on MusicBrainz
     LyricsController lyrics(&player, dataDir);
 #ifdef Q_OS_ANDROID
     WidgetLyrics widgetLyrics(&lyrics, &appSettings); // the line being sung, for the home-screen widget
@@ -284,6 +288,8 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("lyricsIndex"), &lyricsIndex);
     engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
     engine.rootContext()->setContextProperty(QStringLiteral("deviceSync"), &deviceSync);
+    engine.rootContext()->setContextProperty(QStringLiteral("bulkMatcher"), &bulkMatcher);
+    engine.rootContext()->setContextProperty(QStringLiteral("artistPictures"), &artistPictures);
     if (!parser.isSet(shotOpt))
         QTimer::singleShot(8000, &updates, &UpdateChecker::checkIfDue); // not while starting
     engine.rootContext()->setContextProperty(QStringLiteral("coverFetcher"), &coverFetcher);

@@ -221,6 +221,7 @@ Popup {
                             Layout.preferredWidth: 40
                             Layout.preferredHeight: 40
                             trackId: row.header ? 0 : (row.modelData.kind === "song" || row.modelData.kind === "lyric" ? row.modelData.id : (row.modelData.coverTrackId || 0))
+                            artist: row.modelData.kind === "artist" ? row.modelData.key || "" : ""
                             rounding: row.modelData.kind === "artist" ? 0.5 : 0.16
                             pixels: 96
                             fallbackIcon: row.modelData.kind === "artist" ? "person" : row.modelData.kind === "playlist" ? "playlist"

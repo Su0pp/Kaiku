@@ -8,6 +8,7 @@ Rectangle {
 
     property int rank: 1
     property int coverTrackId: 0
+    property string artist: ""       // a row about an artist: their picture
     property string title
     property string subtitle
     property int plays: 0
@@ -37,6 +38,7 @@ Rectangle {
             Layout.preferredWidth: root.coverSize
             Layout.preferredHeight: root.coverSize
             trackId: root.coverTrackId
+            artist: root.artist
             rounding: root.coverRounding
             fallbackIcon: root.fallbackIcon
             pixels: 96

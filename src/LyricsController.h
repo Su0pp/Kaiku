@@ -30,6 +30,7 @@ public:
     QStringList romanWords(int row) const { return m_romanWords.value(row); }
     void refreshRoman(); // the corrections changed: spell the lines again
     const QVector<LyricLine> &lines() const { return m_lines; }
+    Q_INVOKABLE QString text(int row) const { return row >= 0 && row < m_lines.size() ? m_lines.at(row).text : QString(); }
     QString roman(int row) const { return m_roman.value(row); }
     bool hasRoman() const { return m_hasRoman; }
 

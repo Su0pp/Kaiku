@@ -2,7 +2,9 @@ package org.kaiku;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.util.Log;
 
@@ -12,6 +14,11 @@ import java.util.ArrayList;
 /** The system's share sheet for songs (called from C++, Platform::shareFiles). */
 public final class Share {
     private Share() {}
+
+    /** A new picture in the Pictures folder: the gallery shows it once it is told. */
+    public static void announce(Context context, String path) {
+        MediaScannerConnection.scanFile(context.getApplicationContext(), new String[] {path}, new String[] {"image/png"}, null);
+    }
 
     public static void send(final Activity activity, final String[] paths) {
         activity.runOnUiThread(new Runnable() {
@@ -24,7 +31,7 @@ public final class Share {
                     }
                     if (uris.isEmpty()) return;
                     Intent send = new Intent(uris.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE);
-                    send.setType("audio/*");
+                    send.setType(paths[0].endsWith(".png") ? "image/png" : "audio/*");
                     if (uris.size() == 1) send.putExtra(Intent.EXTRA_STREAM, uris.get(0));
                     else send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
                     ClipData clip = ClipData.newRawUri("", uris.get(0));

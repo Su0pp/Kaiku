@@ -62,6 +62,21 @@ public:
         m_coverBase = coverArt;
     }
     void setMinInterval(int ms) { m_interval = ms; }
+    // Whether openRelease() also downloads the front cover (it does unless told otherwise).
+    void setCoversWanted(bool on) { m_coversWanted = on; }
+    // After status "error": the HTTP status, 0 = no connection.
+    int errorCode() const { return m_errorCode; }
+
+    // The one-request-a-second clock of the whole app, for others that ask MusicBrainz (ArtistPictures):
+    // how long to wait before the next request, and "one is going out now".
+    static int waitFor(int interval)
+    {
+        return s_sinceLast.isValid() ? int(qMax<qint64>(0, interval - s_sinceLast.elapsed())) : 0;
+    }
+    static void noteRequest() { s_sinceLast.start(); }
+
+    // For comparing names: lower case, no accents, punctuation as single spaces.
+    static QString normalized(const QString &s);
 
     bool soundReady() const;
     QString soundHint() const;
@@ -125,7 +140,10 @@ private:
     QNetworkAccessManager m_net;
     QQueue<Pending> m_queue;
     QPointer<QNetworkReply> m_reply;
-    QElapsedTimer m_sinceLast;
+    // shared: the one-per-second limit is for the whole app, and the search window and BulkMatcher both ask
+    static inline QElapsedTimer s_sinceLast;
+    bool m_coversWanted = true;
+    int m_errorCode = 0;
     QTimer m_timer;
     bool m_busy = false;
     quint64 m_gen = 0;

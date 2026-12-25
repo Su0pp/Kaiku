@@ -56,6 +56,9 @@ on your phone.
   yearly **Year in review**; click a month in it to see that month on its own, and a day in
   the month to see that day.
 - Backup and restore of your own data: playlists, favorites, play counts and smart playlists.
+- **Artist pictures**: your own, `artist.jpg` from the artist's folder, or (if turned on) looked up on Wikimedia Commons and
+  fanart.tv. See [Artist pictures](#artist-pictures).
+- **Share cards**: a year, month or day of listening, or some lines of a song's lyrics, as a picture.
 - **Sync between devices**: plays, favorites and playlists stay the same on your computer and your phone, directly
   over the home network without an account or a server (see [Sync](#sync)).
 
@@ -73,6 +76,9 @@ on your phone.
 - Tag editor for single songs or whole albums, including covers. Bulk find-and-replace, track numbering and case
   clean-up, with a preview before anything is written.
 - **Match on MusicBrainz**: compares your tags with a release field by field, and writes only what you tick.
+- **Match all** (Library health): looks up every unmatched album in the background, ticks the clear matches, and says
+  what does not agree about the others. By default it only corrects track numbers and fills in missing tags, and the
+  last write can be undone.
 - **Identify by sound** through AcoustID fingerprints (needs `fpcalc` and a free AcoustID key).
 - Fetches missing covers from the Cover Art Archive.
 - Renames and moves files from a tag pattern such as `%albumartist%/%album%/%track% - %title%`.
@@ -247,6 +253,19 @@ Notes:
 Start Kaiku, then add your music folders in **Settings → Library** or with `--library`. The library is stored in
 `~/.local/share/kaiku`, and settings in `~/.config/kaiku`.
 
+### Artist pictures
+
+The first of these that exists is shown, else an album cover:
+
+1. A picture chosen with the button on the artist's page.
+2. `artist.jpg` (or `.jpeg`, `.png`, `.webp`) in the artist's folder, or a picture named after the artist next to the songs
+   or one folder above them.
+3. A picture from the internet, if **Settings → Artist pictures → Look for pictures online** is on. It is looked up when an
+   artist is opened, or for everyone with **Find pictures**. If several artists share a name, Kaiku only picks one when a
+   song by them is matched on MusicBrainz.
+
+fanart.tv is optional and needs a free *project* API key from <https://fanart.tv/get-an-api-key/>.
+
 ### Sync
 
 Keeps plays, favorites and playlists the same on your devices while both have Kaiku open in the same network. Music
@@ -330,6 +349,8 @@ Kaiku works offline. It only goes online for these features, and only sends what
 - **MusicBrainz and the Cover Art Archive**: the artist, album and title you search for, only when you search.
 - **AcoustID**: audio fingerprints, only when you press *Identify by sound*.
 - **Discord**: talks to your local Discord client, only if you turn it on.
+- **Artist pictures**: off by default. Sends the artist's name to MusicBrainz, then follows its links to Wikidata, Wikimedia
+  Commons and, with a key, fanart.tv.
 - **Sync**: talks only to devices in your own network, only if you turn it on. What it sends to a paired device is
   encrypted; the device's name and address are visible to others in the network.
 
@@ -347,6 +368,8 @@ KAIKU_TEST_LIBRARY=/tmp/kaiku-testlib dbus-run-session -- ctest --test-dir build
 
 - `tst_core` covers the scanner, tags, playback, MPRIS, the `--ctl` interface and Discord.
 - `tst_lyrics` covers the lyrics parsers and providers.
+- `tst_artists` covers artist pictures, against a fake server.
+- `tst_match` covers matching the whole library on MusicBrainz, against a fake server.
 - `tst_sync` covers the merge rules, the sealed connection and two libraries that sync over the loopback network.
 - `tst_ui` drives the real QML offscreen. ctest runs each of its tests in a process of its own
   (`tests/run-ui-each.sh`); to run one by hand: `build/tests/tst_ui <test name>`.
@@ -361,7 +384,7 @@ android/        Android manifest additions, Java (media service, widgets), resou
 data/           icon, desktop entry, AppStream metadata
 packaging/      Arch PKGBUILD
 tools/          Android build helpers, test library generator
-tests/          tst_core, tst_lyrics, tst_sync, tst_ui
+tests/          tst_core, tst_artists, tst_lyrics, tst_match, tst_sync, tst_ui
 docs/           screenshots
 ```
 

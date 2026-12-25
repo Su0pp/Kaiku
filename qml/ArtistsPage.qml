@@ -15,6 +15,7 @@ Item {
         delegate: AlbumCard {
             side: GridView.view.cellWidth
             coverTrackId: model.coverTrackId
+            artist: model.artistKey
             title: model.name
             subtitle: Theme.releases(model.albumCount, model.singleCount)
             circle: true
