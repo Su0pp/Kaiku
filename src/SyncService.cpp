@@ -384,9 +384,14 @@ private:
     void syncing(const QJsonObject &o)
     {
         const QString t = o.value(QStringLiteral("t")).toString();
-        if (t == QLatin1String("hi") && !m_outgoing) {
-            if (!m_merging)
-                sendState();
+        if (t == QLatin1String("hi")) {
+            // Answered in kind first: a long message is only accepted from a side that has shown it has the key,
+            // and the state or the changes that come next are long.
+            if (!m_outgoing) {
+                say({}, "hi");
+                if (!m_merging)
+                    sendState();
+            }
         } else if (t == QLatin1String("state") && m_merging && m_sentRevision.isEmpty()) {
             const SyncState mine = m_s->m_library->syncState();
             m_sentRevision = mine.revision();

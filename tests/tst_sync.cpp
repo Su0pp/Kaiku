@@ -556,6 +556,39 @@ private slots:
         QCOMPARE(synced.size(), n + 1);
     }
 
+    // A real library's messages are far bigger than a greeting, whichever side calls and whichever merges.
+    void service_syncsBigLibraries()
+    {
+        Pair p;
+        makePair(p, QStringLiteral("big"));
+        if (QTest::currentTestFailed()) return;
+        for (Library *l : {p.a.get(), p.b.get()}) { // names that do not compress
+            SyncChanges c;
+            for (int i = 0; i < 1500; ++i)
+                c.lists.append({0, QString::number(i), QString::fromLatin1(SyncChannel::randomBytes(60).toBase64()), {}});
+            SyncMerge::Made made;
+            QVERIFY(l->applySync(c, &made));
+        }
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        QSignalSpy synced(p.pc.get(), &SyncService::synced), failed(p.pc.get(), &SyncService::syncFailed);
+        QSignalSpy syncedPhone(p.phone.get(), &SyncService::synced), failedPhone(p.phone.get(), &SyncService::syncFailed);
+        const auto why = [&] { return (failed + failedPhone).value(0).value(1).toString(); };
+        p.pc->showCode();
+        p.phone->pair(p.pc->deviceId(), p.pc->code()); // the phone calls: the first thing it hears is the changes
+        QTRY_VERIFY_WITH_TIMEOUT(synced.size() + failed.size() + failedPhone.size() > 0, 20000);
+        QVERIFY2(failed.isEmpty() && failedPhone.isEmpty(), qPrintable(why()));
+        QTRY_COMPARE(syncedPhone.size(), 1);
+        QCOMPARE(p.a->playlists()->count(), 3000);
+        QCOMPARE(p.b->playlists()->count(), 3000);
+        p.b->createPlaylist(QStringLiteral("One more"));
+        p.pc->syncNow(p.phone->deviceId()); // the computer calls: the first thing it hears is the phone's state
+        QTRY_VERIFY_WITH_TIMEOUT(synced.size() + failed.size() + failedPhone.size() > 1, 20000);
+        QVERIFY2(failed.isEmpty() && failedPhone.isEmpty(), qPrintable(why()));
+        QCOMPARE(p.a->playlists()->count(), 3001);
+    }
+
     // Garbage, strangers and people who guess.
     void service_doesNotTalkToStrangers()
     {

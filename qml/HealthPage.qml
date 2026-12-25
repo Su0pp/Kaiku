@@ -80,6 +80,10 @@ Item {
                     required property var modelData
                     readonly property bool pending: modelData.pending === true
                     readonly property bool clean: modelData.count === 0 && !pending
+                    // is there a button (or a progress) for this line?
+                    readonly property bool hasActions: modelData.key === "no-lyrics" ? lyricsFetcher.status === "running" || (!clean && !pending)
+                                                       : modelData.key === "no-cover" ? coverFetcher.status === "running" || (!clean && !pending)
+                                                       : modelData.key === "duplicates" && !clean
                     objectName: "healthRow_" + modelData.key
                     Layout.fillWidth: true
                     implicitHeight: textCol.implicitHeight + 28
@@ -101,9 +105,13 @@ Item {
                         ColumnLayout {
                             id: textCol
                             Layout.fillWidth: true
+                            Layout.fillHeight: false // as high as its text, so that it sits in the middle
+                            Layout.alignment: Qt.AlignVCenter
                             spacing: 2
                             Label {
+                                objectName: "healthTitle_" + row.modelData.key
                                 Layout.fillWidth: true
+                                wrapMode: platform.isMobile ? Text.WordWrap : Text.NoWrap
                                 text: row.modelData.title
                                 color: Theme.text
                                 font.pixelSize: 16
@@ -121,6 +129,7 @@ Item {
                         }
                         RowLayout { // the actions: right of the line on a desktop, under its text on a phone
                             id: actions
+                            visible: row.hasActions
                             parent: platform.isMobile ? textCol : mainRow
                             Layout.topMargin: platform.isMobile ? 6 : 0
                             spacing: 16

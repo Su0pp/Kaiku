@@ -23,15 +23,17 @@ Popup {
     readonly property var release: musicbrainz.release
     readonly property bool ready: step === "compare" && musicbrainz.status === "release"
     readonly property bool single: info.count === 1
+    // a phone held upright: everything under each other
+    readonly property bool narrow: !!app && app.compact && width < 600
 
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
     dim: true
     focus: true
-    width: Math.min(1020, parent.width - 48)
+    width: Math.min(1020, parent.width - (app && app.compact ? 24 : 48))
     height: Math.min(720, parent.height - 48)
-    padding: 28
+    padding: app && app.compact ? 18 : 28
     closePolicy: Popup.CloseOnEscape
 
     Overlay.modal: Rectangle {
@@ -51,6 +53,7 @@ Popup {
         info = library.tagInfo(ids)
         if (info.count === 0)
             return
+        open()
         problem = ""
         step = "find"
         rows = []
@@ -61,7 +64,6 @@ Popup {
         artistBox.text = info.albumArtist || info.artist || ""
         albumBox.text = info.album || ""
         titleBox.text = info.count === 1 ? (info.title || "") : ""
-        open()
         if (info.mbReleaseId && info.mbReleaseId.length > 0)
             choose(info.mbReleaseId) // matched before: straight to the comparison (Back searches)
         else if (albumBox.text.length > 0 || titleBox.text.length > 0)
@@ -231,6 +233,32 @@ Popup {
             onClicked: tick.toggled(!tick.checked)
         }
     }
+    // what a line is about, above it (narrow; else it has a column of its own)
+    component Above: Label {
+        visible: root.narrow
+        x: 14
+        y: 6
+        color: Theme.textMuted
+        font.pixelSize: 12
+    }
+    // ticks one kind of field for every song, or none
+    readonly property var allButtons: [{part: "no", label: qsTr("All numbers")}, {part: "title", label: qsTr("All titles")}, {part: "artist", label: qsTr("All artists")}]
+    component AllButton: PillButton {
+        id: master
+        required property var modelData
+        objectName: "mbAll_" + modelData.part
+        implicitHeight: 34
+        filled: false
+        text: modelData.label
+        onClicked: {
+            const s = Object.assign({}, root.sel)
+            const matched = root.rows.filter(r => r.matched)
+            const on = !matched.every(r => s["t" + r.trackId + "_" + master.modelData.part] === true)
+            for (const r of matched)
+                s["t" + r.trackId + "_" + master.modelData.part] = on
+            root.sel = s
+        }
+    }
     component Box: TextField {
         implicitHeight: 42
         Layout.fillWidth: true
@@ -280,19 +308,23 @@ Popup {
             Layout.fillHeight: true
             spacing: 12
 
-            RowLayout {
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                columns: root.narrow ? 2 : 5
+                columnSpacing: 10
+                rowSpacing: 10
                 Box {
                     id: artistBox
                     objectName: "mbArtist"
                     placeholderText: qsTr("Artist")
+                    Layout.columnSpan: root.narrow ? 2 : 1
                     Layout.preferredWidth: 1
                 }
                 Box {
                     id: albumBox
                     objectName: "mbAlbum"
                     placeholderText: qsTr("Album")
+                    Layout.columnSpan: root.narrow ? 2 : 1
                     Layout.preferredWidth: 1
                 }
                 Box {
@@ -300,10 +332,13 @@ Popup {
                     objectName: "mbTitle"
                     visible: root.single
                     placeholderText: qsTr("Song (if there is no album)")
+                    Layout.columnSpan: root.narrow ? 2 : 1
                     Layout.preferredWidth: 1
                 }
                 PillButton {
                     objectName: "mbIdentify"
+                    visible: !platform.isAndroid // needs the program fpcalc
+                    Layout.fillWidth: root.narrow
                     icon: "note"
                     text: qsTr("Identify by sound")
                     filled: false
@@ -316,6 +351,8 @@ Popup {
                 }
                 PillButton {
                     objectName: "mbSearch"
+                    Layout.fillWidth: root.narrow
+                    Layout.columnSpan: root.narrow && platform.isAndroid ? 2 : 1
                     icon: "search"
                     text: qsTr("Search")
                     onClicked: root.find()
@@ -350,8 +387,8 @@ Popup {
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 18
-                            anchors.rightMargin: 18
-                            spacing: 14
+                            anchors.rightMargin: root.narrow ? 10 : 18
+                            spacing: root.narrow ? 6 : 14
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 2
@@ -381,7 +418,7 @@ Popup {
                                 font.pixelSize: 12
                             }
                             Label {
-                                visible: !cand.modelData.viaSound && cand.modelData.trackCount === root.info.count && root.info.count > 1
+                                visible: !root.narrow && !cand.modelData.viaSound && cand.modelData.trackCount === root.info.count && root.info.count > 1
                                 text: qsTr("same number of songs")
                                 color: Theme.primary
                                 font.pixelSize: 12
@@ -405,7 +442,7 @@ Popup {
 
                 ColumnLayout {
                     anchors.centerIn: parent
-                    width: parent.width - 80
+                    width: parent.width - (root.narrow ? 16 : 80)
                     spacing: 10
                     visible: root.found.length === 0
                     Label {
@@ -468,7 +505,7 @@ Popup {
                         Layout.leftMargin: 14
                         Layout.rightMargin: 14
                         spacing: 12
-                        Item { Layout.preferredWidth: 96 }
+                        Item { visible: !root.narrow; Layout.preferredWidth: 96 }
                         Label {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
@@ -491,51 +528,58 @@ Popup {
                     }
 
                     // album-level fields
-                    Repeater {
-                        model: root.albumLines
-                        delegate: Rectangle {
-                            id: line
-                            required property var modelData
-                            readonly property bool offered: modelData.theirs.length > 0
-                            readonly property bool differs: offered && root.albumDiffers(modelData)
-                            Layout.fillWidth: true
-                            implicitHeight: 48
-                            radius: Theme.radiusM
-                            color: differs ? Theme.surface : "transparent"
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 14
-                                anchors.rightMargin: 14
-                                spacing: 12
-                                Label {
-                                    Layout.preferredWidth: 96
-                                    text: line.modelData.label
-                                    color: Theme.textMuted
-                                    font.pixelSize: 13
-                                }
-                                Label {
-                                    objectName: "mbMine_" + line.modelData.key
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 1
-                                    text: line.modelData.mine.length > 0 ? line.modelData.mine : qsTr("(empty)")
-                                    color: line.modelData.mine.length > 0 ? Theme.text : Theme.textMuted
-                                    font.pixelSize: 15
-                                    elide: Text.ElideRight
-                                }
-                                Tick {
-                                    objectName: "mbTick_" + line.modelData.key
-                                    enabled: line.differs
-                                    checked: root.ticked(line.modelData.key)
-                                    onToggled: (on) => root.setTick(line.modelData.key, on)
-                                }
-                                Label {
-                                    objectName: "mbTheirs_" + line.modelData.key
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 1
-                                    text: line.offered ? line.modelData.theirs : qsTr("(not on MusicBrainz)")
-                                    color: !line.offered ? Theme.textMuted : line.differs ? Theme.primary : Theme.textDim
-                                    font.pixelSize: 15
-                                    elide: Text.ElideRight
+                    Column { // not rows of the layout itself: it does not survive losing them while it is hidden (Qt 6.4)
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: root.albumLines
+                            delegate: Rectangle {
+                                id: line
+                                required property var modelData
+                                readonly property bool offered: modelData.theirs.length > 0
+                                readonly property bool differs: offered && root.albumDiffers(modelData)
+                                width: parent ? parent.width : 0
+                                implicitHeight: root.narrow ? 62 : 48
+                                radius: Theme.radiusM
+                                color: differs ? Theme.surface : "transparent"
+                                Above { text: line.modelData.label }
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.topMargin: root.narrow ? 20 : 0
+                                    anchors.leftMargin: 14
+                                    anchors.rightMargin: 14
+                                    spacing: 12
+                                    Label {
+                                        visible: !root.narrow
+                                        Layout.preferredWidth: 96
+                                        text: line.modelData.label
+                                        color: Theme.textMuted
+                                        font.pixelSize: 13
+                                    }
+                                    Label {
+                                        objectName: "mbMine_" + line.modelData.key
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 1
+                                        text: line.modelData.mine.length > 0 ? line.modelData.mine : qsTr("(empty)")
+                                        color: line.modelData.mine.length > 0 ? Theme.text : Theme.textMuted
+                                        font.pixelSize: 15
+                                        elide: Text.ElideRight
+                                    }
+                                    Tick {
+                                        objectName: "mbTick_" + line.modelData.key
+                                        enabled: line.differs
+                                        checked: root.ticked(line.modelData.key)
+                                        onToggled: (on) => root.setTick(line.modelData.key, on)
+                                    }
+                                    Label {
+                                        objectName: "mbTheirs_" + line.modelData.key
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 1
+                                        text: line.offered ? line.modelData.theirs : qsTr("(not on MusicBrainz)")
+                                        color: !line.offered ? Theme.textMuted : line.differs ? Theme.primary : Theme.textDim
+                                        font.pixelSize: 15
+                                        elide: Text.ElideRight
+                                    }
                                 }
                             }
                         }
@@ -544,15 +588,18 @@ Popup {
                     // the cover
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: 112
+                        implicitHeight: root.narrow ? 128 : 112
                         radius: Theme.radiusM
                         color: root.coverOffered ? Theme.surface : "transparent"
+                        Above { text: qsTr("Cover") }
                         RowLayout {
                             anchors.fill: parent
+                            anchors.topMargin: root.narrow ? 20 : 0
                             anchors.leftMargin: 14
                             anchors.rightMargin: 14
                             spacing: 12
                             Label {
+                                visible: !root.narrow
                                 Layout.preferredWidth: 96
                                 text: qsTr("Cover")
                                 color: Theme.textMuted
@@ -595,6 +642,8 @@ Popup {
                                 }
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width
+                                    wrapMode: Text.WordWrap
                                     visible: !root.coverOffered
                                     text: musicbrainz.coverStatus === "loading" ? qsTr("Loading the cover…") : qsTr("(no cover on MusicBrainz)")
                                     color: Theme.textMuted
@@ -607,15 +656,18 @@ Popup {
                     // the ids
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: 48
+                        implicitHeight: root.narrow ? 80 : 48
                         radius: Theme.radiusM
                         color: Theme.surface
+                        Above { text: qsTr("IDs") }
                         RowLayout {
                             anchors.fill: parent
+                            anchors.topMargin: root.narrow ? 20 : 0
                             anchors.leftMargin: 14
                             anchors.rightMargin: 14
                             spacing: 12
                             Label {
+                                visible: !root.narrow
                                 Layout.preferredWidth: 96
                                 text: qsTr("IDs")
                                 color: Theme.textMuted
@@ -625,6 +677,8 @@ Popup {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
                                 text: root.info.mbReleaseId ? qsTr("Matched before") : qsTr("Not matched yet")
+                                wrapMode: root.narrow ? Text.WordWrap : Text.NoWrap
+                                maximumLineCount: root.narrow ? 2 : 1
                                 color: Theme.text
                                 font.pixelSize: 15
                                 elide: Text.ElideRight
@@ -637,7 +691,9 @@ Popup {
                             Label {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 1
-                                text: qsTr("Remember this release in the files")
+                                text: root.narrow ? qsTr("Remember this release") : qsTr("Remember this release in the files")
+                                wrapMode: root.narrow ? Text.WordWrap : Text.NoWrap
+                                maximumLineCount: root.narrow ? 2 : 1
                                 color: Theme.primary
                                 font.pixelSize: 15
                                 elide: Text.ElideRight
@@ -662,24 +718,22 @@ Popup {
                             color: Theme.textMuted
                             font.pixelSize: 13
                         }
-                        Repeater {
-                            model: [{part: "no", label: qsTr("All numbers")}, {part: "title", label: qsTr("All titles")}, {part: "artist", label: qsTr("All artists")}]
-                            delegate: PillButton {
-                                id: master
-                                required property var modelData
-                                objectName: "mbAll_" + modelData.part
-                                implicitHeight: 34
-                                filled: false
-                                text: modelData.label
-                                onClicked: {
-                                    const s = Object.assign({}, root.sel)
-                                    const matched = root.rows.filter(r => r.matched)
-                                    const on = !matched.every(r => s["t" + r.trackId + "_" + master.modelData.part] === true)
-                                    for (const r of matched)
-                                        s["t" + r.trackId + "_" + master.modelData.part] = on
-                                    root.sel = s
-                                }
+                        Row {
+                            visible: !root.narrow
+                            spacing: 8
+                            Repeater {
+                                model: root.narrow ? [] : root.allButtons
+                                delegate: AllButton {}
                             }
+                        }
+                    }
+                    Flow { // no room beside the heading
+                        visible: root.narrow
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Repeater {
+                            model: root.narrow ? root.allButtons : []
+                            delegate: AllButton {}
                         }
                     }
                     RowLayout {
@@ -691,90 +745,112 @@ Popup {
                         Label { text: qsTr("No."); Layout.preferredWidth: 26; horizontalAlignment: Text.AlignHCenter; color: Theme.textMuted; font.pixelSize: 11 }
                         Label { text: qsTr("Title"); Layout.preferredWidth: 26; horizontalAlignment: Text.AlignHCenter; color: Theme.textMuted; font.pixelSize: 11 }
                         Label { text: qsTr("Artist"); Layout.preferredWidth: 34; horizontalAlignment: Text.AlignHCenter; color: Theme.textMuted; font.pixelSize: 11 }
-                        Item { Layout.fillWidth: true; Layout.preferredWidth: 1 }
+                        Item { visible: !root.narrow; Layout.fillWidth: true; Layout.preferredWidth: 1 }
                     }
 
-                    Repeater {
-                        model: root.rows
-                        delegate: Rectangle {
-                            id: song
-                            required property var modelData
-                            readonly property var r: modelData
-                            Layout.fillWidth: true
-                            implicitHeight: 58
-                            radius: Theme.radiusM
-                            color: r.matched ? Theme.surface : "transparent"
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 14
-                                anchors.rightMargin: 14
-                                spacing: 12
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 1
-                                    spacing: 1
-                                    Label {
-                                        objectName: "mbSongMine"
+                    Column { // as above
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: root.rows
+                            delegate: Rectangle {
+                                id: song
+                                required property var modelData
+                                readonly property var r: modelData
+                                width: parent ? parent.width : 0
+                                implicitHeight: root.narrow ? 98 : 58
+                                radius: Theme.radiusM
+                                color: r.matched ? Theme.surface : "transparent"
+                                GridLayout { // narrow: theirs under yours, the ticks to the right of both
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 14
+                                    anchors.rightMargin: 14
+                                    anchors.topMargin: root.narrow ? 8 : 0
+                                    anchors.bottomMargin: root.narrow ? 8 : 0
+                                    columnSpacing: 12
+                                    rowSpacing: 4
+                                    ColumnLayout {
+                                        Layout.row: 0
+                                        Layout.column: 0
                                         Layout.fillWidth: true
-                                        text: (song.r.fileTrackNo > 0 ? root.num(song.r.fileTrackNo).padStart(2, "0") + "  " : "") + (song.r.fileTitle || qsTr("(no title)"))
-                                        color: Theme.text
-                                        font.pixelSize: 14
-                                        elide: Text.ElideRight
+                                        Layout.preferredWidth: 1
+                                        spacing: 1
+                                        Label {
+                                            objectName: "mbSongMine"
+                                            Layout.fillWidth: true
+                                            text: (song.r.fileTrackNo > 0 ? root.num(song.r.fileTrackNo).padStart(2, "0") + "  " : "") + (song.r.fileTitle || qsTr("(no title)"))
+                                            color: Theme.text
+                                            font.pixelSize: 14
+                                            elide: Text.ElideRight
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: song.r.fileArtist || qsTr("(no artist)")
+                                            color: Theme.textMuted
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                        }
                                     }
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: song.r.fileArtist || qsTr("(no artist)")
-                                        color: Theme.textMuted
-                                        font.pixelSize: 12
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                                Tick {
-                                    objectName: "mbTick_t" + song.r.trackId + "_no"
-                                    visible: song.r.matched
-                                    enabled: song.r.matched && song.r.mbTrackNo > 0 && song.r.fileTrackNo !== song.r.mbTrackNo
-                                    checked: root.ticked("t" + song.r.trackId + "_no")
-                                    onToggled: (on) => root.setTick("t" + song.r.trackId + "_no", on)
-                                }
-                                Tick {
-                                    objectName: "mbTick_t" + song.r.trackId + "_title"
-                                    visible: song.r.matched
-                                    enabled: song.r.matched && !root.same(song.r.fileTitle, song.r.mbTitle)
-                                    checked: root.ticked("t" + song.r.trackId + "_title")
-                                    onToggled: (on) => root.setTick("t" + song.r.trackId + "_title", on)
-                                }
-                                Tick {
-                                    objectName: "mbTick_t" + song.r.trackId + "_artist"
-                                    visible: song.r.matched
-                                    Layout.rightMargin: 8
-                                    enabled: song.r.matched && song.r.mbArtist.length > 0 && !root.same(song.r.fileArtist, song.r.mbArtist)
-                                    checked: root.ticked("t" + song.r.trackId + "_artist")
-                                    onToggled: (on) => root.setTick("t" + song.r.trackId + "_artist", on)
-                                }
-                                Item {
-                                    visible: !song.r.matched
-                                    Layout.preferredWidth: 26 * 2 + 34 + 24
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.preferredWidth: 1
-                                    spacing: 1
-                                    Label {
-                                        objectName: "mbSongTheirs"
-                                        Layout.fillWidth: true
-                                        text: song.r.matched ? (root.num(song.r.mbTrackNo).padStart(2, "0") + "  " + song.r.mbTitle)
-                                                             : qsTr("No match on this release")
-                                        color: song.r.matched ? Theme.primary : Theme.textMuted
-                                        font.pixelSize: 14
-                                        elide: Text.ElideRight
-                                    }
-                                    Label {
+                                    Tick {
+                                        objectName: "mbTick_t" + song.r.trackId + "_no"
+                                        Layout.row: 0
+                                        Layout.column: 1
+                                        Layout.rowSpan: root.narrow ? 2 : 1
                                         visible: song.r.matched
+                                        enabled: song.r.matched && song.r.mbTrackNo > 0 && song.r.fileTrackNo !== song.r.mbTrackNo
+                                        checked: root.ticked("t" + song.r.trackId + "_no")
+                                        onToggled: (on) => root.setTick("t" + song.r.trackId + "_no", on)
+                                    }
+                                    Tick {
+                                        objectName: "mbTick_t" + song.r.trackId + "_title"
+                                        Layout.row: 0
+                                        Layout.column: 2
+                                        Layout.rowSpan: root.narrow ? 2 : 1
+                                        visible: song.r.matched
+                                        enabled: song.r.matched && !root.same(song.r.fileTitle, song.r.mbTitle)
+                                        checked: root.ticked("t" + song.r.trackId + "_title")
+                                        onToggled: (on) => root.setTick("t" + song.r.trackId + "_title", on)
+                                    }
+                                    Tick {
+                                        objectName: "mbTick_t" + song.r.trackId + "_artist"
+                                        Layout.row: 0
+                                        Layout.column: 3
+                                        Layout.rowSpan: root.narrow ? 2 : 1
+                                        visible: song.r.matched
+                                        Layout.rightMargin: 8
+                                        enabled: song.r.matched && song.r.mbArtist.length > 0 && !root.same(song.r.fileArtist, song.r.mbArtist)
+                                        checked: root.ticked("t" + song.r.trackId + "_artist")
+                                        onToggled: (on) => root.setTick("t" + song.r.trackId + "_artist", on)
+                                    }
+                                    Item {
+                                        Layout.row: 0
+                                        Layout.column: 4
+                                        visible: !song.r.matched && !root.narrow
+                                        Layout.preferredWidth: 26 * 2 + 34 + 24
+                                    }
+                                    ColumnLayout {
+                                        Layout.row: root.narrow ? 1 : 0
+                                        Layout.column: root.narrow ? 0 : 5
                                         Layout.fillWidth: true
-                                        text: song.r.mbArtist
-                                        color: Theme.textMuted
-                                        font.pixelSize: 12
-                                        elide: Text.ElideRight
+                                        Layout.preferredWidth: 1
+                                        spacing: 1
+                                        Label {
+                                            objectName: "mbSongTheirs"
+                                            Layout.fillWidth: true
+                                            text: song.r.matched ? (root.num(song.r.mbTrackNo).padStart(2, "0") + "  " + song.r.mbTitle)
+                                                                 : qsTr("No match on this release")
+                                            color: song.r.matched ? Theme.primary : Theme.textMuted
+                                            font.pixelSize: 14
+                                            elide: Text.ElideRight
+                                        }
+                                        Label {
+                                            visible: song.r.matched
+                                            Layout.fillWidth: true
+                                            text: song.r.mbArtist
+                                            color: Theme.textMuted
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                        }
                                     }
                                 }
                             }
@@ -788,25 +864,27 @@ Popup {
         Label {
             objectName: "mbStatus"
             Layout.fillWidth: true
-            Layout.preferredHeight: 22
+            Layout.preferredHeight: root.narrow ? implicitHeight : 22
             verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
+            wrapMode: root.narrow ? Text.WordWrap : Text.NoWrap
+            elide: root.narrow ? Text.ElideNone : Text.ElideRight
             color: root.problem.length > 0 ? Theme.error : Theme.textMuted
             font.pixelSize: 13
             text: root.problem.length > 0 ? root.problem
                   : root.ready ? (root.plan.changes === 0 ? qsTr("Nothing ticked yet.")
                                                           : qsTr("%1 changes in %2 files").arg(root.plan.changes).arg(root.plan.files))
+                  : root.step === "find" && platform.isAndroid ? qsTr("Data from musicbrainz.org. Only the artist, album and title above are sent.")
                   : root.step === "find" ? (!musicbrainz.soundReady ? qsTr("Data from musicbrainz.org. Only the artist, album and title above are sent. %1").arg(musicbrainz.soundHint)
                                                                     : qsTr("Data from musicbrainz.org. Only the artist, album and title above are sent; “Identify by sound” sends fingerprints to acoustid.org."))
                   : ""
         }
-        RowLayout {
+        Item { // (not a RowLayout: it kept its old places when buttons came and went while the window was hidden)
             Layout.fillWidth: true
-            spacing: 10
+            implicitHeight: 44
             PillButton {
                 objectName: "mbBack"
                 visible: root.step === "compare"
-                text: qsTr("Back")
+                text: root.narrow ? "" : qsTr("Back") // (three buttons in a row: the arrow says it too)
                 filled: false
                 icon: "chevronLeft"
                 onClicked: {
@@ -816,21 +894,22 @@ Popup {
                         root.find()
                 }
             }
-            Item {
-                Layout.fillWidth: true
-            }
-            PillButton {
-                objectName: "mbCancel"
-                text: qsTr("Cancel")
-                filled: false
-                onClicked: root.close()
-            }
-            PillButton {
-                objectName: "mbApply"
-                visible: root.step === "compare"
-                text: qsTr("Write tags")
-                enabled: root.ready && root.plan.changes > 0
-                onClicked: root.apply()
+            Row {
+                anchors.right: parent.right
+                spacing: 10
+                PillButton {
+                    objectName: "mbCancel"
+                    text: qsTr("Cancel")
+                    filled: false
+                    onClicked: root.close()
+                }
+                PillButton {
+                    objectName: "mbApply"
+                    visible: root.step === "compare"
+                    text: qsTr("Write tags")
+                    enabled: root.ready && root.plan.changes > 0
+                    onClicked: root.apply()
+                }
             }
         }
     }

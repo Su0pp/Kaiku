@@ -3282,6 +3282,116 @@ private slots:
         QCOMPARE(m_library->trackById(ids.last().toLongLong()).title, QStringLiteral("Last Exit"));
     }
 
+    // On a phone nothing may stick out of the window or lie on top of something else, in either step.
+    void match_fitsAPhone()
+    {
+        m_platform->pretendToBeAPhone();
+        m_fakeMb->replies["/ws/2/release"] = {200, fakeReleaseSearch()};
+        m_fakeMb->replies["/ws/2/release/aaaa-1111"] = {200, fakeRelease()};
+        const auto look = [&](const char *what) {
+            QTest::qWait(250);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/match-phone-%1.png").arg(QLatin1String(what)));
+        };
+        const auto rect = [&](const QString &name) {
+            QQuickItem *i = named(qPrintable(name));
+            return i->mapRectToScene(QRectF(0, 0, i->width(), i->height()));
+        };
+        for (int width : {411, 360}) {
+            m_window->resize(width, 890);
+            QTest::qWait(300);
+            const auto inside = [&](const QStringList &names) {
+                for (const QString &n : names) {
+                    QVERIFY2(shown(qPrintable(n)), qPrintable(n));
+                    const QRectF r = rect(n);
+                    QVERIFY2(r.left() >= 12 + 17 && r.right() <= width - 12 - 17, qPrintable(QStringLiteral("%1: %2 to %3").arg(n).arg(r.left()).arg(r.right())));
+                    for (const QString &o : names)
+                        QVERIFY2(o == n || !rect(o).intersects(r), qPrintable(n + QStringLiteral(" lies on ") + o));
+                }
+            };
+            QMetaObject::invokeMethod(m_window, "matchTags", Q_ARG(QVariant, QVariant(QVariantList{nightDriveIds().first()})));
+            QTRY_VERIFY_WITH_TIMEOUT(anyShown("mbResult"), 3000);
+            look("find");
+            inside({"mbArtist", "mbAlbum", "mbTitle", "mbSearch", "mbResults", "mbStatus", "mbCancel"});
+            if (QTest::currentTestFailed()) return;
+            QVERIFY(rect("mbArtist").width() > width - 70);
+            QVERIFY2(qAbs(rect("mbCancel").right() - (width - 30)) < 2, "the button is not at the right edge");
+            clickNamed("mbResult");
+            QTRY_VERIFY_WITH_TIMEOUT(shown("mbCompare") && shown("mbSongTheirs"), 3000);
+            look("compare");
+            inside({"mbMine_album", "mbTick_album", "mbTheirs_album", "mbMine_year", "mbTick_year", "mbTheirs_year", "mbTick_cover", "mbTick_ids",
+                    "mbBack", "mbCancel", "mbApply"});
+            if (QTest::currentTestFailed()) return;
+            QQuickItem *flick = named("mbCompare");
+            flick->setProperty("contentY", qMax<qreal>(0, flick->property("contentHeight").toReal() - flick->height()));
+            look("songs");
+            const QString t = QStringLiteral("mbTick_t%1").arg(nightDriveIds().first().toLongLong());
+            inside({"mbAll_no", "mbAll_title", "mbAll_artist", "mbSongMine", "mbSongTheirs", t + "_no", t + "_title", t + "_artist"});
+            if (QTest::currentTestFailed()) return;
+            clickNamed("mbCancel");
+            QTRY_VERIFY(!shown("mbCompare"));
+        }
+    }
+
+    // The window changes its size (a phone is turned) with the comparison open, and after it was closed.
+    void match_survivesTurningThePhone()
+    {
+        m_platform->pretendToBeAPhone();
+        m_window->resize(411, 890);
+        QTest::qWait(300);
+        m_fakeMb->replies["/ws/2/release"] = {200, fakeReleaseSearch()};
+        m_fakeMb->replies["/ws/2/release/aaaa-1111"] = {200, fakeRelease()};
+        for (int round = 0; round < 3; ++round) {
+            QMetaObject::invokeMethod(m_window, "matchTags", Q_ARG(QVariant, QVariant(nightDriveIds())));
+            QTRY_VERIFY_WITH_TIMEOUT(anyShown("mbResult"), 3000);
+            m_window->resize(890, 411);
+            QTest::qWait(150);
+            m_window->resize(411, 890);
+            QTest::qWait(150);
+            clickNamed("mbResult");
+            QTRY_VERIFY_WITH_TIMEOUT(shown("mbCompare") && shown("mbSongTheirs"), 3000);
+            m_window->resize(890, 411);
+            QTest::qWait(150);
+            QVERIFY(shown("mbCompare"));
+            m_window->resize(411, 890);
+            QTest::qWait(150);
+            clickNamed("mbCancel");
+            QTRY_VERIFY(!shown("mbCompare"));
+            m_window->resize(890, 411);
+            QTest::qWait(150);
+            m_window->resize(411, 890);
+            QTest::qWait(150);
+        }
+    }
+
+    void health_textSitsInTheMiddleOfItsCard()
+    {
+        m_platform->pretendToBeAPhone();
+        m_window->resize(411, 890);
+        go("health");
+        QTest::qWait(500);
+        int looked = 0;
+        for (const QVariant &v : m_library->healthReport()) {
+            const QVariantMap c = v.toMap();
+            const QString key = c.value(QStringLiteral("key")).toString();
+            QQuickItem *row = named(qPrintable("healthRow_" + key)), *title = named(qPrintable("healthTitle_" + key));
+            QVERIFY2(row && title, qPrintable(key));
+            QQuickItem *text = title->parentItem();
+            const qreal above = text->mapToItem(row, QPointF(0, 0)).y();
+            const qreal below = row->height() - above - text->height();
+            QVERIFY2(qAbs(above - below) <= 1.5 && above >= 12, qPrintable(QStringLiteral("%1: %2 above, %3 below").arg(key).arg(above).arg(below)));
+            qreal bottom = 0; // the text ends where its column ends: nothing empty under it
+            for (QQuickItem *child : text->childItems())
+                if (child->isVisible())
+                    bottom = qMax(bottom, child->y() + child->height());
+            QVERIFY2(text->height() - bottom <= 1.5, qPrintable(key));
+            ++looked;
+        }
+        QVERIFY(looked > 5);
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/health-phone.png"));
+    }
+
     void match_errorsAreShownAndEscapeCloses()
     {
         m_fakeMb->replies["/ws/2/release"] = {503, "{}"};

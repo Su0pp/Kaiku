@@ -119,7 +119,7 @@ on your phone.
 | | Desktop | Android |
 |---|---|---|
 | Qt | 6.4 or newer: Base, Declarative (Quick, Controls, Layouts, Shapes, Dialogs), SQL with the SQLite driver | Qt for Android (`android_arm64_v8a`), with a desktop Qt of **exactly the same version** as the host |
-| Libraries | TagLib, libmpv | downloaded during the build (TagLib, libmpv, youtubedl-android) |
+| Libraries | TagLib, libmpv | downloaded during the build (TagLib, libmpv, OpenSSL, youtubedl-android) |
 | Build tools | CMake 3.21+, Ninja, a C++20 compiler | plus JDK 21, the Android SDK and NDK `27.2.12479018`, Python 3 |
 
 Optional at runtime (desktop):
@@ -235,6 +235,8 @@ Notes:
 - The first configure downloads TagLib and the yt-dlp library (40–60 MB) from Maven Central. If that fails, the app
   builds without yt-dlp. Run `python3 tools/android-fetch-ytdlp.py` and configure again, or pass
   `-DKAIKU_ANDROID_LIBS_DIR=<dir>` to keep the files outside the project.
+- The configure step also downloads OpenSSL for Android ([prebuilt by KDAB](https://github.com/KDAB/android_openssl)),
+  which Qt needs for lyrics, MusicBrainz and covers. To use your own build, pass `-DKAIKU_ANDROID_OPENSSL_DIR=<dir>`.
 - `QT_HOST_PATH` must point at a desktop Qt of the same version as the Android kit. A mismatch shows up as
   `no viable conversion from 'QTypeRevision' to 'IsComposite'`. Use the matching kit, or add
   `-DKAIKU_QML_CACHEGEN=OFF`.

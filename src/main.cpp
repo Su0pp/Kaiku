@@ -45,6 +45,7 @@
 #include <QCommandLineParser>
 #include <QDesktopServices>
 #include <QDir>
+#include <QSslSocket>
 #ifdef Q_OS_ANDROID
 #include <QGuiApplication>
 #else
@@ -124,6 +125,11 @@ int main(int argc, char *argv[])
     [[maybe_unused]] QStringList toOpen;
     for (const QString &a : parser.positionalArguments())
         toOpen << (QUrl(a).isLocalFile() ? a : QDir::current().absoluteFilePath(a));
+#ifdef Q_OS_ANDROID
+    // (adb logcat) "false" = no OpenSSL in the app: no lyrics, MusicBrainz, covers or update check
+    qInfo("Kaiku: secure connections: %s, %s", QSslSocket::supportsSsl() ? "true" : "false",
+          qPrintable(QSslSocket::sslLibraryVersionString()));
+#endif
 #ifndef Q_OS_ANDROID
     // one Kaiku per user: the files go to the one that runs. (One-shot and separate-data runs stay on their own.)
     const bool alone = parser.isSet(scanOnlyOpt) || parser.isSet(shotOpt) || parser.isSet(dataOpt) || parser.isSet(playRowOpt);
