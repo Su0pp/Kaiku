@@ -89,7 +89,8 @@ private slots:
         QVERIFY(AudioConvert::wanted(QStringLiteral("/a.wav"), mb(40), 240000, o));
         QVERIFY(AudioConvert::wanted(QStringLiteral("/alac.m4a"), mb(28), 240000, o));
         QVERIFY(!AudioConvert::wanted(QStringLiteral("/aac.m4a"), mb(8), 240000, o));
-        QVERIFY(!AudioConvert::wanted(QStringLiteral("/a.mp3"), mb(9.6), 240000, o));
+        QVERIFY(AudioConvert::verdict(QStringLiteral("/a.mp3"), mb(9.6), 240000, o) == AudioConvert::Verdict::Compressed);
+        QVERIFY(AudioConvert::verdict(QStringLiteral("/a.mp3"), mb(4), 240000, o) == AudioConvert::Verdict::Small);
         QVERIFY(!AudioConvert::wanted(QStringLiteral("/quiet.flac"), mb(3), 240000, o)); // smaller than the result
         o.lossy = true;
         QVERIFY(AudioConvert::wanted(QStringLiteral("/a.mp3"), mb(9.6), 240000, o));
@@ -232,6 +233,10 @@ private slots:
         QVariantMap plan = c.plan(all);
         QCOMPARE(plan.value(QStringLiteral("convert")).toInt(), 1);
         QCOMPARE(plan.value(QStringLiteral("skip")).toInt(), 1);
+        QCOMPARE(plan.value(QStringLiteral("compressed")).toInt(), 1);
+        c.setLossy(true);
+        QCOMPARE(c.plan(all).value(QStringLiteral("convert")).toInt(), 2);
+        c.setLossy(false);
         QVERIFY(plan.value(QStringLiteral("after")).toDouble() < plan.value(QStringLiteral("before")).toDouble());
         QCOMPARE(c.sendSize(all), lib.sizeOf(all));
         c.setWhenSending(true);

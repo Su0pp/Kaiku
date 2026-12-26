@@ -353,6 +353,9 @@ void Library::refreshDetail()
     case DetailKind::Health:
         m_detail->setTracks(tracksOfHealth(m_detailKey));
         return;
+    case DetailKind::Format:
+        m_detail->setTracks(tracksOfFormat(m_detailKey));
+        break;
     case DetailKind::Smart:
         if (!findSmart(m_detailKey)) {
             closeDetail();

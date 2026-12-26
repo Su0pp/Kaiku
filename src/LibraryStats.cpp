@@ -380,3 +380,49 @@ QVariantMap Library::yearInReview(int year, int month, int day) const
             {QStringLiteral("longestStreak"), longest},
             {QStringLiteral("firstSong"), first}};
 }
+
+// ---- the songs of a format ------------------------------------------------
+
+QVector<Track> Library::tracksOfFormat(const QString &key) const
+{
+    const QStringList names = key.split(QLatin1Char('|'));
+    QVector<Track> out;
+    for (const Track &t : m_model->allTracks())
+        if (names.contains(formatOf(t.path)))
+            out.append(t);
+    return out;
+}
+
+QVariantMap Library::formatInfo(const QString &key) const
+{
+    const QStringList names = key.split(QLatin1Char('|'));
+    const QVector<Track> tracks = tracksOfFormat(key);
+    qint64 duration = 0, bytes = 0;
+    for (const Track &t : tracks) {
+        duration += t.durationMs;
+        bytes += t.size;
+    }
+    QStringList hint;
+    if (names.size() > 1)
+        hint << names.join(QStringLiteral(", "));
+    if (bytes > 0)
+        hint << (bytes >= 1000000000 ? tr("%1 GB").arg(double(bytes) / 1e9, 0, 'f', 1) : tr("%1 MB").arg(qMax<qint64>(1, bytes / 1000000)));
+    if (duration > 0)
+        hint << tr("%1 kbps on average").arg(bytes * 8 / duration);
+    const QString name = names.size() > 1 ? tr("Other formats") : tr("%1 files").arg(key);
+    return {{QStringLiteral("found"), true}, // (also when the last one is gone: the page then says so)
+            {QStringLiteral("key"), key},
+            {QStringLiteral("name"), name},
+            {QStringLiteral("title"), name},
+            {QStringLiteral("hint"), hint.join(QStringLiteral(" · "))},
+            {QStringLiteral("trackCount"), int(tracks.size())},
+            {QStringLiteral("duration"), duration}};
+}
+
+void Library::openFormat(const QString &key)
+{
+    m_detailKind = DetailKind::Format;
+    m_detailKey = key;
+    m_detail->setFilter(QString());
+    refreshDetail();
+}

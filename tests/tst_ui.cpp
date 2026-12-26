@@ -2923,6 +2923,178 @@ private slots:
         QCOMPARE(m_sync->udpPort(), quint16(0));
     }
 
+    // An MP3 is compressed already: both windows say so, and offer to convert it anyway.
+    void convert_compressedSongsAreExplained()
+    {
+        if (!AudioConvert::program().opus || !AudioConvert::program().mp3)
+            QSKIP("no ffmpeg with libopus and libmp3lame");
+        const bool phoneLayout = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
+        resetPlayer();
+        const int before = m_library->tracks()->totalCount();
+        const QString folder = m_library->folders().first() + QStringLiteral("/Compressed");
+        QVERIFY(QDir().mkpath(folder));
+        const QString song = folder + QStringLiteral("/Pressed.mp3");
+        QCOMPARE(QProcess::execute(AudioConvert::program().path, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                                                                  QStringLiteral("anoisesrc=r=44100:a=0.3:d=20"), QStringLiteral("-b:a"), QStringLiteral("320k"), song}), 0);
+        TagEdit e;
+        e.title = QStringLiteral("Pressed");
+        QVERIFY(TagWriter::write(song, e));
+        const QString data = m_work.filePath(QStringLiteral("pressed-other"));
+        QVERIFY(QDir().mkpath(data + QStringLiteral("/Music")));
+        Library other(data + QStringLiteral("/data"));
+        for (const QString &f : other.folders())
+            other.removeFolder(f);
+        other.addFolderPath(data + QStringLiteral("/Music"));
+        SyncService phone(&other, data + QStringLiteral("/data"));
+        phone.setPort(0);
+        phone.setQuiet(true);
+        phone.setDeviceName(QStringLiteral("My phone"));
+        phone.setEnabled(true);
+        const auto cleanup = qScopeGuard([&] {
+            m_converter->setLossy(false);
+            m_converter->setWhenSending(false);
+            for (const QVariant &d : m_sync->devices())
+                m_sync->forget(d.toMap().value(QStringLiteral("id")).toString());
+            m_sync->setEnabled(false);
+            QDir(folder).removeRecursively();
+            m_library->rescan();
+            (void)QTest::qWaitFor([&] { return !m_library->scanning() && m_library->tracks()->totalCount() == before; }, 10000);
+        });
+        m_library->rescan();
+        const auto idOf = [&] {
+            for (const Track &t : m_library->tracks()->allTracks())
+                if (t.title == QStringLiteral("Pressed"))
+                    return t.id;
+            return qint64(0);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(idOf() && !m_library->scanning(), 10000);
+        m_sync->setEnabled(true);
+        QVERIFY(m_sync->askAddress(QStringLiteral("127.0.0.1:%1").arg(phone.udpPort())));
+        QTRY_COMPARE(m_sync->devices().size(), 1);
+        phone.showCode();
+        m_sync->pair(phone.deviceId(), phone.code());
+        QTRY_VERIFY(m_sync->hasPaired());
+        if (phoneLayout)
+            m_platform->pretendToBeAPhone();
+        m_window->resize(phoneLayout ? 411 : 1200, phoneLayout ? 890 : 760);
+        const auto look = [&](const char *what) {
+            QTest::qWait(300);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/pressed-%1.png").arg(QLatin1String(what)));
+        };
+        const auto summary = [&](const char *name) { return named(name)->property("text").toString(); };
+        const QVariantList ids{idOf()};
+        m_converter->setLossy(false);
+
+        QMetaObject::invokeMethod(m_window, "convertSongs", Q_ARG(QVariant, ids), Q_ARG(QVariant, QStringLiteral("Pressed")));
+        QTRY_VERIFY(shown("convertSummary") && m_converter->available());
+        QVERIFY2(summary("convertSummary").contains(QStringLiteral("compressed already")), qPrintable(summary("convertSummary")));
+        QVERIFY(!named("convertGo")->isEnabled());
+        look("convert");
+        clickNamed("convertLossy");
+        QTRY_VERIFY(named("convertGo")->isEnabled());
+        QVERIFY(summary("convertSummary").startsWith(QStringLiteral("1 song: ")));
+        clickNamed("convertClose");
+        QTRY_VERIFY(!shown("convertSummary"));
+        m_converter->setLossy(false);
+
+        QMetaObject::invokeMethod(m_window, "sendMusic", Q_ARG(QVariant, ids), Q_ARG(QVariant, QStringLiteral("Pressed")));
+        QTRY_VERIFY(shown("sendSummary"));
+        QVERIFY(!shown("sendLeftOut"));
+        clickNamed("sendConvert");
+        QTRY_VERIFY(shown("sendLeftOut"));
+        look("send");
+        QVERIFY(named("sendLeftOut")->mapToScene(QPointF()).y() > named("sendConvert")->mapToScene(QPointF(0, named("sendConvert")->height())).y()); // nothing on top of each other
+        // sent like this, the message says what happened
+        QSignalSpy sent(m_sync, &SyncService::transferFinished);
+        clickNamed("sendGo");
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 1, 15000);
+        QCOMPARE(sent.at(0).at(3).toString(), QStringLiteral("1 song. Not converted: compressed already"));
+        QTRY_VERIFY(!shown("sendSummary"));
+        look("sent");
+        QQuickItem *toast = named("toast"); // all of it is on the screen
+        QVERIFY(toast->isVisible() && toast->x() >= 0 && toast->x() + toast->width() <= m_window->width());
+        QVERIFY(!named("toastText")->property("truncated").toBool());
+        QVERIFY(QFile::exists(data + QStringLiteral("/Music/Compressed/Pressed.mp3")));
+        // or with the way out
+        QFile::remove(data + QStringLiteral("/Music/Compressed/Pressed.mp3"));
+        QTRY_VERIFY_WITH_TIMEOUT(!other.scanning(), 10000);
+        other.rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!other.scanning() && other.tracks()->totalCount() == 0, 10000);
+        QMetaObject::invokeMethod(m_window, "sendMusic", Q_ARG(QVariant, ids), Q_ARG(QVariant, QStringLiteral("Pressed")));
+        QTRY_VERIFY(shown("sendAnyway"));
+        clickNamed("sendAnyway");
+        QTRY_VERIFY(!shown("sendLeftOut"));
+        QVERIFY(m_converter->lossy());
+        clickNamed("sendGo");
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 2, 15000);
+        QCOMPARE(sent.at(1).at(3).toString(), QStringLiteral("1 song"));
+        QVERIFY(QFile::exists(data + QStringLiteral("/Music/Compressed/Pressed.opus")));
+    }
+
+    void stats_formatOpensItsSongs()
+    {
+        const bool phoneLayout = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
+        resetPlayer();
+        if (phoneLayout)
+            m_platform->pretendToBeAPhone();
+        m_window->resize(phoneLayout ? 411 : 1200, phoneLayout ? 890 : 760);
+        go("stats");
+        QTRY_VERIFY(shown("formatsCard"));
+        const QVariantList formats = named("statsPage")->property("formats").toList();
+        QVERIFY(formats.size() >= 2);
+        const auto look = [&](const char *what) {
+            QTest::qWait(300);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/format-%1.png").arg(QLatin1String(what)));
+        };
+        const auto check = [&](const QVariantMap &f) {
+            QTRY_COMPARE(m_library->detail()->totalCount(), f.value(QStringLiteral("count")).toInt());
+            const QString name = f.value(QStringLiteral("name")).toString();
+            if (name != QLatin1String("M4A") && name != QLatin1String("Other"))
+                for (const Track &t : m_library->detail()->allTracks())
+                    QCOMPARE(QFileInfo(t.path).suffix().toUpper(), name);
+            QTRY_VERIFY(shown("detailTitle"));
+        };
+        // the second one, by its name in the list
+        QQuickItem *entry = find(m_window->contentItem(), [&](QQuickItem *i) {
+            return i->objectName() == QLatin1String("formatLegend") && i->property("modelData").toMap().value(QStringLiteral("name")) == formats.at(1).toMap().value(QStringLiteral("name"));
+        });
+        QVERIFY(entry);
+        if (phoneLayout) { // it is further down
+            QQuickItem *flick = entry;
+            while (flick && !flick->inherits("QQuickFlickable"))
+                flick = flick->parentItem();
+            QVERIFY(flick);
+            flick->setProperty("contentY", flick->property("contentY").toReal() + entry->mapToItem(flick, QPointF()).y() - 300);
+            QTest::qWait(200);
+        }
+        look("stats");
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, entry->mapToScene(QPointF(20, entry->height() / 2)).toPoint());
+        check(formats.at(1).toMap());
+        QCOMPARE(named("detailTitle")->property("text").toString(), formats.at(1).toMap().value(QStringLiteral("name")).toString() + QStringLiteral(" files"));
+        look("list");
+        // the first one, by its piece of the ring
+        go("home");
+        go("stats");
+        QTRY_VERIFY(shown("formatRing"));
+        const QVariantMap first = formats.at(0).toMap();
+        const double a = qDegreesToRadians(first.value(QStringLiteral("start")).toDouble() + first.value(QStringLiteral("sweep")).toDouble() / 2);
+        QQuickItem *ring = named("formatRing");
+        const QPointF middle(ring->width() / 2, ring->height() / 2);
+        const int depth = m_window->property("stack").toList().size();
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, ring->mapToScene(middle).toPoint()); // the hole does nothing
+        QTest::qWait(50);
+        QCOMPARE(int(m_window->property("stack").toList().size()), depth);
+        QTest::mouseClick(m_window, Qt::LeftButton, {}, ring->mapToScene(middle + (middle.x() - 8) * QPointF(qCos(a), qSin(a))).toPoint());
+        check(first);
+        // several at once ("Other")
+        QMetaObject::invokeMethod(m_window, "showFormat", Q_ARG(QVariant, formats.at(0).toMap().value(QStringLiteral("name")).toString() + QLatin1Char('|') + formats.at(1).toMap().value(QStringLiteral("name")).toString()));
+        QTRY_COMPARE(m_library->detail()->totalCount(), first.value(QStringLiteral("count")).toInt() + formats.at(1).toMap().value(QStringLiteral("count")).toInt());
+        QCOMPARE(named("detailTitle")->property("text").toString(), QStringLiteral("Other formats"));
+        go("home");
+    }
+
     void convert_popupMakesCopiesAndReplaces()
     {
         if (!AudioConvert::program().opus || !AudioConvert::program().mp3)

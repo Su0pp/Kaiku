@@ -194,6 +194,11 @@ public:
     // {found, id, name, description, builtin, matchAll, rules, sort, limit, trackCount, duration, coverTrackId}
     Q_INVOKABLE QVariantMap smartInfo(const QString &id) const;
     // Opens it as the detail page.
+    // All songs of an audio format, as statsInfo() names them ("M4A"); several with | between them.
+    Q_INVOKABLE void openFormat(const QString &key);
+    Q_INVOKABLE QVariantMap formatInfo(const QString &key) const;
+    QVector<Track> tracksOfFormat(const QString &key) const;
+
     Q_INVOKABLE void openSmart(const QString &id);
     // Saves your own smart playlist (with an id: replaces it; without: makes a new one). Returns the id,
     // or an empty string when the name is empty or the rules make no sense.
@@ -377,7 +382,7 @@ private slots:
     void onFinished(int added, int updated, int removed, bool cancelled);
 
 private:
-    enum class DetailKind { None, Album, Artist, Playlist, Smart, Health };
+    enum class DetailKind { None, Album, Artist, Playlist, Smart, Health, Format };
 
     void reload(bool clearCoverCache = true);
     void bumpCoverRevision(const QList<qint64> &trackIds = {}); // none = every cover

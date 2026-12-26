@@ -207,10 +207,15 @@ Popup {
                     width: parent.width
                     text: converter.checked && !converter.available ? converter.hint
                           : !converter.checked ? qsTr("Looking for the converter…")
-                          : !root.plan.convert ? qsTr("Nothing to convert: these songs are as small already")
+                          : !root.plan.convert && root.plan.compressed > 0
+                            ? (root.ids.length === 1 ? qsTr("This song is compressed already, so it is left out. Turn on the switch above to convert it anyway")
+                                                     : qsTr("These songs are compressed already, so they are left out. Turn on the switch above to convert them anyway"))
+                          : !root.plan.convert ? (root.ids.length === 1 ? qsTr("Nothing to convert: this song would not get clearly smaller")
+                                                                        : qsTr("Nothing to convert: these songs would not get clearly smaller"))
                           : (root.plan.convert === 1 ? qsTr("1 song") : qsTr("%1 songs").arg(root.plan.convert))
                             + ": " + qsTr("%1 become about %2").arg(root.sizeText(root.plan.before)).arg(root.sizeText(root.plan.after))
-                            + (root.plan.skip > 0 ? ". " + (root.plan.skip === 1 ? qsTr("1 stays as it is") : qsTr("%1 stay as they are").arg(root.plan.skip)) : "")
+                            + (root.plan.skip > 0 ? ". " + (root.plan.skip === 1 ? qsTr("1 stays as it is") : qsTr("%1 stay as they are").arg(root.plan.skip))
+                                                        + (root.plan.compressed > 0 ? qsTr(" (compressed already)") : "") : "")
                     color: Theme.text
                     font.pixelSize: 15
                     wrapMode: Text.WordWrap

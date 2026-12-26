@@ -158,22 +158,22 @@ void Converter::check(bool again)
 
 QVariantMap Converter::plan(const QVariantList &trackIds) const
 {
-    int convert = 0, skip = 0, lossy = 0;
+    int convert = 0, skip = 0, compressed = 0;
     double before = 0, after = 0;
     for (const QVariant &v : trackIds) {
         const Track t = m_library->trackById(v.toLongLong());
         if (!t.isValid())
             continue;
-        if (!AudioConvert::wanted(t.path, t.size, t.durationMs, m_options)) {
+        if (const auto v = AudioConvert::verdict(t.path, t.size, t.durationMs, m_options); v != AudioConvert::Verdict::Convert) {
             ++skip;
+            compressed += v == AudioConvert::Verdict::Compressed;
             continue;
         }
         ++convert;
-        lossy += !AudioConvert::lossless(t.path, t.size, t.durationMs);
         before += double(t.size);
         after += double(AudioConvert::estimate(t.durationMs, m_options));
     }
-    return {{QStringLiteral("convert"), convert}, {QStringLiteral("skip"), skip}, {QStringLiteral("lossy"), lossy},
+    return {{QStringLiteral("convert"), convert}, {QStringLiteral("skip"), skip}, {QStringLiteral("compressed"), compressed},
             {QStringLiteral("before"), before}, {QStringLiteral("after"), after}};
 }
 

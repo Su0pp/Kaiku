@@ -52,7 +52,8 @@ on your phone.
 - Search that ignores case and accents (`bjork` finds *Björk*), and a global search across everything (`Ctrl+K`).
 - **Library health**: lists songs with missing tags, covers or lyrics, songs not matched on MusicBrainz, and possible
   duplicates. Duplicate cleanup sends the extra copies to the trash.
-- Statistics: listening activity, hours of the day, formats and top songs, albums and artists. There is also a
+- Statistics: listening activity, hours of the day, formats (click one for its songs) and top songs, albums and
+  artists. There is also a
   yearly **Year in review**; click a month in it to see that month on its own, and a day in
   the month to see that day.
 - Backup and restore of your own data: playlists, favorites, play counts and smart playlists.
@@ -261,7 +262,7 @@ Start Kaiku, then add your music folders in **Settings → Library** or with `--
 
 **Convert…** in the menu of a song, album or playlist makes smaller files with ffmpeg: Opus (96 to 192 kbps) or MP3 (192 to
 320 kbps). Tags, ReplayGain and the cover go along. Only FLAC and other lossless files are converted, unless **Also songs that
-are compressed already** is on.
+are compressed already** is on. Songs that are left out are named as such before and after.
 
 - **Copies in a folder** leaves the originals alone. Lyrics files and folder covers are copied too.
 - **Replace the originals** moves the old files to the trash. Favorites, plays and playlists stay with the songs. Not on Android.

@@ -244,6 +244,7 @@ ApplicationWindow {
         else if (r.type === "playlist") library.openPlaylist(Number(r.key))
         else if (r.type === "smart") library.openSmart(r.key)
         else if (r.type === "health") library.openHealth(r.key)
+        else if (r.type === "format") library.openFormat(r.key)
     }
     function push(type, key) {
         if (!key && key !== 0)
@@ -260,6 +261,7 @@ ApplicationWindow {
     function showPlaylist(id) { push("playlist", id) }
     function showSmart(id) { push("smart", id) }
     function showHealth(key) { push("health", key) }
+    function showFormat(key) { push("format", key) }
     function back() {
         if (!inDetail)
             return

@@ -80,6 +80,7 @@ private:
         qint64 size = 0;
         int song = -1;    // lyrics: of which song in the offer
         bool convert = false; // its size is only about right
+        QString asIs;         // sender: converting was asked for, but: compressed | small | program
     };
     struct Made { QString file, error; };
 
@@ -117,6 +118,8 @@ private:
     QSet<int> m_lost;            // songs that could not be converted
     int m_ahead = 0;             // place in m_wanted up to which conversions were started
     int m_failed = 0;
+    QHash<QString, int> m_asIs;  // new songs that were not converted, by reason (as in Item)
+    bool m_noProgram = false;    // there is nothing to convert with
     bool m_looking = false;      // for ffmpeg
     QTimer m_patience;           // tells the receiver that it goes on while a long song is converted
     AudioConvert::Cancel m_cancel;

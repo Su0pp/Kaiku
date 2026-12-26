@@ -141,14 +141,11 @@ bool lossless(const QString &path, qint64 size, qint64 durationMs)
     return s == QLatin1String("m4a") && durationMs > 0 && size * 8 / durationMs > 450;
 }
 
-bool wanted(const QString &path, qint64 size, qint64 durationMs, const ConvertOptions &o)
+Verdict verdict(const QString &path, qint64 size, qint64 durationMs, const ConvertOptions &o)
 {
-    if (durationMs <= 0)
-        return false;
-    const bool smaller = estimate(durationMs, o) * 10 < size * 8;
-    if (lossless(path, size, durationMs))
-        return smaller;
-    return o.lossy && smaller && QFileInfo(path).suffix().toLower() != QLatin1String("opus");
+    if (durationMs <= 0 || estimate(durationMs, o) * 10 >= size * 8 || QFileInfo(path).suffix().toLower() == QLatin1String("opus"))
+        return Verdict::Small;
+    return o.lossy || lossless(path, size, durationMs) ? Verdict::Convert : Verdict::Compressed;
 }
 
 qint64 estimate(qint64 durationMs, const ConvertOptions &o)

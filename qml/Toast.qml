@@ -44,7 +44,7 @@ Rectangle {
     opacity: 0
     visible: opacity > 0.01
     implicitWidth: row.implicitWidth + 36
-    implicitHeight: 52
+    implicitHeight: Math.max(52, row.implicitHeight + 26)
     radius: 26
     color: Theme.cardHigh
     border.color: isError ? Theme.error : Theme.outline
@@ -67,13 +67,17 @@ Rectangle {
         spacing: 14
         Label {
             objectName: "toastText"
-            Layout.maximumWidth: 640
-            elide: Text.ElideMiddle
+            // (a phone has less room than a message can be long: then it wraps)
+            Layout.maximumWidth: Math.max(120, Math.min(640, (root.parent ? root.parent.width : 640) - 24 - 36 - (actionButton.visible ? actionButton.implicitWidth + 14 : 0)))
+            wrapMode: Text.Wrap
+            maximumLineCount: 4
+            elide: Text.ElideRight
             text: root.text
             color: Theme.text
             font.pixelSize: 14
         }
         PillButton {
+            id: actionButton
             objectName: "toastAction"
             visible: root.actionText.length > 0
             implicitHeight: 34

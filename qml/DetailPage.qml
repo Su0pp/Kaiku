@@ -19,6 +19,7 @@ Item {
     readonly property bool isPlaylist: route.type === "playlist"
     readonly property bool isSmart: route.type === "smart"
     readonly property bool isHealth: route.type === "health"
+    readonly property bool isFormat: route.type === "format" // all songs of an audio format, from the stats
     readonly property alias list: list
 
     // Re-read the header details when the library changes underneath us.
@@ -40,6 +41,7 @@ Item {
         if (isPlaylist) return library.playlistInfo(route.key)
         if (isSmart) return library.smartInfo(route.key)
         if (isHealth) return library.healthInfo(route.key)
+        if (isFormat) return library.formatInfo(route.key)
         return {found: false}
     }
 
@@ -89,7 +91,7 @@ Item {
                     artist: root.isArtist ? root.route.key : ""
                     rounding: root.isArtist ? 0.5 : 0.08
                     pixels: 400
-                    fallbackIcon: root.isHealth ? "warning" : root.isPlaylist || root.isSmart ? "playlist" : root.isArtist ? "person" : "album"
+                    fallbackIcon: root.isHealth ? "warning" : root.isFormat ? "note" : root.isPlaylist || root.isSmart ? "playlist" : root.isArtist ? "person" : "album"
 
                     // choose another picture
                     IconButton {
@@ -116,7 +118,7 @@ Item {
 
                     Label {
                         objectName: "detailKind"
-                        text: root.isAlbum ? (root.info.trackCount === 1 ? qsTr("SINGLE") : qsTr("ALBUM")) : root.isArtist ? qsTr("ARTIST") : root.isSmart ? qsTr("SMART PLAYLIST") : root.isHealth ? qsTr("LIBRARY HEALTH") : qsTr("PLAYLIST")
+                        text: root.isAlbum ? (root.info.trackCount === 1 ? qsTr("SINGLE") : qsTr("ALBUM")) : root.isArtist ? qsTr("ARTIST") : root.isSmart ? qsTr("SMART PLAYLIST") : root.isHealth ? qsTr("LIBRARY HEALTH") : root.isFormat ? qsTr("AUDIO FORMAT") : qsTr("PLAYLIST")
                         color: Theme.textMuted
                         font.pixelSize: 12
                         font.letterSpacing: 1.2
@@ -125,7 +127,7 @@ Item {
                     Label {
                         objectName: "detailTitle"
                         Layout.fillWidth: true
-                        text: (root.isArtist || root.isPlaylist || root.isSmart || root.isHealth ? root.info.name : root.info.title) || ""
+                        text: (root.isArtist || root.isPlaylist || root.isSmart || root.isHealth || root.isFormat ? root.info.name : root.info.title) || ""
                         color: Theme.text
                         font.pixelSize: platform.isMobile ? 26 : 34
                         font.weight: Font.Medium
@@ -200,7 +202,7 @@ Item {
                     }
                     Label {
                         objectName: "healthHint"
-                        visible: root.isHealth && text.length > 0
+                        visible: (root.isHealth || root.isFormat) && text.length > 0
                         Layout.fillWidth: true
                         text: root.info.hint || ""
                         color: Theme.textMuted
@@ -261,7 +263,7 @@ Item {
                                                                                         : root.isPlaylist ? "playlist"
                                                                                         : root.isSmart && !root.info.builtin ? "smart" : "",
                                                                                 manageKey: root.route.key, manageName: root.info.name || "",
-                                                                                title: (root.isArtist || root.isPlaylist || root.isSmart || root.isHealth ? root.info.name : root.info.title) || ""},
+                                                                                title: (root.isArtist || root.isPlaylist || root.isSmart || root.isHealth || root.isFormat ? root.info.name : root.info.title) || ""},
                                                                                moreButton, width / 2, height)
                         }
                         IconButton {

@@ -1213,6 +1213,29 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(there + QStringLiteral("Noise 5.flac")), 20000);
         QTRY_VERIFY_WITH_TIMEOUT(got.size() == 4, 5000);
 
+        // an MP3 is left as it is, and both sides say so; unless compressed songs are to be converted as well
+        options = ConvertOptions();
+        for (const QString &n : {QStringLiteral("Small 1"), QStringLiteral("Small 2")}) {
+            const QString to = pcMusic + QStringLiteral("/Loud/%1.mp3").arg(n);
+            QCOMPARE(QProcess::execute(AudioConvert::program().path, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                                                                      QStringLiteral("anoisesrc=r=44100:a=0.3:d=%1").arg(n.endsWith(QLatin1Char('1')) ? 31 : 37), QStringLiteral("-b:a"), QStringLiteral("320k"), to}), 0);
+            TagEdit e;
+            e.title = n;
+            e.album = QStringLiteral("Loud");
+            QVERIFY(TagWriter::write(to, e));
+        }
+        p.a->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!p.a->scanning() && idOf(*p.a, QStringLiteral("Small 2")), 15000);
+        p.pc->sendMusic(p.phone->deviceId(), {idOf(*p.a, QStringLiteral("Small 1"))});
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(there + QStringLiteral("Small 1.mp3")) && got.size() == 5, 20000);
+        QCOMPARE(got.at(4).at(3).toString(), QStringLiteral("1 song. Not converted: compressed already"));
+        QTRY_COMPARE(sent.last().at(3).toString(), got.at(4).at(3).toString());
+        QTRY_VERIFY_WITH_TIMEOUT(!p.b->scanning(), 10000);
+        options->lossy = true;
+        p.pc->sendMusic(p.phone->deviceId(), {idOf(*p.a, QStringLiteral("Small 2"))});
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(there + QStringLiteral("Small 2.opus")) && got.size() == 6, 20000);
+        QCOMPARE(got.at(5).at(3).toString(), QStringLiteral("1 song"));
+
         // and what the comparison makes of it
         QTRY_VERIFY_WITH_TIMEOUT(!p.b->scanning() && idAt(*p.b, QStringLiteral("/Noise 5.flac")), 10000);
         LibraryCompare c(p.a.get(), p.pc.get(), p.dirA);

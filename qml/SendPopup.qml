@@ -34,7 +34,7 @@ Popup {
     dim: true
     focus: true
     width: Math.min(520, parent.width - (phone ? 24 : 48))
-    height: Math.min(busy ? 300 : choosing ? 720 : 290 + deviceFlow.height, parent.height - 48)
+    height: Math.min(busy ? 300 : choosing ? 720 + leftOut.space : 290 + leftOut.space + deviceFlow.height, parent.height - 48)
     padding: phone ? 18 : 28
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
@@ -261,7 +261,7 @@ Popup {
         }
         Item {
             id: convertRow
-            anchors.bottom: summary.top
+            anchors.bottom: leftOut.top
             anchors.bottomMargin: 12
             width: parent.width
             height: 40
@@ -287,6 +287,40 @@ Popup {
                     converter.whenSending = checked
                     if (checked) converter.check(true)
                 }
+            }
+        }
+        // converting is on, but some songs would go as they are: say so before, with the way out
+        Item {
+            id: leftOut
+            objectName: "sendLeftOut"
+            readonly property var plan: converter.whenSending && converter.available && root.ids.length > 0 && converter.summary.length > 0 && !converter.lossy
+                                        ? converter.plan(root.ids) : ({})
+            readonly property int n: plan.compressed || 0
+            readonly property real space: n > 0 && !root.busy ? leftText.implicitHeight + anyway.height + 8 + 12 : 0
+            anchors.bottom: summary.top
+            anchors.bottomMargin: space > 0 ? 12 : 0
+            width: parent.width
+            height: Math.max(0, space - 12)
+            visible: space > 0
+            Label {
+                id: leftText
+                objectName: "sendLeftOutText"
+                width: parent.width
+                text: leftOut.n === 1 ? (root.ids.length === 1 ? qsTr("This song is compressed already (MP3, AAC…) and goes as it is")
+                                                               : qsTr("1 song is compressed already (MP3, AAC…) and goes as it is"))
+                                      : qsTr("%1 songs are compressed already (MP3, AAC…) and go as they are").arg(leftOut.n)
+                color: Theme.primary
+                font.pixelSize: 13
+                wrapMode: Text.WordWrap
+            }
+            PillButton {
+                id: anyway
+                objectName: "sendAnyway"
+                anchors.top: leftText.bottom
+                anchors.topMargin: 8
+                filled: false
+                text: leftOut.n === 1 ? qsTr("Convert it anyway") : qsTr("Convert them anyway")
+                onClicked: converter.lossy = true
             }
         }
         Label {

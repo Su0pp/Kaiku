@@ -55,14 +55,17 @@ Item {
         const total = info.songs || 0
         const list = []
         let otherCount = 0
+        const others = []
         for (let i = 0; i < src.length; ++i) {
             if (i < formatColors.length)
-                list.push({name: src[i].name, count: src[i].count, color: formatColors[i]})
-            else
+                list.push({name: src[i].name, key: src[i].name, count: src[i].count, color: formatColors[i]})
+            else {
                 otherCount += src[i].count
+                others.push(src[i].name)
+            }
         }
         if (otherCount > 0)
-            list.push({name: qsTr("Other"), count: otherCount, color: otherColor})
+            list.push({name: qsTr("Other"), key: others.join("|"), count: otherCount, color: otherColor})
         // arcs: proportional, but never so thin that a format cannot be seen
         const gap = list.length > 1 ? 4 : 0
         const room = 360 - gap * list.length
@@ -562,6 +565,27 @@ Item {
                                 }
                             }
                         }
+                        MouseArea { // a piece of the ring opens the songs of its format
+                            id: ring
+                            objectName: "formatRing"
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            readonly property var under: containsMouse ? at(mouseX, mouseY) : null
+                            cursorShape: under ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            function at(px, py) {
+                                const dx = px - width / 2, dy = py - height / 2
+                                const r = Math.sqrt(dx * dx + dy * dy)
+                                if (r > width / 2 + 2 || r < width / 2 - 20)
+                                    return null
+                                let a = Math.atan2(dy, dx) * 180 / Math.PI // 0 = right, clockwise, as the arcs count
+                                if (a < -90) a += 360
+                                return root.formats.find(f => a >= f.start - 2 && a <= f.start + f.sweep + 2) || null
+                            }
+                            onClicked: (mouse) => {
+                                const f = at(mouse.x, mouse.y)
+                                if (f) root.app.showFormat(f.key)
+                            }
+                        }
                         Column {
                             anchors.centerIn: parent
                             Label {
@@ -587,27 +611,48 @@ Item {
                         spacing: 8
                         Repeater {
                             model: root.formats
-                            delegate: Row {
+                            delegate: Item {
+                                id: legend
                                 required property var modelData
                                 objectName: "formatLegend"
-                                spacing: 8
+                                width: parent ? parent.width : 0
+                                height: legendRow.height
                                 Rectangle {
-                                    width: 10; height: 10; radius: 5
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    color: modelData.color
+                                    anchors.fill: parent
+                                    anchors.margins: -4
+                                    radius: 8
+                                    color: Theme.cardHigh
+                                    visible: legendArea.containsMouse || (!!ring.under && ring.under.key === legend.modelData.key)
                                 }
-                                Column {
-                                    Label {
-                                        text: modelData.name
-                                        color: Theme.text
-                                        font.pixelSize: 13
-                                        font.weight: Font.Medium
+                                Row {
+                                    id: legendRow
+                                    spacing: 8
+                                    Rectangle {
+                                        width: 10; height: 10; radius: 5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: legend.modelData.color
                                     }
-                                    Label {
-                                        text: qsTr("%1 tracks · %2%").arg(modelData.count).arg(modelData.percent.toFixed(1))
-                                        color: Theme.textMuted
-                                        font.pixelSize: 11
+                                    Column {
+                                        Label {
+                                            text: legend.modelData.name
+                                            color: Theme.text
+                                            font.pixelSize: 13
+                                            font.weight: Font.Medium
+                                        }
+                                        Label {
+                                            text: qsTr("%1 tracks · %2%").arg(legend.modelData.count).arg(legend.modelData.percent.toFixed(1))
+                                            color: Theme.textMuted
+                                            font.pixelSize: 11
+                                        }
                                     }
+                                }
+                                MouseArea {
+                                    id: legendArea
+                                    anchors.fill: parent
+                                    anchors.margins: -4
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.app.showFormat(legend.modelData.key)
                                 }
                             }
                         }

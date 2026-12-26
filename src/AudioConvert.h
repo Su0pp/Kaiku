@@ -35,7 +35,16 @@ Program program();
 void forget();
 
 // Is it worth it? Lossless files: yes. Compressed ones: only with options.lossy, and if they get clearly smaller.
-bool wanted(const QString &path, qint64 size, qint64 durationMs, const ConvertOptions &o);
+enum class Verdict {
+    Convert,
+    Compressed, // it could be made smaller, but is compressed already, and options.lossy is off
+    Small,      // it would not get clearly smaller
+};
+Verdict verdict(const QString &path, qint64 size, qint64 durationMs, const ConvertOptions &o);
+inline bool wanted(const QString &path, qint64 size, qint64 durationMs, const ConvertOptions &o)
+{
+    return verdict(path, size, durationMs, o) == Verdict::Convert;
+}
 bool lossless(const QString &path, qint64 size, qint64 durationMs);
 // About how large the result will be.
 qint64 estimate(qint64 durationMs, const ConvertOptions &o);

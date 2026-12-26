@@ -66,8 +66,9 @@ public:
 
     // Looks for ffmpeg (again); the answer comes with availableChanged().
     Q_INVOKABLE void check(bool again = false);
-    // {convert, skip, before, after, lossy}: how many songs would be converted and how many left as they are; the bytes
-    // of the ones that would be, before and about after; how many of them are compressed already.
+    // {convert, skip, compressed, before, after}: how many songs would be converted and how many left as they are, and how
+    // many of those only because they are compressed already (setLossy() takes them in); the bytes of the ones that would be
+    // converted, before and about after.
     Q_INVOKABLE QVariantMap plan(const QVariantList &trackIds) const;
     // Bytes that go over the network for these songs, with whenSending as it is.
     Q_INVOKABLE double sendSize(const QVariantList &trackIds) const;
