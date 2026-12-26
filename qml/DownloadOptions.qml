@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import QtQuick.Dialogs
 
 // The yt-dlp options Kaiku offers: where to save, the audio format, and what gets
 // written into / next to the file.
@@ -35,11 +34,12 @@ Popup {
         open()
     }
 
-    FolderDialog {
+    FilePicker {
         id: folderDialog
+        kind: "folder"
         title: qsTr("Choose where downloads are saved")
-        currentFolder: "file://" + downloader.outputDir
-        onAccepted: downloader.setOutputUrl(selectedFolder)
+        folder: "file://" + downloader.outputDir
+        onAccepted: downloader.setOutputUrl(selected)
     }
 
     contentItem: ColumnLayout {

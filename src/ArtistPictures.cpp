@@ -8,6 +8,7 @@
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -323,11 +324,19 @@ void ArtistPictures::scanFolders()
         }
     });
     w->setFuture(QtConcurrent::run([who, below] {
-        static const QStringList types{QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.png"), QStringLiteral("*.webp")};
+        static const QStringList types{QStringLiteral("jpg"), QStringLiteral("jpeg"), QStringLiteral("png"), QStringLiteral("webp")};
         QHash<QString, FolderPicture> out;
         QHash<QString, int> rank; // the artist's own folder beats one that merely has only their songs
         for (auto it = who.cbegin(); it != who.cend(); ++it) {
-            const QFileInfoList pictures = QDir(it.key()).entryInfoList(types, QDir::Files);
+            // (names only, and by hand: QDir's own filter looks at every song's size and rights as well)
+            QFileInfoList pictures;
+            QDirIterator names(it.key(), QDir::NoDotAndDotDot | QDir::AllEntries | QDir::Hidden | QDir::System);
+            while (names.hasNext()) {
+                const QString path = names.next();
+                if (types.contains(path.mid(path.lastIndexOf(QLatin1Char('.')) + 1).toLower()) && !names.fileName().startsWith(QLatin1Char('.')) && QFileInfo(path).isFile())
+                    pictures.append(QFileInfo(path));
+            }
+            std::sort(pictures.begin(), pictures.end(), [](const QFileInfo &a, const QFileInfo &b) { return a.fileName().compare(b.fileName(), Qt::CaseInsensitive) < 0; });
             if (pictures.isEmpty())
                 continue;
             const QSet<QString> mains = below.value(it.key());

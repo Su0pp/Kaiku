@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // Edits the tags (and cover) of one song, or of several at once. With several,
@@ -88,12 +87,12 @@ Popup {
         border.width: 1
     }
 
-    FileDialog {
+    FilePicker {
         id: imageDialog
         title: qsTr("Choose a cover image")
         nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.webp *.bmp)")]
         onAccepted: {
-            root.coverFile = selectedFile.toString()
+            root.coverFile = selected.toString()
             root.coverRemoved = false
         }
     }

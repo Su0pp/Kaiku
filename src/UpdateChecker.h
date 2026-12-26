@@ -7,8 +7,9 @@
 
 class QNetworkReply;
 
-// Looks on GitHub, once a day, whether there is a newer Kaiku than this one, and says so. Nothing is downloaded or
-// installed; the notice opens the release page. Can be switched off, then nothing is asked.
+// Looks on GitHub whether there is a newer Kaiku than this one, and says so: at every start and, while it stays open, once a
+// day. Nothing is downloaded or installed; the notice opens the release page. Set to manual (enabled = false) nothing is asked
+// until checkNow().
 //
 // A nightly build (made by the GitHub workflow from main) is compared with the current "nightly" release by the
 // commit both were made from, every other build with the newest numbered release by its version.
@@ -46,7 +47,13 @@ public:
     // Is version a newer than b? "v" in front does not matter, 0.10 is newer than 0.9.
     static bool newer(const QString &a, const QString &b);
 
-    // Checks now if it is on and the last check was a day ago; called by itself after the start and every hour.
+    // For the start of the app: checks if it is on.
+    void checkAtStart()
+    {
+        if (m_enabled)
+            checkNow();
+    }
+    // Checks now if it is on and the last check was a day ago; called by itself every hour.
     void checkIfDue();
     Q_INVOKABLE void checkNow();
     // "I know": the notice for this one goes away for good.

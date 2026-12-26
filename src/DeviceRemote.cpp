@@ -45,8 +45,11 @@ DeviceRemote::DeviceRemote(Player *player, Library *library, SyncService *sync, 
     m_moveTimer.setSingleShot(true);
     m_moveTimer.setInterval(kMoveMs);
     connect(&m_moveTimer, &QTimer::timeout, this, [this] {
+        const QString name = deviceName();
         endMove();
-        emit failed(tr("%1 does not answer").arg(deviceName()));
+        if (!m_stay)
+            close();
+        emit failed(tr("%1 does not answer").arg(name));
     });
     connect(sync, &SyncService::remoteOpened, this, [this] {
         m_connected = true;
@@ -55,6 +58,7 @@ DeviceRemote::DeviceRemote(Player *player, Library *library, SyncService *sync, 
         m_sync->tellRemote(message("watch"));
         QSettings().setValue(QStringLiteral("remote/last"), m_id);
         emit changed();
+        sendPlay();
     });
     connect(sync, &SyncService::remoteClosed, this, &DeviceRemote::lost);
     connect(sync, &SyncService::remoteHeard, this, &DeviceRemote::heard);
@@ -138,11 +142,14 @@ void DeviceRemote::open(const QString &deviceId)
             }
         }
     }
-    if (id == m_id && !id.isEmpty())
+    if (id == m_id && !id.isEmpty()) {
+        m_stay = true;
         return;
+    }
     close();
     if (id.isEmpty())
         return;
+    m_stay = true;
     m_id = id;
     m_tries = 0;
     tryOpen();
@@ -152,6 +159,12 @@ void DeviceRemote::close()
 {
     if (m_id.isEmpty())
         return;
+    if (m_stay && m_moving == QLatin1String("play")) {
+        m_stay = false; // (the page is closed while songs are on their way: they still get there)
+        return;
+    }
+    m_stay = false;
+    m_play = {};
     endMove();
     m_again.stop();
     m_tick.stop();
@@ -187,8 +200,13 @@ void DeviceRemote::lost(const QString &message)
     m_problem = message.isEmpty() ? tr("The connection was lost") : message;
     m_tick.stop();
     if (!m_moving.isEmpty()) {
+        const QString why = m_problem;
         endMove();
-        emit failed(m_problem);
+        emit failed(why);
+        if (!m_stay) {
+            close();
+            return;
+        }
     }
     if (was) {
         m_there.clear();
@@ -283,6 +301,23 @@ void DeviceRemote::heard(const QJsonObject &o)
         m_player->continueFrom(m.songs, start, same ? qint64(o.value(QStringLiteral("position")).toDouble()) : 0,
                                o.value(QStringLiteral("shuffle")).toBool(), std::clamp(o.value(QStringLiteral("repeat")).toInt(), 0, 2));
         emit moved(tr("Playing on this device") + leftOut(m, same, o.value(QStringLiteral("song")).toString(), tr("this device")));
+    } else if (w == QLatin1String("given") && m_moving == QLatin1String("play")) {
+        const QString no = o.value(QStringLiteral("no")).toString(), name = deviceName(), id = m_id;
+        const bool added = m_adding;
+        Match m;
+        m.missing = clampedIndex(o.value(QStringLiteral("missing")));
+        endMove();
+        if (!m_stay)
+            close();
+        if (no == QLatin1String("song"))
+            emit notThere(id, m_playId, m_songThere);
+        else if (!no.isEmpty())
+            emit failed(tr("None of these songs are on %1").arg(name));
+        else {
+            if (!added)
+                m_player->pause(); // (not both at once)
+            emit played(id, (added ? tr("Added to the queue on %1") : tr("Playing on %1")).arg(name) + leftOut(m, true, QString(), name));
+        }
     } else if (w == QLatin1String("given") && m_moving == QLatin1String("give")) {
         const QString no = o.value(QStringLiteral("no")).toString();
         if (no.isEmpty())
@@ -313,6 +348,7 @@ void DeviceRemote::endMove()
     if (m_moving == QLatin1String("give") && std::exchange(m_wasPlaying, false))
         m_player->play(); // nothing came of it: it goes on here
     m_moveTimer.stop();
+    m_play = {};
     if (!m_moving.isEmpty()) {
         m_moving.clear();
         emit changed();
@@ -343,15 +379,56 @@ void DeviceRemote::continueThere()
     emit changed();
 }
 
+void DeviceRemote::playThere(const QString &deviceId, const QVariantList &trackIds, int index, bool add, bool picked)
+{
+    if (moving())
+        return;
+    QVector<Track> songs;
+    for (const QVariant &v : trackIds)
+        songs.append(m_library->trackById(v.toLongLong()));
+    if (index < 0 || index >= songs.size())
+        return;
+    const QString no = m_sync->playProblem(deviceId);
+    if (!no.isEmpty()) {
+        emit failed(no);
+        return;
+    }
+    if (deviceId != m_id) {
+        close();
+        m_id = deviceId;
+    }
+    m_songThere = songs.at(index).displayTitle();
+    m_playId = songs.at(index).id;
+    m_adding = add;
+    m_play = songsToSend(songs);
+    m_play.insert(QStringLiteral("index"), index);
+    m_play.insert(QStringLiteral("exact"), picked);
+    m_moving = QStringLiteral("play");
+    m_moveTimer.start();
+    emit changed();
+    if (m_connected) {
+        sendPlay();
+    } else {
+        m_again.stop();
+        m_tries = 1; // (it has just been seen: no need to look around)
+        tryOpen();
+    }
+}
+
+void DeviceRemote::sendPlay()
+{
+    if (!m_play.isEmpty())
+        m_sync->tellRemote(message(m_adding ? "add" : "play", std::exchange(m_play, {})));
+}
+
 // ---------------------------------------------------------------------------
 // a queue on its way
 // ---------------------------------------------------------------------------
 
-QJsonObject DeviceRemote::queueToSend() const
+QJsonObject DeviceRemote::songsToSend(const QVector<Track> &order) const
 {
     QVector<CompareSong> songs;
     QJsonArray places; // (songs opened from outside the library have none and stay here: the places keep the count right)
-    const QVector<Track> order = m_player->queueInPlayOrder();
     for (int i = 0; i < order.size(); ++i) {
         CompareSong s;
         s.track = m_library->trackById(order.at(i).id);
@@ -364,12 +441,18 @@ QJsonObject DeviceRemote::queueToSend() const
     }
     return {{QStringLiteral("songs"), SyncCompare::toJson(songs)},
             {QStringLiteral("places"), places},
-            {QStringLiteral("length"), int(order.size())},
-            {QStringLiteral("index"), std::max(0, m_player->queuePosition())},
-            {QStringLiteral("song"), m_player->title()},
-            {QStringLiteral("position"), double(m_player->exactPosition())},
-            {QStringLiteral("shuffle"), m_player->shuffle()},
-            {QStringLiteral("repeat"), m_player->repeatMode()}};
+            {QStringLiteral("length"), int(order.size())}};
+}
+
+QJsonObject DeviceRemote::queueToSend() const
+{
+    QJsonObject o = songsToSend(m_player->queueInPlayOrder());
+    o.insert(QStringLiteral("index"), std::max(0, m_player->queuePosition()));
+    o.insert(QStringLiteral("song"), m_player->title());
+    o.insert(QStringLiteral("position"), double(m_player->exactPosition()));
+    o.insert(QStringLiteral("shuffle"), m_player->shuffle());
+    o.insert(QStringLiteral("repeat"), m_player->repeatMode());
+    return o;
 }
 
 DeviceRemote::Match DeviceRemote::match(const QJsonObject &o) const
@@ -488,6 +571,17 @@ void DeviceRemote::visitorSaid(int visitor, const QJsonObject &o)
                              {QStringLiteral("repeat"), m_player->repeatMode()}};
         m_player->pause();
         m_sync->tellVisitor(visitor, message("held", at));
+    } else if (w == QLatin1String("play") || w == QLatin1String("add")) {
+        const Match m = match(o);
+        const int index = clampedIndex(o.value(QStringLiteral("index")));
+        const int start = m.from(index, clampedIndex(o.value(QStringLiteral("length"))));
+        const char *no = start < 0 && !o.value(QStringLiteral("exact")).toBool() ? "songs"
+                         : o.value(QStringLiteral("exact")).toBool() && !m.at.contains(index) ? "song" : "";
+        if (!*no && w == QLatin1String("play"))
+            m_player->setQueue(m.songs, start); // (shuffle and repeat stay as they are here)
+        else if (!*no)
+            m_player->enqueue(m.songs);
+        m_sync->tellVisitor(visitor, message("given", {{QStringLiteral("no"), QLatin1String(no)}, {QStringLiteral("missing"), m.missing}}));
     } else if (w == QLatin1String("give")) {
         const Match m = match(o);
         const int index = clampedIndex(o.value(QStringLiteral("index")));

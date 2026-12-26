@@ -101,6 +101,8 @@ public:
     // The one connection from here to another device's player. Returns why it cannot be tried, or empty: then
     // remoteOpened() or remoteClosed() follows. search: look around for the device if it is not there.
     QString openRemote(const QString &deviceId, bool search);
+    // why songs cannot be played there now, or empty (it looks around for the device then)
+    QString playProblem(const QString &deviceId) { return notNow(deviceId, &Seen::play); }
     void closeRemote();
     void tellRemote(const QJsonObject &message);
     void tellVisitor(int visitor, const QJsonObject &message);
@@ -184,6 +186,7 @@ private:
         bool music = false; // its Kaiku can be sent music
         bool convert = false; // and it takes songs whose size is only about right beforehand
         bool remote = false;  // and controlled
+        bool play = false;    // and given songs to play
         bool compare = false; // and compared with, and asked for music
     };
     struct Job { // music to send or to get

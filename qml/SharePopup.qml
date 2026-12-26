@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
-import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // A picture to pass on (ShareCard): shows it, lets you pick its shape and, for lyrics, the lines, and then copies,
@@ -93,14 +92,14 @@ Popup {
     }
 
     // the desktop's way to save
-    FileDialog {
+    FilePicker {
         id: saveDialog
+        kind: "save"
         title: qsTr("Save picture")
-        fileMode: FileDialog.SaveFile
         defaultSuffix: "png"
         nameFilters: [qsTr("PNG picture (*.png)")]
         onAccepted: {
-            const to = selectedFile
+            const to = selected
             root.busy = true
             card.grabToImage(result => {
                 root.busy = false

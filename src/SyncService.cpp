@@ -986,6 +986,7 @@ void SyncService::send(const char *what, const QHostAddress &to, quint16 port)
                         {QStringLiteral("compare"), true},
                         {QStringLiteral("convert"), true},
                         {QStringLiteral("remote"), true},
+                        {QStringLiteral("play"), true},
                         {QStringLiteral("revision"), m_peers.isEmpty() ? QString() : revision()}};
     m_udp->writeDatagram(json(o), to, port);
 }
@@ -1049,6 +1050,7 @@ void SyncService::readDatagrams()
         s.at = nowMs();
         s.music = o.value(QStringLiteral("music")).toBool();
         s.compare = o.value(QStringLiteral("compare")).toBool();
+        s.play = o.value(QStringLiteral("play")).toBool();
         s.remote = o.value(QStringLiteral("remote")).toBool();
         s.convert = o.value(QStringLiteral("convert")).toBool();
         m_seen.insert(id, s);

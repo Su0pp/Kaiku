@@ -26,6 +26,7 @@ Item {
                                   .concat(library.folderCrumbs(shownFolder))
     function openFolder(path) { folderPath = path }
     function refreshFolders() {
+        if (!showFolders) return // (it goes through the whole library: only for the view that needs it)
         if (treeMode && shownFolder === "" && library.folders.length > 1) {
             openFolder(library.folderEntries("")[0].path) // the tree always has a folder chosen
             return
@@ -34,6 +35,7 @@ Item {
         subfolders = library.folderEntries(shownFolder)
     }
     onShownFolderChanged: refreshFolders()
+    onShowFoldersChanged: refreshFolders()
     onTreeModeChanged: {
         refreshFolders()
         if (treeMode)

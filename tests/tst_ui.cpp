@@ -23,7 +23,12 @@
 #include "SyncService.h"
 #include "LibraryCompare.h"
 #include "DeviceRemote.h"
+#include "FilePortal.h"
 #include "Converter.h"
+#include <QDBusConnection>
+#include <QDBusContext>
+#include <QDBusMessage>
+#include <QDBusObjectPath>
 #include <QProcess>
 #include "TagWriter.h"
 #include "UpdateChecker.h"
@@ -85,6 +90,36 @@ bool copyTree(const QString &from, const QString &to)
 
 } // namespace
 
+// Stands in for the desktop's file picker (org.freedesktop.portal.FileChooser).
+class FakePortal : public QObject, protected QDBusContext
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.FileChooser")
+public:
+    QString method, answer;
+    QVariantMap options;
+    int count = 0;
+public slots:
+    QDBusObjectPath OpenFile(const QString &, const QString &, const QVariantMap &o) { return ask(QStringLiteral("OpenFile"), o); }
+    QDBusObjectPath SaveFile(const QString &, const QString &, const QVariantMap &o) { return ask(QStringLiteral("SaveFile"), o); }
+
+private:
+    QDBusObjectPath ask(const QString &what, const QVariantMap &o)
+    {
+        ++count;
+        method = what;
+        options = o;
+        const QString path = QStringLiteral("/org/freedesktop/portal/desktop/request/%1/%2")
+                                 .arg(message().service().mid(1).replace(QLatin1Char('.'), QLatin1Char('_')), o.value(QStringLiteral("handle_token")).toString());
+        QTimer::singleShot(50, this, [path, a = answer] {
+            QDBusMessage m = QDBusMessage::createSignal(path, QStringLiteral("org.freedesktop.portal.Request"), QStringLiteral("Response"));
+            m << uint(a.isEmpty() ? 1 : 0) << QVariantMap{{QStringLiteral("uris"), QStringList{a}}};
+            QDBusConnection::sessionBus().send(m);
+        });
+        return QDBusObjectPath(path);
+    }
+};
+
 class TstUi : public QObject
 {
     Q_OBJECT
@@ -97,6 +132,7 @@ private:
     LyricsIndex *m_index = nullptr;
     UpdateChecker *m_updates = nullptr;
     SyncService *m_sync = nullptr;
+    FilePortal *m_filePortal = nullptr;
     BulkMatcher *m_bulk = nullptr;
     ArtistPictures *m_artistPictures = nullptr;
     SpectrumAnalyzer *m_spectrum = nullptr;
@@ -322,6 +358,9 @@ private slots:
         m_converter = new Converter(m_library, this);
         m_sync->setSendOptions([this] { return m_converter->sendOptions(); });
         m_engine->rootContext()->setContextProperty(QStringLiteral("converter"), m_converter);
+        m_filePortal = new FilePortal(this);
+        m_filePortal->setService(QStringLiteral("io.github.su0pp.Kaiku.NoPortal")); // no real picker while testing
+        m_engine->rootContext()->setContextProperty(QStringLiteral("filePortal"), m_filePortal);
         m_engine->rootContext()->setContextProperty(QStringLiteral("deviceRemote"), new DeviceRemote(m_player, m_library, m_sync, m_work.filePath(QStringLiteral("data")), this));
         m_engine->rootContext()->setContextProperty(QStringLiteral("libraryCompare"), new LibraryCompare(m_library, m_sync, m_work.filePath(QStringLiteral("data")), this));
         m_engine->rootContext()->setContextProperty(QStringLiteral("spectrum"), m_spectrum);
@@ -2925,6 +2964,84 @@ private slots:
         QCOMPARE(m_sync->udpPort(), quint16(0));
     }
 
+    // Every "choose a file" goes to the desktop's picker, through the portal; Qt's dialog is only for where there is none.
+    void files_areChosenWithTheSystemsPicker()
+    {
+        if (!QDBusConnection::sessionBus().isConnected())
+            QSKIP("no session bus");
+        FakePortal portal;
+        QVERIFY(QDBusConnection::sessionBus().registerService(QStringLiteral("io.github.su0pp.Kaiku.TestPortal")));
+        QVERIFY(QDBusConnection::sessionBus().registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), &portal, QDBusConnection::ExportAllSlots));
+        m_filePortal->setService(QStringLiteral("io.github.su0pp.Kaiku.TestPortal"));
+        const auto cleanup = qScopeGuard([&] {
+            m_filePortal->setService(QStringLiteral("io.github.su0pp.Kaiku.NoPortal"));
+            QDBusConnection::sessionBus().unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"));
+            QDBusConnection::sessionBus().unregisterService(QStringLiteral("io.github.su0pp.Kaiku.TestPortal"));
+        });
+        // saving: the suggested name and folder are told, and what comes back is written to (with the ending that was left out)
+        const QString to = m_work.filePath(QStringLiteral("picked here"));
+        portal.answer = QUrl::fromLocalFile(to).toString(QUrl::FullyEncoded);
+        QVERIFY(QMetaObject::invokeMethod(m_window, "backupData"));
+        QTRY_VERIFY(QFile::exists(to + QStringLiteral(".json")));
+        QCOMPARE(portal.method, QStringLiteral("SaveFile"));
+        QVERIFY(portal.options.value(QStringLiteral("current_name")).toString().startsWith(QStringLiteral("kaiku-backup-")));
+        QVERIFY(!portal.options.contains(QStringLiteral("directory")));
+        // a folder
+        const QString music = m_work.filePath(QStringLiteral("More music"));
+        QVERIFY(QDir().mkpath(music));
+        portal.answer = QUrl::fromLocalFile(music).toString(QUrl::FullyEncoded);
+        QVERIFY(QMetaObject::invokeMethod(m_window, "chooseFolder"));
+        QTRY_VERIFY(m_library->folders().contains(music));
+        QCOMPARE(portal.method, QStringLiteral("OpenFile"));
+        QVERIFY(portal.options.value(QStringLiteral("directory")).toBool());
+        m_library->removeFolder(music);
+        // cancelled: nothing happens
+        portal.answer.clear();
+        const int asked = portal.count;
+        QVERIFY(QMetaObject::invokeMethod(m_window, "chooseFolder"));
+        QTRY_COMPARE(portal.count, asked + 1);
+        QTest::qWait(150);
+        QVERIFY(!m_library->folders().contains(music));
+        // nobody there: told at once, so that Qt's dialog can open
+        m_filePortal->setService(QStringLiteral("io.github.su0pp.Kaiku.NoPortal"));
+        QSignalSpy refused(m_filePortal, &FilePortal::refused);
+        const int number = m_filePortal->ask({{QStringLiteral("kind"), QStringLiteral("folder")}});
+        QTRY_COMPARE(refused.count(), 1);
+        QCOMPARE(refused.first().first().toInt(), number);
+        const FilePortal::Filter f = FilePortal::filter(QStringLiteral("Images (*.jpg *.png)"));
+        QCOMPARE(f.name, QStringLiteral("Images"));
+        QCOMPARE(f.patterns, QStringList({QStringLiteral("*.jpg"), QStringLiteral("*.png")}));
+        QTRY_VERIFY_WITH_TIMEOUT(!m_library->scanning(), 10000);
+    }
+
+    void updates_automaticOrManual()
+    {
+        go("settings");
+        QTRY_VERIFY(named("updatesManual"));
+        for (QQuickItem *f = named("updatesManual"); f; f = f->parentItem())
+            if (f->inherits("QQuickFlickable")) {
+                f->setProperty("contentY", f->property("contentHeight").toDouble() - f->height());
+                break;
+            }
+        QTest::qWait(150);
+        if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+            m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/updates.png"));
+        QVERIFY(m_updates->enabled());
+        clickNamed("updatesManual");
+        QVERIFY(!m_updates->enabled());
+        m_updates->checkAtStart(); // nothing is asked
+        QVERIFY(!m_updates->checking());
+        QVERIFY(named("updatesManual")->property("selected").toBool() && !named("updatesAutomatic")->property("selected").toBool());
+        m_updates->setBaseUrl(QStringLiteral("http://127.0.0.1:1"));
+        clickNamed("updatesAutomatic");
+        QVERIFY(m_updates->enabled());
+        QTRY_VERIFY(!m_updates->checking());
+        m_updates->checkAtStart();
+        QVERIFY(m_updates->checking());
+        QTRY_VERIFY(!m_updates->checking());
+        go("songs");
+    }
+
     // The page with another device's player: controls, queue, taking the music along both ways.
     void devices_controlAndContinue()
     {
@@ -3022,6 +3139,44 @@ private slots:
             go("settings");
         }
         QVERIFY(!shown("deviceTitle"));
+
+        // a song picked in this library, played there: with the list it is in, from it on
+        const auto openMenu = [&](const Track &t, int row, bool collection) {
+            QVariantMap ctx{{QStringLiteral("kind"), collection ? QStringLiteral("collection") : QStringLiteral("songs")}, {QStringLiteral("title"), t.displayTitle()}};
+            if (collection) {
+                ctx.insert(QStringLiteral("model"), QVariant::fromValue<QObject *>(m_library->detail()));
+            } else {
+                ctx.insert(QStringLiteral("trackId"), t.id);
+                ctx.insert(QStringLiteral("row"), row);
+                ctx.insert(QStringLiteral("rows"), QVariant::fromValue<QObject *>(m_library->tracks()));
+            }
+            QMetaObject::invokeMethod(m_window->property("trackMenu").value<QObject *>(), "openFor", Q_ARG(QVariant, ctx),
+                                      Q_ARG(QVariant, QVariant::fromValue(m_window->contentItem())), Q_ARG(QVariant, 100), Q_ARG(QVariant, 60));
+        };
+        const Track pick = m_library->tracks()->viewTracks().at(4);
+        m_player->play();
+        QTRY_VERIFY(m_player->playing());
+        openMenu(pick, 4, false);
+        QTRY_VERIFY(shown("menuPlayThere_0"));
+        look("menu");
+        clickNamed("menuPlayThere_0");
+        QTRY_COMPARE(far.title(), pick.displayTitle());
+        QCOMPARE(far.queueLength(), m_library->tracks()->count());
+        QCOMPARE(far.queuePosition(), 4);
+        QTRY_VERIFY(far.playing() && m_player->paused()); // not both at once
+        look("played");
+        // a whole album
+        m_library->openAlbum(pick.albumKey());
+        const int album = m_library->detail()->count();
+        openMenu(pick, 0, true);
+        QTRY_VERIFY(shown("menuPlayThere_0"));
+        clickNamed("menuPlayThere_0");
+        QTRY_COMPARE(far.queueLength(), album);
+        // one song to the queue there
+        openMenu(pick, 4, false);
+        QTRY_VERIFY(shown("menuQueueThere_0"));
+        clickNamed("menuQueueThere_0");
+        QTRY_COMPARE(far.queueLength(), album + 1);
         // out of the full-screen player too
         m_window->setProperty("fullOpen", true);
         QTRY_VERIFY(shown("fullDevices"));
@@ -5404,9 +5559,9 @@ private slots:
         m_player->setQueue({t}, 0);
         QTRY_VERIFY_WITH_TIMEOUT(m_lyrics->canEdit(), 3000);
         QCOMPARE(m_lyrics->saveEdited(QStringLiteral("only this\n運命の扉\nこの運命")), QString());
-        QObject *popup = m_window->findChild<QObject *>(QStringLiteral("romanEditor"));
-        QVERIFY(popup);
         QVERIFY(QMetaObject::invokeMethod(m_window, "editRoman", Q_ARG(QVariant, QVariant(-1))));
+        QObject *popup = m_window->findChild<QObject *>(QStringLiteral("romanEditor")); // (built when it is first opened)
+        QVERIFY(popup);
         QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(), 2000);
         QTRY_VERIFY_WITH_TIMEOUT(shown("romanWord_0"), 2000);
         QCOMPARE(named("romanText")->property("text").toString(), QStringLiteral("運命の扉")); // the first line that has a spelling
@@ -6275,9 +6430,13 @@ private slots:
         m_window->setProperty("miniHidesMain", false); // the tests need the big window to stay
         m_player->playModel(m_library->tracks(), 4);
         QTRY_VERIFY_WITH_TIMEOUT(m_player->hasCurrent(), 3000);
+        QVERIFY(!m_window->findChild<QQuickWindow *>(QStringLiteral("miniPlayer"))); // built when it is first opened
+        QVERIFY(QMetaObject::invokeMethod(m_window, "toggleMini"));
         auto *mini = m_window->findChild<QQuickWindow *>(QStringLiteral("miniPlayer"));
         QVERIFY(mini);
-        QVERIFY(!mini->isVisible());
+        QTRY_VERIFY(mini->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(m_window, "toggleMini"));
+        QTRY_VERIFY(!mini->isVisible());
         auto inMini = [&](const char *name) {
             const QString n = QString::fromLatin1(name);
             return find(mini->contentItem(), [&](QQuickItem *it) { return it->objectName() == n; });

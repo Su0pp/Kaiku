@@ -631,12 +631,34 @@ Item {
                 title: qsTr("Updates")
 
                 SettingsRow {
-                    text: qsTr("Tell me about new versions")
-                    hint: qsTr("Asks GitHub once a day. Nothing is downloaded or installed by itself")
-                    ToggleSwitch {
-                        objectName: "setting_updates"
-                        checked: updates.enabled
-                        onToggled: updates.enabled = checked
+                    text: qsTr("Check for new versions")
+                    hint: updates.enabled ? qsTr("Asks GitHub every time Kaiku starts, and once a day while it stays open. Nothing is downloaded or installed by itself")
+                                          : qsTr("Only when you press “Check now”")
+                    Repeater {
+                        model: [{on: true, label: qsTr("Automatic")}, {on: false, label: qsTr("Manual")}]
+                        delegate: Rectangle {
+                            id: updatesChip
+                            required property var modelData
+                            readonly property bool selected: updates.enabled === modelData.on
+                            objectName: modelData.on ? "updatesAutomatic" : "updatesManual"
+                            implicitWidth: updatesLabel.implicitWidth + 28
+                            implicitHeight: 36
+                            radius: 18
+                            color: selected ? Theme.primaryContainer : Theme.cardHigh
+                            border.color: selected ? Theme.primary : "transparent"
+                            Label {
+                                id: updatesLabel
+                                anchors.centerIn: parent
+                                text: updatesChip.modelData.label
+                                color: updatesChip.selected ? Theme.text : Theme.textDim
+                                font.pixelSize: 13
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: updates.enabled = updatesChip.modelData.on
+                            }
+                        }
                     }
                 }
                 SettingsRow {

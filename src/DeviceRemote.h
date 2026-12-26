@@ -4,6 +4,7 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QJsonObject>
 #include <QObject>
 #include <QSet>
 #include <QTimer>
@@ -24,6 +25,7 @@ class SyncService;
 //   this -> other    do     a button was pressed
 //
 //   continue here    take -> songs (the queue there), hold (pause!) -> held (where exactly): only then it starts here
+//   play there       play (songs of this library, and the one to begin with) or add (to the queue there) -> given
 //   continue there   this device pauses, give (queue and position) -> given (it plays there, or why not)
 //
 // So the two never play at once, and nothing is paused before it is known that the songs are on the other device. Songs that
@@ -67,6 +69,10 @@ public:
     Q_INVOKABLE void press(const QString &what, double value = 0);
     Q_INVOKABLE void continueHere();
     Q_INVOKABLE void continueThere();
+    // Plays songs of this library on the other device, from the one at `index` on, or adds them to its queue. Connects for as
+    // long as that takes when the device's page is not open. picked: that very song was asked for, it has to be there (for a
+    // whole album the rest will do). Ends with played() or failed().
+    Q_INVOKABLE void playThere(const QString &deviceId, const QVariantList &trackIds, int index = 0, bool add = false, bool picked = false);
 
     // What of a queue is in this library, in its order.
     struct Match {
@@ -84,6 +90,9 @@ signals:
     void queueChanged();
     void moved(const QString &message);      // the music goes on on the other device
     void failed(const QString &message);
+    void played(const QString &deviceId, const QString &message);
+    // the song that was picked is not on the other device
+    void notThere(const QString &deviceId, qint64 trackId, const QString &title);
     void arrived(const QString &from, const QString &message); // another device has handed its music over to this one
 
 private:
@@ -94,6 +103,8 @@ private:
     void readState(const QJsonObject &o);
 
     QJsonObject queueToSend() const;
+    QJsonObject songsToSend(const QVector<Track> &songs) const;
+    void sendPlay();
     Match match(const QJsonObject &o) const;
     static QString leftOut(const Match &m, bool current, const QString &title, const QString &where);
 
@@ -122,7 +133,11 @@ private:
     int m_coverCount = 0;
     QVariantList m_queue;
     double m_queueRevision = 0;
-    QString m_moving; // "" | take | hold | give
+    QString m_moving; // "" | take | hold | give | play
+    bool m_stay = false; // the page is open: the connection is kept
+    QJsonObject m_play;  // what playThere() has to send once there is a connection
+    bool m_playing = false, m_adding = false; // it is on its way; playing: not only added
+    qint64 m_playId = 0;
     bool m_wasPlaying = false;
     Match m_match;
     QString m_songThere;

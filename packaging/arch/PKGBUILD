@@ -9,7 +9,8 @@ url='https://github.com/Su0pp/Kaiku'
 license=(GPL-3.0-or-later)
 depends=(qt6-base qt6-declarative mpv taglib)
 makedepends=(cmake ninja pkgconf git)
-optdepends=('yt-dlp: the Downloads page'
+optdepends=('xdg-desktop-portal: file picker of the desktop'
+            'yt-dlp: the Downloads page'
             'ffmpeg: ReplayGain scanning, converting and the Downloads page'
             'chromaprint: fingerprint matching in the tag editor')
 source=("$pkgname::git+https://github.com/Su0pp/Kaiku.git")

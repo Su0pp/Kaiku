@@ -139,6 +139,7 @@ add_library(kaiku_core STATIC
     src/SyncService.cpp
     src/SyncTransfer.cpp
     src/DeviceRemote.cpp
+    src/FilePortal.cpp
     src/AudioConvert.cpp
     src/Converter.cpp
     src/SyncCompare.cpp
@@ -184,6 +185,7 @@ target_link_libraries(kaiku_core PUBLIC
     kaiku_taglib kaiku_mpv)
 if(NOT ANDROID)
     target_link_libraries(kaiku_core PUBLIC Qt6::DBus)
+    target_compile_definitions(kaiku_core PUBLIC KAIKU_FILE_PORTAL)
 endif()
 target_compile_options(kaiku_core PRIVATE -Wall -Wextra)
 # the interface's font, for where it is not installed (made by tools/make-fonts.py)
@@ -212,7 +214,7 @@ endif()
 set(KAIKU_QML
     GlobalSearch.qml RenamePopup.qml Toast.qml AppShortcut.qml ShortcutsPage.qml DuplicatesPopup.qml LyricsEditor.qml RomanEditor.qml WaveSlider.qml OutputPopup.qml BulkTagsPopup.qml EqualizerPopup.qml VisualizerChoices.qml MiniPlayer.qml SpeedPopup.qml
     StoragePrompt.qml
-    SyncSettings.qml SendPopup.qml ConvertPopup.qml ConvertChoices.qml ComparePage.qml DevicePage.qml DeviceControls.qml BottomNav.qml Main.qml Theme.qml Icon.qml IconButton.qml PlayButton.qml PillButton.qml
+    SyncSettings.qml SendPopup.qml ConvertPopup.qml ConvertChoices.qml ComparePage.qml DevicePage.qml DeviceControls.qml FilePicker.qml BottomNav.qml Main.qml Theme.qml Icon.qml IconButton.qml PlayButton.qml PillButton.qml
     Sidebar.qml TrackRow.qml PlayerBar.qml EmptyState.qml
     WheelScroll.qml CoverImage.qml MenuEntry.qml AppDialog.qml SheetPopup.qml YearPage.qml AlphaScroller.qml AppLogo.qml AppToolTip.qml SelectionBar.qml TrackMenu.qml PlaylistPicker.qml TagEditor.qml
     TrackList.qml AlbumCard.qml CardGrid.qml

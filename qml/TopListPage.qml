@@ -24,6 +24,7 @@ Item {
         function onStatsChanged() { if (root.visible) root.refresh() }
     }
     onVisibleChanged: if (visible) refresh()
+    Component.onCompleted: if (visible) refresh()
     onKindChanged: if (visible) refresh()
 
     function activate(i) {

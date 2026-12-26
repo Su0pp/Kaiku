@@ -50,6 +50,11 @@ mpv_handle *makeMpv()
     opt("keep-open", "no");
     opt("load-scripts", "no");
     opt("ytdl", "no");
+    // mpv's own scripts (its console, statistics, menus): Kaiku shows none of them, and each is a Lua engine with a thread.
+    // Which there are depends on mpv's version, so an unknown one is no reason to complain.
+    for (const char *script : {"osc", "load-osd-console", "load-console", "load-stats-overlay", "load-auto-profiles", "load-select",
+                               "load-positioning", "load-commands", "load-context-menu"})
+        mpv_set_option_string(h, script, "no");
     opt("input-default-bindings", "no");
     opt("input-vo-keyboard", "no");
     opt("audio-client-name", "Kaiku");
@@ -149,7 +154,6 @@ Player::Player(QObject *parent)
 
     m_poll.setInterval(100);
     connect(&m_poll, &QTimer::timeout, this, &Player::pollPosition);
-    m_poll.start();
 }
 
 Player::~Player()
@@ -236,7 +240,8 @@ void Player::saveSession()
 bool Player::restoreSession(bool restore)
 {
     m_sessionTracking = true;
-    m_sessionTick.start();
+    if (m_state == Playing)
+        m_sessionTick.start();
     if (!restore || !m_mpv || !m_lookup || !m_order.isEmpty())
         return false;
 
@@ -1177,6 +1182,14 @@ void Player::updateState()
     if (s == m_state)
         return;
     m_state = s;
+    if (s == Playing) { // (nothing moves otherwise: no need to wake up ten times a second)
+        m_poll.start();
+        if (m_sessionTracking)
+            m_sessionTick.start();
+    } else {
+        m_poll.stop();
+        m_sessionTick.stop();
+    }
     emit stateChanged();
 }
 

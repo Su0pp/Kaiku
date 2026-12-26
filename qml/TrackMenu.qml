@@ -132,6 +132,45 @@ SheetPopup {
                 root.single ? player.enqueueIds([root.ctx.trackId]) : player.enqueueModel(root.ctx.model)
             }
         }
+        // the same on a paired device. (In a Column of its own: rows straight in a layout that change while the menu is
+        // closed can crash it, Qt 6.4)
+        Column {
+            Layout.fillWidth: true
+            visible: thereRows.count > 0
+            Repeater {
+                id: thereRows
+                model: deviceSync.devices.filter(d => d.paired)
+                delegate: Column {
+                    id: there
+                    required property var modelData
+                    required property int index
+                    width: parent ? parent.width : 0
+                    function send(add) {
+                        const c = root.ctx, single = root.single, to = modelData.id
+                        root.close()
+                        // a song in a list brings the list along, as when it is clicked
+                        const all = !single ? c.model.trackIds() : !add && c.rows ? c.rows.trackIds() : [c.trackId]
+                        const at = single ? all.findIndex(id => id === c.trackId) : 0
+                        if (at < 0) deviceRemote.playThere(to, [c.trackId], 0, add, true)
+                        else deviceRemote.playThere(to, all, single && all[c.row] === c.trackId ? c.row : at, add, single)
+                    }
+                    MenuEntry {
+                        objectName: "menuPlayThere_" + there.index
+                        width: parent.width
+                        icon: "devices"
+                        text: qsTr("Play on %1").arg(there.modelData.name)
+                        onTriggered: there.send(false)
+                    }
+                    MenuEntry {
+                        objectName: "menuQueueThere_" + there.index
+                        width: parent.width
+                        icon: "addQueue"
+                        text: qsTr("Queue on %1").arg(there.modelData.name)
+                        onTriggered: there.send(true)
+                    }
+                }
+            }
+        }
         // the playlist itself (the phone's page keeps these buttons here)
         MenuEntry {
             objectName: "menuPlaylistRename"

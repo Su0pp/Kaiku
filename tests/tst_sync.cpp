@@ -1459,6 +1459,41 @@ private slots:
         QVERIFY(pcPlayer.playing());
         pc.close();
 
+        // songs picked here, played there; no page has to be open for that
+        phone.close();
+        QVERIFY(!phone.connected());
+        const auto pcId = p.pc->deviceId();
+        QVariantList ids;
+        for (const Track &x : p.b->tracks()->allTracks())
+            ids << x.id;
+        const qint64 hereLong = idOf(*p.b, QStringLiteral("The long one"));
+        QSignalSpy played(&phone, &DeviceRemote::played), notThere(&phone, &DeviceRemote::notThere);
+        phonePlayer.play();
+        pcPlayer.setShuffle(false);
+        phone.playThere(pcId, ids, int(ids.indexOf(hereLong)), false, true);
+        QTRY_COMPARE(played.count(), 1);
+        QTRY_VERIFY(phonePlayer.paused() && pcPlayer.playing());
+        QCOMPARE(pcPlayer.title(), QStringLiteral("The long one"));
+        QCOMPARE(pcPlayer.queueLength(), int(ids.size()));
+        QVERIFY(phone.deviceId().isEmpty()); // hung up again
+        phone.playThere(pcId, {hereLong}, 0, true, true);
+        QTRY_COMPARE(played.count(), 2);
+        QCOMPARE(pcPlayer.queueLength(), int(ids.size()) + 1);
+        // the other way round, with a song the phone does not have
+        QSignalSpy pcNotThere(&pc, &DeviceRemote::notThere), pcPlayed(&pc, &DeviceRemote::played);
+        pc.playThere(p.phone->deviceId(), {only.id}, 0, false, true);
+        QTRY_COMPARE(pcNotThere.count(), 1);
+        QCOMPARE(pcNotThere.first().at(1).toLongLong(), only.id);
+        QVERIFY(pcPlayer.playing());
+        // as part of an album it is left out
+        pc.playThere(p.phone->deviceId(), {only.id, longOne}, 0, false, false);
+        QTRY_COMPARE(pcPlayed.count(), 1);
+        QVERIFY2(pcPlayed.first().at(1).toString().contains(QStringLiteral("1 song is not on")), qPrintable(pcPlayed.first().at(1).toString()));
+        QTRY_COMPARE(phonePlayer.title(), QStringLiteral("The long one"));
+        failed.clear();
+        phone.open(pcId);
+        QTRY_VERIFY(phone.connected());
+
         // turned off there: hung up, and told why
         p.pc->setRemoteAllowed(false);
         QTRY_VERIFY(!phone.connected());

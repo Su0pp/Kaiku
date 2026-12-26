@@ -39,6 +39,7 @@
 #include "CoverTheme.h"
 #include "ExternalOpen.h"
 #include "FileOpener.h"
+#include "FilePortal.h"
 #include "WidgetLyrics.h"
 #include "MediaControls.h"
 #include "PlayTracker.h"
@@ -301,12 +302,14 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
     engine.rootContext()->setContextProperty(QStringLiteral("deviceSync"), &deviceSync);
     engine.rootContext()->setContextProperty(QStringLiteral("libraryCompare"), &libraryCompare);
+    FilePortal filePortal; // the system's file picker
+    engine.rootContext()->setContextProperty(QStringLiteral("filePortal"), &filePortal);
     engine.rootContext()->setContextProperty(QStringLiteral("deviceRemote"), &deviceRemote);
     engine.rootContext()->setContextProperty(QStringLiteral("converter"), &converter);
     engine.rootContext()->setContextProperty(QStringLiteral("bulkMatcher"), &bulkMatcher);
     engine.rootContext()->setContextProperty(QStringLiteral("artistPictures"), &artistPictures);
     if (!parser.isSet(shotOpt))
-        QTimer::singleShot(8000, &updates, &UpdateChecker::checkIfDue); // not while starting
+        QTimer::singleShot(3000, &updates, &UpdateChecker::checkAtStart); // (once the window is there)
     engine.rootContext()->setContextProperty(QStringLiteral("coverFetcher"), &coverFetcher);
     engine.rootContext()->setContextProperty(QStringLiteral("equalizer"), &equalizer);
     engine.rootContext()->setContextProperty(QStringLiteral("shortcuts"), &shortcuts);

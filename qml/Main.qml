@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import QtQuick.Dialogs
 
 ApplicationWindow {
     id: win
@@ -54,14 +53,14 @@ ApplicationWindow {
         if (l) l.clearSelection()
     }
     // the phone's sidebar is (coming) over the page: what is behind it must not react to a finger
-    readonly property bool sidebarOpen: drawer.visible
+    readonly property bool sidebarOpen: drawer.item !== null && drawer.item.visible
     function notify(text) { toast.show(text, "", null, 2000) }   // a quick confirmation
     onSectionChanged: endSelection()
     onStackChanged: endSelection()
     function goBackOnePhoneStep() {
         // what the system's Back button does; false when there is nothing left to go back to
         if (selecting) endSelection()
-        else if (drawer.opened) drawer.close()
+        else if (drawer.item && drawer.item.opened) drawer.item.close()
         else if (fullOpen) fullOpen = false
         else if (searchOpen) { search.text = ""; searchOpen = false }
         else if (inDetail) back()
@@ -128,6 +127,22 @@ ApplicationWindow {
         }
     }
 
+    // A window that is built when it is first needed, not at every start: lazy.get().open()
+    component Lazy: Loader {
+        active: false
+        function get() {
+            active = true
+            return item
+        }
+    }
+    // The same for a page: when it is first shown. It stays from then on, with its scroll position.
+    component LazyPage: Loader {
+        readonly property bool shown: StackLayout.isCurrentItem
+        active: false
+        onShownChanged: if (shown) active = true
+        Component.onCompleted: if (shown) active = true
+    }
+
     readonly property bool noFolders: library.folders.length === 0
 
     // --- navigation ------------------------------------------------------------
@@ -164,7 +179,7 @@ ApplicationWindow {
     onMiniOpenChanged: {
         if (miniOpen) {
             fullOpen = false
-            mini.show()
+            mini.get().show()
             if (miniHidesMain)
                 win.hide()
         } else {
@@ -173,7 +188,7 @@ ApplicationWindow {
                 win.raise()
                 win.requestActivate()
             }
-            mini.hide() // after the big window is back, so the app never has no window
+            if (mini.item) mini.item.hide() // after the big window is back, so the app never has no window
         }
     }
     onQueueOpenChanged: if (queueOpen) lyricsOpen = false
@@ -186,14 +201,14 @@ ApplicationWindow {
     readonly property var dialog: appDialog
     readonly property var picker: playlistPicker
     readonly property var dnd: dragLayer
-    function editTags(ids) { tagEditor.edit(ids) }
-    function bulkTags(ids) { bulkTagsPopup.openFor(ids) }
-    function matchTags(ids) { matchPopup.openFor(ids, "") }
-    function compareWith(ids, releaseId) { matchPopup.openFor(ids, releaseId) } // straight to that release ("" = search)
-    function artistPicture(name, item) { artistPicturePopup.openFor(name, item) }
-    function shareYear(info, title) { sharePopup.openYear(info, title) }
-    function shareLyrics() { sharePopup.openLyrics() }
-    function sendMusic(ids, title) { sendPopup.openFor(ids, title) } // to a paired device
+    function editTags(ids) { tagEditor.get().edit(ids) }
+    function bulkTags(ids) { bulkTagsPopup.get().openFor(ids) }
+    function matchTags(ids) { matchPopup.get().openFor(ids, "") }
+    function compareWith(ids, releaseId) { matchPopup.get().openFor(ids, releaseId) } // straight to that release ("" = search)
+    function artistPicture(name, item) { artistPicturePopup.get().openFor(name, item) }
+    function shareYear(info, title) { sharePopup.get().openYear(info, title) }
+    function shareLyrics() { sharePopup.get().openLyrics() }
+    function sendMusic(ids, title) { sendPopup.get().openFor(ids, title) } // to a paired device
     function compareLibraries(deviceId) { goTo("compare"); libraryCompare.open(deviceId) } // what each lacks of the other
     // what a paired device plays, with its controls ("" = the last one used, or one in reach)
     property string deviceFrom: "home" // (Back goes there)
@@ -203,23 +218,23 @@ ApplicationWindow {
         goTo("device")
         deviceRemote.open(deviceId)
     }
-    function chooseMusicToSend(deviceId) { sendPopup.openChooser(deviceId) }
-    function renameFiles(ids) { renamePopup.openFor(ids) }
-    function convertSongs(ids, title) { convertPopup.openFor(ids, title) } // into smaller files
-    function openEqualizer() { equalizerPopup.openIt() }
-    function openOutputs(button) { outputPopup.openAt(button) } // where the sound goes
-    function openSpeed() { speedPopup.openIt() }
+    function chooseMusicToSend(deviceId) { sendPopup.get().openChooser(deviceId) }
+    function renameFiles(ids) { renamePopup.get().openFor(ids) }
+    function convertSongs(ids, title) { convertPopup.get().openFor(ids, title) } // into smaller files
+    function openEqualizer() { equalizerPopup.get().openIt() }
+    function openOutputs(button) { outputPopup.get().openAt(button) } // where the sound goes
+    function openSpeed() { speedPopup.get().openIt() }
     function measureLoudness(ids) { gainScanner.start(ids, false); goTo("settings") }
-    function openSearch() { globalSearch.openIt() }
-    function cleanDuplicates() { duplicatesPopup.openIt() }
+    function openSearch() { globalSearch.get().openIt() }
+    function cleanDuplicates() { duplicatesPopup.get().openIt() }
     function saveLyrics() {
         const what = lyrics.saveFormat === "lyricsfile" ? qsTr("Lyrics saved next to the song (Lyricsfile)") : qsTr("Lyrics saved next to the song (.lrc)")
         const why = lyrics.saveToFile()
         if (why.length > 0) toast.showError(why, "", null)
         else notify(what)
     }
-    function editLyrics() { lyricsEditor.openIt() }
-    function editRoman(line) { romanEditor.openFor(line) } // fix how a line is spelled in Latin letters
+    function editLyrics() { lyricsEditor.get().openIt() }
+    function editRoman(line) { romanEditor.get().openFor(line) } // fix how a line is spelled in Latin letters
     // the song's own lyrics -> LRCLIB (asks first: it is public and cannot be taken back from here)
     function publishLyrics() {
         const p = lyrics.publishPreview()
@@ -303,8 +318,8 @@ ApplicationWindow {
                 showPlaylist(id)
         })
     }
-    function newSmart() { smartEditor.openNew() }
-    function editSmart(id) { smartEditor.openFor(id) }
+    function newSmart() { smartEditor.get().openNew() }
+    function editSmart(id) { smartEditor.get().openFor(id) }
     function deleteSmart(id, name) {
         appDialog.confirm(qsTr("Delete “%1”?").arg(name), qsTr("The songs stay in your library."),
                           qsTr("Delete"), true, () => library.deleteSmartPlaylist(id))
@@ -406,33 +421,34 @@ ApplicationWindow {
         }
     }
 
-    FolderDialog {
+    FilePicker {
         id: folderDialog
+        kind: "folder"
         title: qsTr("Add a music folder")
-        onAccepted: library.addFolder(selectedFolder)
+        onAccepted: library.addFolder(selected)
     }
 
-    FileDialog {
+    FilePicker {
         id: m3uOpenDialog
         title: qsTr("Import a playlist")
         nameFilters: [qsTr("Playlists (*.m3u *.m3u8)"), qsTr("All files (*)")]
-        onAccepted: win.importPlaylistFile(selectedFile.toString())
+        onAccepted: win.importPlaylistFile(selected.toString())
     }
-    FileDialog {
+    FilePicker {
         id: m3uSaveDialog
+        kind: "save"
         title: qsTr("Export playlist")
-        fileMode: FileDialog.SaveFile
         defaultSuffix: "m3u8"
         nameFilters: [qsTr("Playlists (*.m3u8)")]
-        onAccepted: win.exportPlaylistFile(win.exportingId, selectedFile.toString())
+        onAccepted: win.exportPlaylistFile(win.exportingId, selected.toString())
     }
-    FileDialog {
+    FilePicker {
         id: artistPictureDialog
         property string artist
         title: qsTr("Choose a picture of %1").arg(artist)
         nameFilters: [qsTr("Images (*.jpg *.jpeg *.png *.webp *.bmp)")]
         onAccepted: {
-            const why = artistPictures.choose(artist, selectedFile.toString())
+            const why = artistPictures.choose(artist, selected.toString())
             if (why.length > 0) toast.showError(why, "", null)
         }
     }
@@ -440,19 +456,19 @@ ApplicationWindow {
         target: artistPictures
         function onLooked(artist, found, message) { if (!found) toast.show(message, "", null) }
     }
-    FileDialog {
+    FilePicker {
         id: backupSaveDialog
+        kind: "save"
         title: qsTr("Back up your data")
-        fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
         nameFilters: [qsTr("Kaiku backup (*.json)")]
-        onAccepted: win.backupFile(selectedFile.toString())
+        onAccepted: win.backupFile(selected.toString())
     }
-    FileDialog {
+    FilePicker {
         id: backupOpenDialog
         title: qsTr("Restore a backup")
         nameFilters: [qsTr("Kaiku backup (*.json)"), qsTr("All files (*)")]
-        onAccepted: win.restoreFile(selectedFile.toString())
+        onAccepted: win.restoreFile(selected.toString())
     }
 
     AppDialog {
@@ -467,95 +483,131 @@ ApplicationWindow {
         id: playlistPicker
         app: win
     }
-    SmartEditor {
+    Lazy {
         id: smartEditor
-        objectName: "smartEditor"
-        app: win
-    }
-    DownloadOptions {
-        id: downloadOptions
-        objectName: "downloadOptions"
-    }
-    TagEditor {
-        id: tagEditor
-        app: win
-    }
-    BulkTagsPopup {
-        id: bulkTagsPopup
-        objectName: "bulkTagsPopup"
-        app: win
-    }
-    ArtistPicturePopup {
-        id: artistPicturePopup
-        objectName: "artistPicturePopup"
-        app: win
-        onChooseRequested: (name) => {
-            artistPictureDialog.artist = name
-            artistPictureDialog.open()
+        sourceComponent: SmartEditor {
+            objectName: "smartEditor"
+            app: win
         }
     }
-    SharePopup {
+    Lazy {
+        id: downloadOptions
+        sourceComponent: DownloadOptions {
+            objectName: "downloadOptions"
+        }
+    }
+    Lazy {
+        id: tagEditor
+        sourceComponent: TagEditor {
+            app: win
+        }
+    }
+    Lazy {
+        id: bulkTagsPopup
+        sourceComponent: BulkTagsPopup {
+            objectName: "bulkTagsPopup"
+            app: win
+        }
+    }
+    Lazy {
+        id: artistPicturePopup
+        sourceComponent: ArtistPicturePopup {
+            objectName: "artistPicturePopup"
+            app: win
+            onChooseRequested: (name) => {
+                artistPictureDialog.artist = name
+                artistPictureDialog.open()
+            }
+        }
+    }
+    Lazy {
         id: sharePopup
-        objectName: "sharePopup"
-        app: win
+        sourceComponent: SharePopup {
+            objectName: "sharePopup"
+            app: win
+        }
     }
-    SendPopup {
+    Lazy {
         id: sendPopup
-        objectName: "sendPopup"
-        app: win
+        sourceComponent: SendPopup {
+            objectName: "sendPopup"
+            app: win
+        }
     }
-    MatchPopup {
+    Lazy {
         id: matchPopup
-        objectName: "matchPopup"
-        app: win
+        sourceComponent: MatchPopup {
+            objectName: "matchPopup"
+            app: win
+        }
     }
-    ConvertPopup {
+    Lazy {
         id: convertPopup
-        objectName: "convertPopup"
-        app: win
+        sourceComponent: ConvertPopup {
+            objectName: "convertPopup"
+            app: win
+        }
     }
-    RenamePopup {
+    Lazy {
         id: renamePopup
-        objectName: "renamePopup"
-        app: win
+        sourceComponent: RenamePopup {
+            objectName: "renamePopup"
+            app: win
+        }
     }
-    MiniPlayer {
+    Lazy {
         id: mini
-        objectName: "miniPlayer"
-        visible: false
-        onExpandRequested: win.miniOpen = false
+        sourceComponent: MiniPlayer {
+            objectName: "miniPlayer"
+            visible: false
+            onExpandRequested: win.miniOpen = false
+        }
     }
-    SpeedPopup {
+    Lazy {
         id: speedPopup
-        objectName: "speedPopup"
+        sourceComponent: SpeedPopup {
+            objectName: "speedPopup"
+        }
     }
-    OutputPopup {
+    Lazy {
         id: outputPopup
-        objectName: "outputPopup"
+        sourceComponent: OutputPopup {
+            objectName: "outputPopup"
+        }
     }
-    EqualizerPopup {
+    Lazy {
         id: equalizerPopup
-        objectName: "equalizerPopup"
+        sourceComponent: EqualizerPopup {
+            objectName: "equalizerPopup"
+        }
     }
-    RomanEditor {
+    Lazy {
         id: romanEditor
-        objectName: "romanEditor"
-        app: win
+        sourceComponent: RomanEditor {
+            objectName: "romanEditor"
+            app: win
+        }
     }
-    LyricsEditor {
+    Lazy {
         id: lyricsEditor
-        objectName: "lyricsEditor"
-        app: win
+        sourceComponent: LyricsEditor {
+            objectName: "lyricsEditor"
+            app: win
+        }
     }
-    DuplicatesPopup {
+    Lazy {
         id: duplicatesPopup
-        objectName: "duplicatesPopup"
-        app: win
+        sourceComponent: DuplicatesPopup {
+            objectName: "duplicatesPopup"
+            app: win
+        }
     }
-    GlobalSearch {
+    Lazy {
         id: globalSearch
-        objectName: "globalSearch"
-        app: win
+        sourceComponent: GlobalSearch {
+            objectName: "globalSearch"
+            app: win
+        }
     }
 
     // The accent colours follow the playing cover (Settings > Appearance); the surfaces stay Tokyo Night.
@@ -565,27 +617,31 @@ ApplicationWindow {
     Binding { target: Theme; property: "coverTertiary"; value: coverTheme.tertiary }
 
     // The phone's sidebar: slides in from the left edge (swipe, or the menu button).
-    Drawer {
+    Loader {
         id: drawer
-        objectName: "drawer"
-        edge: Qt.LeftEdge
-        width: Math.min(300, win.width * 0.84)
-        height: win.height
-        padding: 0
-        topPadding: win.rawSafeTop
-        bottomPadding: win.rawSafeBottom
-        leftPadding: win.rawSafeLeft
-        modal: true
-        interactive: win.compact && !win.fullOpen
-        dragMargin: 0   // no swipe from the edge (the system uses it for Back); the menu button opens it
-        background: null
-        Sidebar {
-            anchors.fill: parent
-            radius: 0
-            namePrefix: "drawer_"
-            collapsible: false
-            section: win.inDetail ? "" : win.section
-            onNavigate: (name) => { drawer.close(); win.goTo(name) }
+        active: win.compact
+        sourceComponent: Drawer {
+            id: drawerItem
+            objectName: "drawer"
+            edge: Qt.LeftEdge
+            width: Math.min(300, win.width * 0.84)
+            height: win.height
+            padding: 0
+            topPadding: win.rawSafeTop
+            bottomPadding: win.rawSafeBottom
+            leftPadding: win.rawSafeLeft
+            modal: true
+            interactive: win.compact && !win.fullOpen
+            dragMargin: 0   // no swipe from the edge (the system uses it for Back); the menu button opens it
+            background: null
+            Sidebar {
+                anchors.fill: parent
+                radius: 0
+                namePrefix: "drawer_"
+                collapsible: false
+                section: win.inDetail ? "" : win.section
+                onNavigate: (name) => { drawerItem.close(); win.goTo(name) }
+            }
         }
     }
 
@@ -639,7 +695,7 @@ ApplicationWindow {
                 visible: win.compact && !win.inDetail && !win.searchOpen
                 icon: "menu"
                 iconColor: Theme.text
-                onClicked: drawer.open()
+                onClicked: drawer.item.open()
             }
             IconButton {
                 objectName: "backButton"
@@ -683,7 +739,7 @@ ApplicationWindow {
                 icon: "tune"
                 text: win.compact ? "" : qsTr("Options")
                 filled: false
-                onClicked: downloadOptions.openAt(downloadOptionsButton)
+                onClicked: downloadOptions.get().openAt(downloadOptionsButton)
             }
 
             PillButton {
@@ -797,7 +853,7 @@ ApplicationWindow {
         }
 
         // --- pages -----------------------------------------------------------
-        // All pages stay alive, so each keeps its scroll position.
+        // Pages stay alive once they are built, so each keeps its scroll position.
         StackLayout {
             id: pages
             anchors {
@@ -832,60 +888,71 @@ ApplicationWindow {
                 id: favoritesPage
                 app: win
             }
-            StatsPage {
-                id: statsPage
-                objectName: "statsPage"
-                app: win
+            LazyPage {
+                sourceComponent: StatsPage {
+                    objectName: "statsPage"
+                    app: win
+                }
             }
-            TopListPage {
-                id: topListPage
-                objectName: "topListPage"
-                app: win
-                kind: win.route.type === "top" ? String(win.route.key) : "songs"
+            LazyPage {
+                sourceComponent: TopListPage {
+                    objectName: "topListPage"
+                    app: win
+                    kind: win.route.type === "top" ? String(win.route.key) : "songs"
+                }
             }
             HomePage {
                 id: homePage
                 objectName: "homePage"
                 app: win
             }
-            DownloadsPage {
-                id: downloadsPage
-                objectName: "downloadsPage"
-                app: win
+            LazyPage {
+                sourceComponent: DownloadsPage {
+                    objectName: "downloadsPage"
+                    app: win
+                }
             }
-            SettingsPage {
-                id: settingsPage
-                objectName: "settingsPage"
-                app: win
+            LazyPage {
+                sourceComponent: SettingsPage {
+                    objectName: "settingsPage"
+                    app: win
+                }
             }
-            HealthPage {
-                id: healthPage
-                objectName: "healthPage"
-                app: win
+            LazyPage {
+                sourceComponent: HealthPage {
+                    objectName: "healthPage"
+                    app: win
+                }
             }
-            ShortcutsPage {
-                id: shortcutsPage
-                objectName: "shortcutsPage"
-                app: win
+            LazyPage {
+                sourceComponent: ShortcutsPage {
+                    objectName: "shortcutsPage"
+                    app: win
+                }
             }
-            YearPage {
-                id: yearPage
-                objectName: "yearPage"
-                app: win
+            LazyPage {
+                sourceComponent: YearPage {
+                    objectName: "yearPage"
+                    app: win
+                }
             }
-            MatchPage {
-                id: matchPage
-                objectName: "matchPage"
-                app: win
+            LazyPage {
+                sourceComponent: MatchPage {
+                    objectName: "matchPage"
+                    app: win
+                }
             }
-            ComparePage {
-                id: comparePage
-                objectName: "comparePage"
-                app: win
+            LazyPage {
+                sourceComponent: ComparePage {
+                    objectName: "comparePage"
+                    app: win
+                }
             }
-            DevicePage {
-                objectName: "devicePage"
-                app: win
+            LazyPage {
+                sourceComponent: DevicePage {
+                    objectName: "devicePage"
+                    app: win
+                }
             }
         }
     }
@@ -1066,7 +1133,7 @@ ApplicationWindow {
             if (!sending) toast.show(songs === 1 ? qsTr("Receiving a song from %1").arg(name) : qsTr("Receiving %1 songs from %2").arg(songs).arg(name), "", null)
         }
         function onTransferFinished(name, sending, ok, message) {
-            sendPopup.close() // (messages show behind an open window)
+            if (sendPopup.item) sendPopup.item.close() // (messages show behind an open window)
             if (ok) toast.show((sending ? qsTr("Sent to %1").arg(name) : qsTr("Received from %1").arg(name)) + ": " + message, "", null)
             else toast.showError(message, "", null)
         }
@@ -1075,12 +1142,20 @@ ApplicationWindow {
         target: deviceRemote
         function onMoved(message) { toast.show(message, "", null) }
         function onFailed(message) { toast.showError(message, "", null) }
+        function onPlayed(id, message) {
+            if (win.section === "device") toast.show(message, "", null)
+            else toast.show(message, qsTr("Controls"), () => win.openDevice(id))
+        }
+        function onNotThere(id, trackId, title) {
+            const d = deviceSync.devices.find(x => x.id === id)
+            toast.showError(qsTr("“%1” is not on %2").arg(title).arg(d ? d.name : ""), qsTr("Send it"), () => win.sendMusic([trackId], title))
+        }
         function onArrived(from, message) { toast.show(qsTr("Music from %1").arg(from) + message, "", null) }
     }
     Connections {
         target: converter
         function onFinished(message, ok) {
-            convertPopup.close()
+            if (convertPopup.item) convertPopup.item.close()
             if (ok) toast.show(message, "", null)
             else toast.showError(message, "", null)
         }

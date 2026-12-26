@@ -19,6 +19,7 @@ Item {
             linkField.text = ""
     }
     onVisibleChanged: if (visible) downloader.check()
+    Component.onCompleted: if (visible) downloader.check()
 
     ColumnLayout {
         anchors.fill: parent

@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
-import QtQuick.Dialogs
 
 // Converts songs into smaller files (converter = Converter): as copies in another folder, or in place of the originals.
 // Shows how far it is while it runs; closing the window does not stop it.
@@ -63,11 +62,12 @@ Popup {
     }
     onClosed: if (!busy) ids = []
 
-    FolderDialog {
+    FilePicker {
         id: folderDialog
+        kind: "folder"
         title: qsTr("Choose where the copies go")
-        currentFolder: "file://" + encodeURI(converter.folder)
-        onAccepted: converter.setFolderUrl(selectedFolder)
+        folder: "file://" + encodeURI(converter.folder)
+        onAccepted: converter.setFolderUrl(selected)
     }
 
     contentItem: Item {

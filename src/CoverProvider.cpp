@@ -2,7 +2,9 @@
 
 #include "TagReader.h"
 
+#include <QBuffer>
 #include <QCache>
+#include <QFile>
 #include <QHash>
 #include <QImageReader>
 #include <QMutex>
@@ -35,16 +37,36 @@ QMutex g_cacheLock;
 // Scaled images, keyed by track + size + corner radius.
 QCache<QString, QImage> g_cache(48 * 1024); // cost is in KiB -> ~48 MiB
 
-QImage loadCover(const Entry &e)
+// JPEG can be decoded at 1/2, 1/4 or 1/8 of its size, which is several times quicker and takes a fraction of the memory:
+// so ask for the smallest of those that is still half as large again as `side` (the smooth scaling after it does the rest).
+QImage readScaled(QIODevice *device, int side)
+{
+    QImageReader reader(device);
+    const QSize size = reader.size();
+    if (side > 0 && size.isValid() && reader.format() == "jpeg") {
+        int by = 1;
+        while (by < 8 && std::min(size.width(), size.height()) / (by * 2) * 2 >= side * 3)
+            by *= 2;
+        if (by > 1)
+            reader.setScaledSize(QSize((size.width() + by - 1) / by, (size.height() + by - 1) / by));
+    }
+    return reader.read();
+}
+
+// side: how large it is going to be shown (0 = as it is)
+QImage loadCover(const Entry &e, int side)
 {
     QImage img;
-    const QByteArray data = TagReader::embeddedCover(e.path);
-    if (!data.isEmpty())
-        img.loadFromData(data);
+    QByteArray data = TagReader::embeddedCover(e.path);
+    if (!data.isEmpty()) {
+        QBuffer buffer(&data);
+        buffer.open(QIODevice::ReadOnly);
+        img = readScaled(&buffer, side);
+    }
     if (img.isNull()) {
-        const QString folder = TagReader::folderCover(e.path);
-        if (!folder.isEmpty())
-            img.load(folder);
+        QFile f(TagReader::folderCover(e.path));
+        if (!f.fileName().isEmpty() && f.open(QIODevice::ReadOnly))
+            img = readScaled(&f, side);
     }
     return img;
 }
@@ -234,7 +256,8 @@ QImage CoverProvider::requestImage(const QString &id, QSize *size, const QSize &
         if (img.height() > img.width())
             img = img.copy(0, int((img.height() - img.width()) * 0.2), img.width(), img.width());
     } else {
-        img = loadCover(entry);
+        // (wide pictures are cut to a square: the shorter side is what counts)
+        img = loadCover(entry, blur ? 96 : requestedSize.isValid() ? std::max(requestedSize.width(), requestedSize.height()) : 0);
     }
     if (img.isNull())
         return {};

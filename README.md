@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.jpg" width="900" alt="Kaiku home page with the lyrics panel">
+  <img src="docs/screenshots/home.jpg" width="900" alt="Kaiku home page">
 </p>
 
 <table align="center">
@@ -107,7 +107,9 @@ on your phone.
   several styles (Bars, Mirror, Segments, Caps, Wave, Mountains) and colour presets.
 - The seek bar in the full-screen player shows the waveform of the song.
 - Accent colours can follow the cover of the playing song.
-- A notice when there is a new version (asks GitHub once a day; can be switched off).
+- A notice when there is a new version: checked automatically (at every start, and once a day while Kaiku stays open) or only
+  when you press **Check now** (Settings → Updates).
+- Files and folders are chosen with the desktop's own file picker (through `xdg-desktop-portal`; without one, Qt's dialog).
 - Mini player, a collapsible sidebar and a Home page with a featured album, continue listening and recently added.
 
 ### Desktop integration
@@ -316,7 +318,8 @@ with its album.
 **Playing on the other device.** The devices button (player bar on the computer; home page and full-screen player on the
 phone) shows what a paired device plays, with its controls and its queue. **Continue on this device** brings the music here:
 the same queue, song and position, and the other device pauses. **Move this device's music there** does the opposite. Songs
-that the other device does not have are left out. Kaiku has to be running on both. **Control from other devices** in
+that the other device does not have are left out. Kaiku has to be running on both. **Play on …** and **Queue on …** in the menu of
+a song, an album or a playlist start or queue it on the paired device, if the files are there too. **Control from other devices** in
 Settings → Sync turns this off for the device you set it on.
 
 If the devices do not find each other:
@@ -390,6 +393,7 @@ Kaiku works offline. It only goes online for these features, and only sends what
 - **Discord**: talks to your local Discord client, only if you turn it on.
 - **Artist pictures**: off by default. Sends the artist's name to MusicBrainz, then follows its links to Wikidata, Wikimedia
   Commons and, with a key, fanart.tv.
+- **New versions**: asks GitHub for the latest release at every start, unless it is set to manual.
 - **Sync**: talks only to devices in your own network, only if you turn it on. What it sends to a paired device is
   encrypted; the device's name and address are visible to others in the network.
 

@@ -174,7 +174,7 @@ ListView {
         onMenuRequested: (x, y) => list.app.trackMenu.openFor({
             kind: list.kind, trackId: trackId, row: index,
             playlistId: list.playlistId, count: list.count,
-            title: title, subtitle: artist
+            title: title, subtitle: artist, rows: list.model
         }, row, x, y)
     }
 
