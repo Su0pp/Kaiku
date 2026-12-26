@@ -11,7 +11,13 @@ MediaControls::MediaControls(Player *player, MediaSink *sink, QObject *parent)
     m_timer.setSingleShot(true);
     m_timer.setInterval(30);
     connect(&m_timer, &QTimer::timeout, this, &MediaControls::publishNow);
-    connect(player, &Player::stateChanged, this, &MediaControls::schedule);
+    connect(player, &Player::stateChanged, this, [this] {
+        // Something plays again. (Not looked up in publishNow(): a pause takes a moment, and the song that is just being
+        // stopped would count as playing.)
+        if (m_player->playing())
+            m_dismissed = false;
+        schedule();
+    });
     connect(player, &Player::currentChanged, this, &MediaControls::schedule);
     connect(player, &Player::durationChanged, this, &MediaControls::schedule);
     connect(player, &Player::speedChanged, this, &MediaControls::schedule);
@@ -47,14 +53,18 @@ MediaState MediaControls::state() const
 
 void MediaControls::publishNow()
 {
-    if (m_dismissed && m_player->playing())
-        m_dismissed = false; // something plays again
     if (m_player->hasCurrent() && m_coverFor != m_player->currentId()) {
         // (the cover file is written once per image, so a whole album shares one)
         m_coverFor = m_player->currentId();
         m_coverPath = QUrl(CoverCache::artUrl(m_player->currentTrack())).toLocalFile();
     }
     m_sink->publish(state());
+}
+
+void MediaControls::dismiss()
+{
+    m_dismissed = true;
+    schedule();
 }
 
 void MediaControls::immediate(int action)
@@ -87,9 +97,8 @@ void MediaControls::handleAction(int action, qint64 arg)
         break;
     case Stop:
         // the notification was dismissed or the app was swiped away: stop, and show nothing
-        m_dismissed = true;
         m_player->pause();
-        schedule();
+        dismiss();
         break;
     case SeekTo:
         m_player->seek(arg);

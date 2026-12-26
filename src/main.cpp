@@ -248,6 +248,7 @@ int main(int argc, char *argv[])
     AndroidMediaSink mediaSink;
     MediaControls mediaControls(&player, &mediaSink);
     AndroidMediaSink::registerNatives(&mediaControls);
+    QObject::connect(&deviceRemote, &DeviceRemote::left, &mediaControls, &MediaControls::dismiss);
     {   // "resume when the headphones are connected again" is decided in the media service (Java)
         const auto pushResume = [&appSettings] {
             QJniObject::callStaticMethod<void>("org/kaiku/MediaBridge", "setResumeOnConnect", "(Z)V",

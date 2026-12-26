@@ -314,8 +314,10 @@ void DeviceRemote::heard(const QJsonObject &o)
         else if (!no.isEmpty())
             emit failed(tr("None of these songs are on %1").arg(name));
         else {
-            if (!added)
+            if (!added) {
                 m_player->pause(); // (not both at once)
+                emit left();
+            }
             emit played(id, (added ? tr("Added to the queue on %1") : tr("Playing on %1")).arg(name) + leftOut(m, true, QString(), name));
         }
     } else if (w == QLatin1String("given") && m_moving == QLatin1String("give")) {
@@ -325,6 +327,8 @@ void DeviceRemote::heard(const QJsonObject &o)
         endMove();
         Match m;
         m.missing = clampedIndex(o.value(QStringLiteral("missing")));
+        if (no.isEmpty())
+            emit left();
         if (no.isEmpty())
             emit moved(tr("Playing on %1").arg(deviceName()) + leftOut(m, o.value(QStringLiteral("same")).toBool(), m_songThere, deviceName()));
         else
@@ -571,6 +575,7 @@ void DeviceRemote::visitorSaid(int visitor, const QJsonObject &o)
                              {QStringLiteral("repeat"), m_player->repeatMode()}};
         m_player->pause();
         m_sync->tellVisitor(visitor, message("held", at));
+        emit left();
     } else if (w == QLatin1String("play") || w == QLatin1String("add")) {
         const Match m = match(o);
         const int index = clampedIndex(o.value(QStringLiteral("index")));

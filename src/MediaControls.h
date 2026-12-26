@@ -47,6 +47,8 @@ public:
     void immediate(int action);
 
 public slots:
+    // Shows nothing until something plays here again: the music has gone on on another device.
+    void dismiss();
     // A button of the system's controls. `arg` is the position for SeekTo, in ms.
     void handleAction(int action, qint64 arg = 0);
 
@@ -57,7 +59,7 @@ private:
     Player *m_player;
     MediaSink *m_sink;
     QTimer m_timer;           // several changes at once (a new song: track, duration, state) make one update
-    bool m_dismissed = false; // Stop: show nothing until something plays again
+    bool m_dismissed = false; // Stop, dismiss(): show nothing until something plays again
     qint64 m_coverFor = 0;
     QString m_coverPath;
 };

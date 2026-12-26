@@ -2,6 +2,7 @@
 // other over the loopback network. Needs the generated library (KAIKU_TEST_LIBRARY, see tst_core.cpp).
 
 #include "DeviceRemote.h"
+#include "MediaControls.h"
 #include "Player.h"
 #include "Library.h"
 #include "LibraryModels.h"
@@ -1406,12 +1407,23 @@ private slots:
         pcPlayer.seek(200000);
         QTRY_VERIFY(pcPlayer.exactPosition() > 199000);
 
+        // what the phone's notification shows: its own song while it has one, nothing once the music has moved on
+        struct Recorder : MediaSink {
+            MediaState last;
+            void publish(const MediaState &s) override { last = s; }
+        } banner, pcBanner;
+        MediaControls controls(&phonePlayer, &banner), pcControls(&pcPlayer, &pcBanner);
+        connect(&phone, &DeviceRemote::left, &controls, &MediaControls::dismiss);
+        connect(&pc, &DeviceRemote::left, &pcControls, &MediaControls::dismiss);
+        QTRY_VERIFY(pcBanner.last.active);
+
         // over to the phone
         QSignalSpy moved(&phone, &DeviceRemote::moved), failed(&phone, &DeviceRemote::failed);
         phone.continueHere();
         QTRY_COMPARE(moved.count(), 1);
         QVERIFY2(moved.first().first().toString().contains(QStringLiteral("1 song is not on this device")), qPrintable(moved.first().first().toString()));
         QTRY_VERIFY(pcPlayer.paused() && phonePlayer.playing());
+        QTRY_VERIFY(banner.last.active && banner.last.playing && !pcBanner.last.active);
         QCOMPARE(phonePlayer.title(), QStringLiteral("The long one"));
         QCOMPARE(phonePlayer.queueLength(), int(queue.size()) - 1);
         QCOMPARE(phonePlayer.queuePosition(), 0);
@@ -1429,6 +1441,9 @@ private slots:
         QCOMPARE(arrived.count(), 1);
         QCOMPARE(arrived.first().first().toString(), QStringLiteral("My phone"));
         QTRY_VERIFY(phonePlayer.paused() && pcPlayer.playing());
+        QTRY_VERIFY(!banner.last.active && pcBanner.last.active);
+        QTest::qWait(300);
+        QVERIFY(!banner.last.active); // (nor does it come back)
         QTRY_VERIFY(pcPlayer.exactPosition() > 49900);
         QVERIFY(pcPlayer.exactPosition() < 65000);
         QCOMPARE(pcPlayer.queueLength(), int(queue.size()) - 1);
@@ -1469,10 +1484,12 @@ private slots:
         const qint64 hereLong = idOf(*p.b, QStringLiteral("The long one"));
         QSignalSpy played(&phone, &DeviceRemote::played), notThere(&phone, &DeviceRemote::notThere);
         phonePlayer.play();
+        QTRY_VERIFY(banner.last.active && banner.last.playing); // played here again: shown again
         pcPlayer.setShuffle(false);
         phone.playThere(pcId, ids, int(ids.indexOf(hereLong)), false, true);
         QTRY_COMPARE(played.count(), 1);
         QTRY_VERIFY(phonePlayer.paused() && pcPlayer.playing());
+        QTRY_VERIFY(!banner.last.active);
         QCOMPARE(pcPlayer.title(), QStringLiteral("The long one"));
         QCOMPARE(pcPlayer.queueLength(), int(ids.size()));
         QVERIFY(phone.deviceId().isEmpty()); // hung up again

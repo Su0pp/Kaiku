@@ -90,6 +90,7 @@ signals:
     void queueChanged();
     void moved(const QString &message);      // the music goes on on the other device
     void failed(const QString &message);
+    void left(); // the music of this device plays on the other one now, whoever moved it: what is paused here is only left over
     void played(const QString &deviceId, const QString &message);
     // the song that was picked is not on the other device
     void notThere(const QString &deviceId, qint64 trackId, const QString &title);
