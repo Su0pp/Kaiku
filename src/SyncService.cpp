@@ -35,6 +35,7 @@ constexpr int kSettleMs = 8000;          // after the last change here, before t
 constexpr int kCodeMs = 10 * 60000;
 constexpr int kCodeTries = 5;
 constexpr int kSilenceMs = 20000;        // a connection that says nothing for this long is dropped
+constexpr int kRemotePingMs = 6000;       // (a remote control may be quiet for long)
 constexpr quint32 kMaxGreeting = 4096;   // before the other side has shown that it has the key
 constexpr quint32 kMaxFrame = 64 * 1024 * 1024;
 
@@ -176,6 +177,17 @@ public:
     // Does the music go from here to there?
     bool sends() const { return (m_mode == QLatin1String("send")) == m_outgoing; }
 
+    bool remote() const { return m_mode == QLatin1String("remote"); }
+
+    // Mode "remote": whatever DeviceRemote has to say.
+    void tell(const QJsonObject &message)
+    {
+        if (!m_over && m_trusted)
+            say(message, "m");
+    }
+    // Hung up on this side.
+    void hangUp() { end(End::Failed, QString()); }
+
     // Stopped by hand on this side.
     void stopTransfer()
     {
@@ -191,6 +203,7 @@ public:
     bool m_asked = false;
     bool m_outgoing;
     bool m_greeted = false; // the other side has answered
+    int m_visitor = 0;      // mode "remote", incoming: its number, once it has shown the key
     End m_result = End::Failed;
 
 private:
@@ -279,6 +292,8 @@ private:
                 sending(o);
             else if (m_mode == QLatin1String("compare"))
                 comparing(o);
+            else if (remote())
+                controlling(o);
             else
                 syncing(o);
         } else {
@@ -302,6 +317,8 @@ private:
             fail(SyncService::tr("That is not the code the other device shows"));
         else if (why == QLatin1String("unknown") || why == QLatin1String("key"))
             fail(SyncService::tr("The other device is not paired with this one any more. Forget it here and pair again"));
+        else if (why == QLatin1String("off"))
+            fail(SyncService::tr("Control from other devices is turned off there (Settings, Sync)"));
         else if (why == QLatin1String("version"))
             fail(SyncService::tr("One of the two devices has an older Kaiku that syncs differently. Update it"));
         else
@@ -338,9 +355,12 @@ private:
                 no = m_s->m_code.isEmpty() ? "nocode" : nullptr;
             else
                 no = m_s->peer(id) ? nullptr : "unknown";
-            if (!no && m_mode != QLatin1String("pair") && m_s->m_library->scanning())
+            // (a remote control stays connected for as long as it is used: beside everything else, not instead of it)
+            if (!no && remote() && !m_s->m_remoteAllowed)
+                no = "off";
+            if (!no && !remote() && m_mode != QLatin1String("pair") && m_s->m_library->scanning())
                 no = "busy";
-            if (!no && m_s->m_session) {
+            if (!no && !remote() && m_s->m_session) {
                 // both called at once: the call of the device with the smaller id goes on
                 SyncSession *other = m_s->m_session;
                 if (other->m_outgoing && !other->m_trusted && other->m_peerId == id && id < m_s->m_id)
@@ -353,8 +373,10 @@ private:
                 end(End::Retry, QString());
                 return;
             }
-            m_s->m_session = this;
-            emit m_s->changed();
+            if (!remote()) {
+                m_s->m_session = this;
+                emit m_s->changed();
+            }
             m_greetings = payload;
             greet();
         }
@@ -484,6 +506,31 @@ private:
         for (const QJsonValue &n : v.toArray())
             out.append(qint64(n.toDouble()));
         return out;
+    }
+
+    // ---- the remote control ------------------------------------------------
+
+    void controlling(const QJsonObject &o)
+    {
+        const QString t = o.value(QStringLiteral("t")).toString();
+        if (t == QLatin1String("hi") && !m_ping.isActive()) {
+            if (!m_outgoing)
+                say({}, "hi");
+            connect(&m_ping, &QTimer::timeout, this, [this] { say({}, "ping"); });
+            m_ping.start(kRemotePingMs);
+            if (m_outgoing) {
+                emit m_s->remoteOpened();
+            } else {
+                m_visitor = ++m_s->m_lastVisitor;
+                m_s->m_visitors.insert(m_visitor, this);
+                emit m_s->visitorCame(m_visitor, m_peerName);
+            }
+        } else if (t == QLatin1String("m")) {
+            if (m_outgoing)
+                emit m_s->remoteHeard(o);
+            else if (m_visitor)
+                emit m_s->visitorHeard(m_visitor, o);
+        }
     }
 
     // ---- comparing ---------------------------------------------------------
@@ -635,6 +682,7 @@ private:
         m_result = how;
         m_message = message;
         m_silence.stop();
+        m_ping.stop();
         m_socket->disconnect(this);
         m_socket->disconnectFromHost(); // sends what is still waiting first
         m_s->finished(this);
@@ -643,7 +691,7 @@ private:
 
     SyncService *m_s;
     QTcpSocket *m_socket;
-    QTimer m_silence;
+    QTimer m_silence, m_ping;
     QByteArray m_greetings, m_longTerm;
     SyncChannel m_channel;
     bool m_trusted = false; // something sealed with the right key has arrived
@@ -720,6 +768,7 @@ void SyncService::load()
         m_name = defaultName();
     m_enabled = o.value(QStringLiteral("enabled")).toBool();
     m_musicFolder = o.value(QStringLiteral("musicFolder")).toString();
+    m_remoteAllowed = o.value(QStringLiteral("remote")).toBool(true);
     for (const QJsonValue &v : o.value(QStringLiteral("devices")).toArray()) {
         const QJsonObject d = v.toObject();
         Peer p;
@@ -759,6 +808,7 @@ void SyncService::save() const
                                       {QStringLiteral("name"), m_name},
                                       {QStringLiteral("enabled"), m_enabled},
                                       {QStringLiteral("musicFolder"), m_musicFolder},
+                                      {QStringLiteral("remote"), m_remoteAllowed},
                                       {QStringLiteral("devices"), devices}})
                 .toJson());
     f.commit();
@@ -831,6 +881,8 @@ void SyncService::stop()
     m_transferTimer.stop();
     m_transfer.clear();
     emit transferChanged();
+    closeRemote();
+    dropVisitors(QString());
     const QObjectList all = children();
     for (QObject *o : all)
         if (auto *s = dynamic_cast<SyncSession *>(o))
@@ -933,6 +985,7 @@ void SyncService::send(const char *what, const QHostAddress &to, quint16 port)
                         {QStringLiteral("music"), true},
                         {QStringLiteral("compare"), true},
                         {QStringLiteral("convert"), true},
+                        {QStringLiteral("remote"), true},
                         {QStringLiteral("revision"), m_peers.isEmpty() ? QString() : revision()}};
     m_udp->writeDatagram(json(o), to, port);
 }
@@ -996,6 +1049,7 @@ void SyncService::readDatagrams()
         s.at = nowMs();
         s.music = o.value(QStringLiteral("music")).toBool();
         s.compare = o.value(QStringLiteral("compare")).toBool();
+        s.remote = o.value(QStringLiteral("remote")).toBool();
         s.convert = o.value(QStringLiteral("convert")).toBool();
         m_seen.insert(id, s);
         if (peer(id)) {
@@ -1044,6 +1098,15 @@ void SyncService::accept()
 
 void SyncService::finished(SyncSession *s)
 {
+    if (s->remote()) {
+        if (s == m_remote) {
+            m_remote = nullptr;
+            emit remoteClosed(s->m_message);
+        } else if (m_visitors.remove(s->m_visitor)) {
+            emit visitorLeft(s->m_visitor);
+        }
+        return;
+    }
     if (m_session == s)
         m_session = nullptr;
     const bool ok = s->m_result == SyncSession::End::Ok;
@@ -1190,6 +1253,9 @@ void SyncService::syncNow(const QString &deviceId)
 void SyncService::forget(const QString &deviceId)
 {
     m_jobs.removeIf([&](const Job &j) { return j.id == deviceId; });
+    if (m_remote && m_remote->m_peerId == deviceId)
+        closeRemote();
+    dropVisitors(deviceId);
     if (m_session && m_session->m_peerId == deviceId) {
         m_transfer.clear();
         delete m_session;
@@ -1266,19 +1332,72 @@ void SyncService::transferMoved(bool now)
     emit transferChanged();
 }
 
-QString SyncService::notNow(const QString &deviceId, bool compare)
+QString SyncService::notNow(const QString &deviceId, bool Seen::*can, bool search)
 {
     const Peer *p = peer(deviceId);
     if (!p || !m_enabled)
         return tr("This device is not paired any more");
     const auto seen = m_seen.constFind(deviceId);
     if (seen == m_seen.cend() || nowMs() - seen->at >= kOnlineMs) {
-        look(true);
+        if (search)
+            look(true);
         return tr("Not found yet. Open Kaiku on %1, in the same network").arg(p->name);
     }
-    if (compare ? !seen->compare : !seen->music)
+    if (!((*seen).*can))
         return tr("Kaiku on %1 is too old for this. Update it").arg(p->name);
     return {};
+}
+
+// ---- the remote control ----------------------------------------------------
+
+QString SyncService::openRemote(const QString &deviceId, bool search)
+{
+    closeRemote();
+    const QString no = notNow(deviceId, &Seen::remote, search);
+    if (!no.isEmpty())
+        return no;
+    const Seen s = m_seen.value(deviceId);
+    m_remote = new SyncSession(this, new QTcpSocket, true);
+    m_remote->m_peerName = s.name;
+    m_remote->call(deviceId, QStringLiteral("remote"), s.address, s.tcpPort);
+    return {};
+}
+
+void SyncService::closeRemote()
+{
+    if (SyncSession *s = std::exchange(m_remote, nullptr))
+        s->hangUp(); // (no longer m_remote: nothing is reported)
+}
+
+void SyncService::tellRemote(const QJsonObject &message)
+{
+    if (m_remote)
+        m_remote->tell(message);
+}
+
+void SyncService::tellVisitor(int visitor, const QJsonObject &message)
+{
+    if (SyncSession *s = m_visitors.value(visitor))
+        s->tell(message);
+}
+
+void SyncService::dropVisitors(const QString &deviceId)
+{
+    const auto all = m_visitors.values();
+    for (SyncSession *s : all)
+        if (deviceId.isEmpty() || s->m_peerId == deviceId)
+            s->hangUp();
+}
+
+void SyncService::setRemoteAllowed(bool on)
+{
+    if (on == m_remoteAllowed)
+        return;
+    m_remoteAllowed = on;
+    if (!on)
+        dropVisitors(QString());
+    save();
+    emit changed();
 }
 
 void SyncService::addJobs(const QVector<Job> &jobs)
@@ -1290,7 +1409,7 @@ void SyncService::addJobs(const QVector<Job> &jobs)
     if (transfer().value(QStringLiteral("active")).toBool())
         no = tr("Other music is still on its way");
     else
-        no = notNow(first.id, first.get || first.lyricsOnly);
+        no = notNow(first.id, first.get || first.lyricsOnly ? &Seen::compare : &Seen::music);
     if (no.isEmpty() && first.convert && !m_seen.value(first.id).convert)
         no = tr("Kaiku on %1 is too old to be sent converted music. Update it, or turn converting off").arg(peer(first.id)->name);
     if (!no.isEmpty()) {
@@ -1372,7 +1491,7 @@ void SyncService::compareWith(const QString &deviceId)
         const QString old = std::exchange(m_compareId, QString());
         emit compareFailed(old, QString());
     }
-    if (const QString no = notNow(deviceId, true); !no.isEmpty()) {
+    if (const QString no = notNow(deviceId, &Seen::compare); !no.isEmpty()) {
         emit compareFailed(deviceId, no);
         return;
     }

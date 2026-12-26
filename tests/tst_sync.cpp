@@ -1,6 +1,8 @@
 // Sync between two devices: the merge rules, the sealed connection, and two libraries that really talk to each
 // other over the loopback network. Needs the generated library (KAIKU_TEST_LIBRARY, see tst_core.cpp).
 
+#include "DeviceRemote.h"
+#include "Player.h"
 #include "Library.h"
 #include "LibraryModels.h"
 #include "SyncChannel.h"
@@ -1308,6 +1310,210 @@ private slots:
     }
 
     // Garbage, strangers and people who guess.
+    // One device sees and controls what the other plays, and the music moves over with its queue and its position.
+    void remote_controlsAndMovesTheMusic()
+    {
+        qputenv("KAIKU_AO", "null");
+        Pair p;
+        makePair(p, QStringLiteral("remote"));
+        // a song long enough to be in the middle of, on both
+        QVERIFY(QProcess::execute(QStringLiteral("ffmpeg"), {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                                                             QStringLiteral("sine=d=300:r=8000"), QStringLiteral("-metadata"), QStringLiteral("title=The long one"),
+                                                             p.a->folders().first() + QStringLiteral("/The long one.flac")}) == 0);
+        QVERIFY(QFile::copy(p.a->folders().first() + QStringLiteral("/The long one.flac"), p.b->folders().first() + QStringLiteral("/The long one.flac")));
+        p.a->rescan();
+        p.b->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(idOf(*p.a, QStringLiteral("The long one")) && idOf(*p.b, QStringLiteral("The long one")) && !p.a->scanning() && !p.b->scanning(), 15000);
+
+        Player pcPlayer, phonePlayer;
+        pcPlayer.setTrackLookup([&](qint64 id) { return p.a->trackById(id); });
+        phonePlayer.setTrackLookup([&](qint64 id) { return p.b->trackById(id); });
+        pcPlayer.setShuffle(false);
+        pcPlayer.setRepeatMode(0);
+        phonePlayer.setShuffle(false);
+        phonePlayer.setRepeatMode(0);
+        DeviceRemote pc(&pcPlayer, p.a.get(), p.pc.get(), p.dirA), phone(&phonePlayer, p.b.get(), p.phone.get(), p.dirB);
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        p.pc->showCode();
+        p.phone->pair(p.pc->deviceId(), p.pc->code());
+        QTRY_VERIFY(p.pc->hasPaired() && p.phone->hasPaired());
+
+        // the computer plays [a song only it has, the long one, others]
+        QVector<Track> queue;
+        const qint64 longOne = idOf(*p.a, QStringLiteral("The long one"));
+        QStringList onPhone;
+        for (const Track &x : p.b->tracks()->allTracks())
+            onPhone << x.title;
+        Track only;
+        for (const Track &x : p.a->tracks()->allTracks())
+            if (!onPhone.contains(x.title))
+                only = x;
+        QVERIFY(only.isValid());
+        queue << only << p.a->trackById(longOne);
+        for (const Track &x : p.a->tracks()->allTracks())
+            if (x.id != only.id && x.id != longOne && queue.size() < 5)
+                queue << x;
+        pcPlayer.setQueue(queue, 1);
+        pcPlayer.setVolume(0.5);
+        QTRY_VERIFY(pcPlayer.playing() && pcPlayer.position() > 0);
+        pcPlayer.seek(100000);
+
+        // seen from the phone
+        phone.open();
+        QTRY_VERIFY(phone.connected());
+        QTRY_COMPARE(phone.there().value(QStringLiteral("title")).toString(), QStringLiteral("The long one"));
+        QTRY_COMPARE(phone.queue().size(), queue.size());
+        QCOMPARE(phone.there().value(QStringLiteral("index")).toInt(), 1);
+        QTRY_VERIFY(qAbs(phone.position() - pcPlayer.exactPosition()) < 400 && phone.position() > 99000);
+        QCOMPARE(phone.there().value(QStringLiteral("volume")).toDouble(), 0.5);
+
+        // syncing goes on meanwhile
+        QSignalSpy synced(p.phone.get(), &SyncService::synced);
+        p.phone->syncNow(p.pc->deviceId());
+        QTRY_VERIFY(synced.count() > 0);
+        QVERIFY(phone.connected());
+
+        // the buttons
+        phone.press(QStringLiteral("toggle"));
+        QTRY_VERIFY(pcPlayer.paused());
+        QTRY_VERIFY(!phone.there().value(QStringLiteral("playing")).toBool());
+        phone.press(QStringLiteral("toggle"));
+        QTRY_VERIFY(pcPlayer.playing());
+        phone.press(QStringLiteral("volume"), 0.25);
+        QTRY_COMPARE(pcPlayer.volume(), 0.25);
+        phone.press(QStringLiteral("volume"), 99);
+        QTRY_COMPARE(pcPlayer.volume(), 1.0);
+        phone.press(QStringLiteral("repeat"));
+        QTRY_COMPARE(pcPlayer.repeatMode(), 1);
+        phone.press(QStringLiteral("jump"), 2);
+        QTRY_COMPARE(pcPlayer.queuePosition(), 2);
+        phone.press(QStringLiteral("jump"), 1);
+        QTRY_COMPARE(pcPlayer.currentId(), longOne);
+        phone.press(QStringLiteral("jump"), 50); // (there is no such song)
+        phone.press(QStringLiteral("seek"), 200000);
+        QTRY_VERIFY(pcPlayer.exactPosition() > 199000);
+        QCOMPARE(pcPlayer.currentId(), longOne);
+        // a queue that has changed there is not jumped into blindly
+        QTRY_COMPARE(phone.there().value(QStringLiteral("index")).toInt(), 1);
+        pcPlayer.removeFromQueue(0);
+        phone.press(QStringLiteral("jump"), 1);
+        QTRY_COMPARE(phone.queue().size(), queue.size() - 1);
+        QCOMPARE(pcPlayer.currentId(), longOne);
+        pcPlayer.setQueue(queue, 1);
+        QTRY_VERIFY(pcPlayer.playing() && pcPlayer.position() > 0);
+        pcPlayer.seek(200000);
+        QTRY_VERIFY(pcPlayer.exactPosition() > 199000);
+
+        // over to the phone
+        QSignalSpy moved(&phone, &DeviceRemote::moved), failed(&phone, &DeviceRemote::failed);
+        phone.continueHere();
+        QTRY_COMPARE(moved.count(), 1);
+        QVERIFY2(moved.first().first().toString().contains(QStringLiteral("1 song is not on this device")), qPrintable(moved.first().first().toString()));
+        QTRY_VERIFY(pcPlayer.paused() && phonePlayer.playing());
+        QCOMPARE(phonePlayer.title(), QStringLiteral("The long one"));
+        QCOMPARE(phonePlayer.queueLength(), int(queue.size()) - 1);
+        QCOMPARE(phonePlayer.queuePosition(), 0);
+        QCOMPARE(phonePlayer.repeatMode(), 1);
+        QTRY_VERIFY(phonePlayer.exactPosition() >= pcPlayer.position() - 200);
+        QTest::qWait(500);
+        QVERIFY2(phonePlayer.exactPosition() > 199500 && phonePlayer.exactPosition() < 215000, qPrintable(QString::number(phonePlayer.exactPosition())));
+
+        // and back
+        phonePlayer.seek(50000);
+        QTRY_VERIFY(phonePlayer.exactPosition() > 49900 && phonePlayer.exactPosition() < 60000);
+        QSignalSpy arrived(&pc, &DeviceRemote::arrived);
+        phone.continueThere();
+        QTRY_COMPARE(moved.count(), 2);
+        QCOMPARE(arrived.count(), 1);
+        QCOMPARE(arrived.first().first().toString(), QStringLiteral("My phone"));
+        QTRY_VERIFY(phonePlayer.paused() && pcPlayer.playing());
+        QTRY_VERIFY(pcPlayer.exactPosition() > 49900);
+        QVERIFY(pcPlayer.exactPosition() < 65000);
+        QCOMPARE(pcPlayer.queueLength(), int(queue.size()) - 1);
+
+        // the song that plays is not on the other device: the next one that is
+        pcPlayer.setQueue(queue, 0);
+        QTRY_VERIFY(pcPlayer.playing());
+        phone.continueHere();
+        QTRY_COMPARE(moved.count(), 3);
+        QVERIFY2(moved.last().first().toString().contains(QStringLiteral("goes on with the next song")), qPrintable(moved.last().first().toString()));
+        QCOMPARE(phonePlayer.title(), QStringLiteral("The long one"));
+
+        // none of them: everything stays as it is
+        pc.open(p.phone->deviceId());
+        QTRY_VERIFY(pc.connected()); // (both at once)
+        QTRY_COMPARE(pc.there().value(QStringLiteral("volume")).toDouble(), -1.0);
+        pcPlayer.setRepeatMode(2);
+        pcPlayer.setQueue({only}, 0);
+        QTRY_VERIFY(pcPlayer.playing());
+        QSignalSpy notMoved(&pc, &DeviceRemote::failed);
+        pc.continueThere();
+        QTRY_COMPARE(notMoved.count(), 1);
+        QTRY_VERIFY(pcPlayer.playing());
+        QCOMPARE(phonePlayer.title(), QStringLiteral("The long one"));
+        QTRY_COMPARE(phone.there().value(QStringLiteral("title")).toString(), only.title);
+        phone.continueHere();
+        QTRY_COMPARE(failed.count(), 1);
+        QVERIFY(pcPlayer.playing());
+        pc.close();
+
+        // turned off there: hung up, and told why
+        p.pc->setRemoteAllowed(false);
+        QTRY_VERIFY(!phone.connected());
+        QTRY_VERIFY_WITH_TIMEOUT(phone.problem().contains(QStringLiteral("turned off there")), 8000);
+        phone.press(QStringLiteral("toggle"));
+        phone.continueHere();
+        // and back again by itself once it is allowed
+        p.pc->setRemoteAllowed(true);
+        QTRY_VERIFY_WITH_TIMEOUT(phone.connected(), 8000);
+        // forgotten: no way in
+        p.pc->forget(p.phone->deviceId());
+        QTRY_VERIFY(!phone.connected());
+        QTest::qWait(3500);
+        QVERIFY(!phone.connected());
+        p.phone->setEnabled(false);
+        QVERIFY(phone.deviceId().isEmpty());
+    }
+
+    // A queue of thousands of songs: only the part around the song is shown, and it follows.
+    void remote_longQueues()
+    {
+        qputenv("KAIKU_AO", "null");
+        Pair p;
+        makePair(p, QStringLiteral("remotelong"));
+        Player a, b;
+        a.setTrackLookup([&](qint64 id) { return p.a->trackById(id); });
+        a.setShuffle(false);
+        a.setRepeatMode(0);
+        DeviceRemote pc(&a, p.a.get(), p.pc.get(), p.dirA), phone(&b, p.b.get(), p.phone.get(), p.dirB);
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        p.pc->showCode();
+        p.phone->pair(p.pc->deviceId(), p.pc->code());
+        QTRY_VERIFY(p.phone->hasPaired());
+        const QVector<Track> some = p.a->tracks()->allTracks();
+        QVector<Track> queue;
+        while (queue.size() < 5000)
+            queue << some.at(queue.size() % some.size());
+        a.setQueue(queue, 3000);
+        phone.open();
+        const auto first = [&] { return phone.queue().value(0).toMap().value(QStringLiteral("index")).toInt(); };
+        QTRY_COMPARE(phone.queue().size(), DeviceRemote::kQueueShown);
+        QVERIFY(first() < 3000 && first() + DeviceRemote::kQueueShown > 3000);
+        a.jumpTo(4999);
+        QTRY_COMPARE(first(), 5000 - DeviceRemote::kQueueShown);
+        phone.press(QStringLiteral("jump"), 4500);
+        QTRY_COMPARE(a.queuePosition(), 4500);
+        QSignalSpy moved(&phone, &DeviceRemote::moved);
+        phone.continueHere();
+        QTRY_COMPARE_WITH_TIMEOUT(moved.count(), 1, 15000);
+        QVERIFY(b.queueLength() > 4000 && b.queueLength() < 5000); // (one song is not there)
+        QTRY_VERIFY(!a.playing());
+    }
+
     void service_doesNotTalkToStrangers()
     {
         Pair p;

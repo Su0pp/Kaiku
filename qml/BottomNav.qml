@@ -39,6 +39,7 @@ Rectangle {
     function tabOf(s) {
         if (["songs", "albums", "artists", "favorites"].includes(s)) return "songs"
         if (s === "playlists") return "playlists"
+        if (s === "device") return "home" // (its button is there)
         if (["settings", "stats", "year", "downloads", "health", "match", "compare", "shortcuts"].includes(s)) return "settings"
         return s
     }

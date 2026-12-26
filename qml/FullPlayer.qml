@@ -604,6 +604,13 @@ Item {
                 iconColor: favorite ? Theme.error : root.ink
                 onClicked: library.toggleFavorite(player.currentId)
             }
+            IconButton {
+                objectName: "fullDevices"
+                visible: deviceSync.hasPaired
+                icon: "devices"
+                iconColor: root.ink
+                onClicked: root.app.openDevice("")
+            }
         }
 
         // centre: transport and seek

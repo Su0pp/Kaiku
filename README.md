@@ -68,6 +68,7 @@ on your phone.
   [Sync](#sync)).
 
 ### Playback
+- **Other devices**: control what a paired device plays, or continue the same queue at the same position on the other one.
 - Gapless playback, with an optional crossfade that keeps albums gapless.
 - Choice of audio output on the desktop (right-click the volume button, or Settings).
 - ReplayGain (track or album) and a built-in loudness scanner that writes ReplayGain / R128 tags (needs ffmpeg).
@@ -311,6 +312,12 @@ songs that have a lyrics file on one of them only. Pick what you want and press 
 fills the gaps in both directions. Nothing is copied by itself. Albums you do not want on the other device can be hidden from the
 list. A song that is there with the same title and length but other tags is marked as "maybe there already" and not picked
 with its album.
+
+**Playing on the other device.** The devices button (player bar on the computer; home page and full-screen player on the
+phone) shows what a paired device plays, with its controls and its queue. **Continue on this device** brings the music here:
+the same queue, song and position, and the other device pauses. **Move this device's music there** does the opposite. Songs
+that the other device does not have are left out. Kaiku has to be running on both. **Control from other devices** in
+Settings → Sync turns this off for the device you set it on.
 
 If the devices do not find each other:
 

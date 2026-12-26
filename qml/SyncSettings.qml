@@ -195,6 +195,16 @@ SettingsSection {
         Layout.fillWidth: true
         visible: deviceSync.hasPaired && converter.whenSending
     }
+    SettingsRow {
+        visible: deviceSync.hasPaired
+        text: qsTr("Control from other devices")
+        hint: qsTr("Paired devices can see what plays here, control it and move the music here or there")
+        ToggleSwitch {
+            objectName: "setting_remote"
+            checked: deviceSync.remoteAllowed
+            onToggled: deviceSync.remoteAllowed = checked
+        }
+    }
     Component.onCompleted: if (converter.whenSending) converter.check()
 
     // typing the code of the other one (outside the list: that is made anew whenever a device answers)

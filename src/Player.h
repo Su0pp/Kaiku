@@ -135,6 +135,9 @@ public:
     // Replace the queue and start playing queue[start].
     void setQueue(const QVector<Track> &tracks, int start);
 
+    // Goes on where another device was: this queue (in play order), this song, this far into it.
+    void continueFrom(const QVector<Track> &tracks, int index, qint64 position, bool shuffle, int repeat);
+
     // Remember the queue, the song and how far into it you were, and bring it back after a restart
     // (paused, at that point). Call once at start-up, after setTrackLookup(); nothing is saved
     // before that. Returns false when there was nothing to bring back.

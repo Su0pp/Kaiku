@@ -384,6 +384,7 @@ void Player::setQueue(const QVector<Track> &tracks, int start)
     }
 
     start = std::clamp(start, 0, int(tracks.size()) - 1);
+    m_pendingSeek = 0;
     m_queue = tracks;
     m_order.resize(m_queue.size());
     std::iota(m_order.begin(), m_order.end(), 0);
@@ -412,6 +413,30 @@ int Player::nextOrderPos() const
     return -1;
 }
 
+void Player::continueFrom(const QVector<Track> &tracks, int index, qint64 position, bool shuffle, int repeat)
+{
+    if (tracks.isEmpty() || !m_mpv)
+        return;
+    setRepeatMode(repeat);
+    if (m_shuffle != shuffle) { // (only the switch: the songs are in the order they are to be played in)
+        m_shuffle = shuffle;
+        saveSettings();
+        emit modesChanged();
+    }
+    m_queue = tracks;
+    m_order.resize(m_queue.size());
+    std::iota(m_order.begin(), m_order.end(), 0);
+    syncQueueModel();
+    emit queueChanged();
+    m_pendingSeek = 0;
+    loadAt(std::clamp(index, 0, int(tracks.size()) - 1));
+    const qint64 dur = currentTrack().durationMs;
+    if (position > 1000 && (dur <= 0 || position < dur - 1000)) {
+        m_pendingSeek = position; // once it is opened
+        setPosition(position);
+    }
+}
+
 void Player::loadAt(int orderPos)
 {
     if (orderPos < 0 || orderPos >= m_order.size() || !m_mpv)
@@ -419,6 +444,8 @@ void Player::loadAt(int orderPos)
 
     abortFade();
     const qint64 previousId = hasCurrent() ? currentId() : -1;
+    if (orderPos != m_pos)
+        m_pendingSeek = 0; // (that was for another song)
     m_pos = orderPos;
     m_preparedPos = -1;
 

@@ -19,6 +19,7 @@
 #include "SyncService.h"
 #include "LibraryCompare.h"
 #include "Converter.h"
+#include "DeviceRemote.h"
 #include "UpdateChecker.h"
 #include "MusicBrainz.h"
 #include "SpectrumAnalyzer.h"
@@ -214,6 +215,7 @@ int main(int argc, char *argv[])
     Converter converter(&library); // into smaller files: here, or on the way to another device
     deviceSync.setSendOptions([&converter] { return converter.sendOptions(); });
     LibraryCompare libraryCompare(&library, &deviceSync, dataDir); // what they lack of each other
+    DeviceRemote deviceRemote(&player, &library, &deviceSync, dataDir); // what another device plays, and going on there or here
     deviceSync.setSpellings({[&lyrics] { return lyrics.corrections(); }, [&lyrics] { return lyrics.correctionsKnown(); },
                              [&lyrics](const QHash<QString, QString> &c) { return lyrics.applyCorrections(c); }});
     QObject::connect(&lyrics, &LyricsController::correctionsChanged, &deviceSync, &SyncService::changedHere);
@@ -299,6 +301,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
     engine.rootContext()->setContextProperty(QStringLiteral("deviceSync"), &deviceSync);
     engine.rootContext()->setContextProperty(QStringLiteral("libraryCompare"), &libraryCompare);
+    engine.rootContext()->setContextProperty(QStringLiteral("deviceRemote"), &deviceRemote);
     engine.rootContext()->setContextProperty(QStringLiteral("converter"), &converter);
     engine.rootContext()->setContextProperty(QStringLiteral("bulkMatcher"), &bulkMatcher);
     engine.rootContext()->setContextProperty(QStringLiteral("artistPictures"), &artistPictures);

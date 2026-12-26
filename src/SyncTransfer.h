@@ -80,7 +80,7 @@ private:
         qint64 size = 0;
         int song = -1;    // lyrics: of which song in the offer
         bool convert = false; // its size is only about right
-        QString asIs;         // sender: converting was asked for, but: compressed | small | program
+        QString asIs = {};    // sender: converting was asked for, but: compressed | small | program
     };
     struct Made { QString file, error; };
 

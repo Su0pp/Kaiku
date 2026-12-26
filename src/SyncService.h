@@ -35,6 +35,9 @@ class SyncSession;
 //
 // Two libraries can also be compared (SyncCompare): both send the list of their songs, nothing else.
 //
+// And one device can control what the other plays (DeviceRemote). That connection stays open while it is used, beside the
+// others; this class only carries its messages.
+//
 // Automatic syncs start when a paired device answers with a revision that was not there after the last sync.
 class SyncService : public QObject
 {
@@ -49,6 +52,8 @@ class SyncService : public QObject
     Q_PROPERTY(QVariantMap transfer READ transfer NOTIFY transferChanged)
     // where music from other devices goes: one of the library's folders (or something in one)
     Q_PROPERTY(QString musicFolder READ musicFolder WRITE setMusicFolder NOTIFY changed)
+    // may paired devices see and control what is played here? (see DeviceRemote)
+    Q_PROPERTY(bool remoteAllowed READ remoteAllowed WRITE setRemoteAllowed NOTIFY changed)
     // the code to type on the other device, empty while none is shown
     Q_PROPERTY(QString code READ code NOTIFY changed)
     // the id of the device being paired with right now
@@ -89,6 +94,16 @@ public:
     // Ends with compared() or compareFailed().
     void compareWith(const QString &deviceId);
     Q_INVOKABLE void stopTransfer();
+
+    bool remoteAllowed() const { return m_remoteAllowed; }
+    void setRemoteAllowed(bool on);
+    bool isMobile() const { return m_mobile; }
+    // The one connection from here to another device's player. Returns why it cannot be tried, or empty: then
+    // remoteOpened() or remoteClosed() follows. search: look around for the device if it is not there.
+    QString openRemote(const QString &deviceId, bool search);
+    void closeRemote();
+    void tellRemote(const QJsonObject &message);
+    void tellVisitor(int visitor, const QJsonObject &message);
     // The spellings corrected by hand are the lyrics' business, not the library's: how to get and change them.
     struct Spellings {
         std::function<QHash<QString, QString>()> get;
@@ -136,6 +151,14 @@ signals:
     void synced(const QString &name, const QString &summary, bool asked);
     void syncFailed(const QString &name, const QString &message, bool asked);
 
+    void remoteOpened();
+    void remoteClosed(const QString &message); // not after closeRemote()
+    void remoteHeard(const QJsonObject &message);
+    // the other way round: devices that control this one
+    void visitorCame(int visitor, const QString &name);
+    void visitorLeft(int visitor);
+    void visitorHeard(int visitor, const QJsonObject &message);
+
 public slots:
     void changedHere(); // something that is synced has changed
 
@@ -160,6 +183,7 @@ private:
         qint64 at = 0;
         bool music = false; // its Kaiku can be sent music
         bool convert = false; // and it takes songs whose size is only about right beforehand
+        bool remote = false;  // and controlled
         bool compare = false; // and compared with, and asked for music
     };
     struct Job { // music to send or to get
@@ -183,7 +207,8 @@ private:
     SyncState state() const;
     bool apply(const SyncChanges &c, SyncMerge::Made *made);
     // a reason why nothing can be done with this device now, or empty
-    QString notNow(const QString &deviceId, bool compare);
+    QString notNow(const QString &deviceId, bool Seen::*can, bool search = true);
+    void dropVisitors(const QString &deviceId); // empty = all
     void addJobs(const QVector<Job> &jobs);
     void startJob();
     void startCompare();
@@ -210,6 +235,10 @@ private:
     QUdpSocket *m_udp = nullptr;
     QTcpServer *m_server = nullptr;
     SyncSession *m_session = nullptr; // one at a time
+    SyncSession *m_remote = nullptr;       // from here to another device's player
+    QHash<int, SyncSession *> m_visitors; // from other devices to this one's
+    int m_lastVisitor = 0;
+    bool m_remoteAllowed = true;
     Spellings m_spellings;
     SendOptions m_sendOptions;
     QVector<Job> m_jobs; // one after the other

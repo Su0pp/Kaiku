@@ -67,6 +67,7 @@ ApplicationWindow {
         else if (inDetail) back()
         else if (section === "match") goTo("health")
         else if (section === "compare") goTo("settings")
+        else if (section === "device") goTo(deviceFrom)
         else if (section !== "home") goTo("home")
         else return false
         return true
@@ -194,6 +195,14 @@ ApplicationWindow {
     function shareLyrics() { sharePopup.openLyrics() }
     function sendMusic(ids, title) { sendPopup.openFor(ids, title) } // to a paired device
     function compareLibraries(deviceId) { goTo("compare"); libraryCompare.open(deviceId) } // what each lacks of the other
+    // what a paired device plays, with its controls ("" = the last one used, or one in reach)
+    property string deviceFrom: "home" // (Back goes there)
+    function openDevice(deviceId) {
+        fullOpen = false
+        if (section !== "device") deviceFrom = section
+        goTo("device")
+        deviceRemote.open(deviceId)
+    }
     function chooseMusicToSend(deviceId) { sendPopup.openChooser(deviceId) }
     function renameFiles(ids) { renamePopup.openFor(ids) }
     function convertSongs(ids, title) { convertPopup.openFor(ids, title) } // into smaller files
@@ -227,7 +236,7 @@ ApplicationWindow {
                                       : section === "artists" ? library.artists
                                       : section === "favorites" ? library.favorites : null
     readonly property var sectionTitles: ({home: qsTr("Home"), songs: qsTr("Library"), albums: qsTr("Albums"), artists: qsTr("Artists"),
-                                           playlists: qsTr("Playlists"), favorites: qsTr("Favorites"), stats: qsTr("Stats"), year: qsTr("Year in review"), downloads: qsTr("Downloads"), settings: qsTr("Settings"), health: qsTr("Library health"), match: qsTr("Match on MusicBrainz"), compare: qsTr("Compare libraries"), shortcuts: qsTr("Keyboard shortcuts")})
+                                           playlists: qsTr("Playlists"), favorites: qsTr("Favorites"), stats: qsTr("Stats"), year: qsTr("Year in review"), downloads: qsTr("Downloads"), settings: qsTr("Settings"), health: qsTr("Library health"), match: qsTr("Match on MusicBrainz"), compare: qsTr("Compare libraries"), device: qsTr("Other devices"), shortcuts: qsTr("Keyboard shortcuts")})
 
     function resetSearch() {
         searchOpen = false
@@ -765,6 +774,12 @@ ApplicationWindow {
                     }
                 }
             }
+            IconButton { // (the computer has it in the player bar, which a phone only shows while there is a song)
+                objectName: "headerDevices"
+                visible: win.compact && win.section === "home" && !win.inDetail && deviceSync.hasPaired
+                icon: "devices"
+                onClicked: win.openDevice("")
+            }
             IconButton {
                 objectName: "globalSearchButton"
                 visible: !(win.compact && win.searchOpen)
@@ -792,7 +807,7 @@ ApplicationWindow {
                 topMargin: 12
                 bottom: parent.bottom
             }
-            currentIndex: win.inDetail ? (win.route.type === "top" ? 7 : 4) : win.section === "favorites" ? 5 : win.section === "stats" ? 6 : win.section === "year" ? 13 : win.section === "home" ? 8 : win.section === "downloads" ? 9 : win.section === "settings" ? 10 : win.section === "health" ? 11 : win.section === "shortcuts" ? 12 : win.section === "match" ? 14 : win.section === "compare" ? 15 : ["songs", "albums", "artists", "playlists"].indexOf(win.section)
+            currentIndex: win.inDetail ? (win.route.type === "top" ? 7 : 4) : win.section === "favorites" ? 5 : win.section === "stats" ? 6 : win.section === "year" ? 13 : win.section === "home" ? 8 : win.section === "downloads" ? 9 : win.section === "settings" ? 10 : win.section === "health" ? 11 : win.section === "shortcuts" ? 12 : win.section === "match" ? 14 : win.section === "compare" ? 15 : win.section === "device" ? 16 : ["songs", "albums", "artists", "playlists"].indexOf(win.section)
 
             SongsPage {
                 id: songsPage
@@ -866,6 +881,10 @@ ApplicationWindow {
             ComparePage {
                 id: comparePage
                 objectName: "comparePage"
+                app: win
+            }
+            DevicePage {
+                objectName: "devicePage"
                 app: win
             }
         }
@@ -988,6 +1007,7 @@ ApplicationWindow {
         onOutputClicked: button => win.openOutputs(button)
         onMiniClicked: win.toggleMini()
         onSpeedClicked: win.openSpeed()
+        onDevicesClicked: win.openDevice("")
         onArtistClicked: (name) => win.showArtist(name)
         onFullClicked: win.fullOpen = true
         // docked: full width along the bottom edge (a phone: just above the bottom navigation)
@@ -1050,6 +1070,12 @@ ApplicationWindow {
             if (ok) toast.show((sending ? qsTr("Sent to %1").arg(name) : qsTr("Received from %1").arg(name)) + ": " + message, "", null)
             else toast.showError(message, "", null)
         }
+    }
+    Connections {
+        target: deviceRemote
+        function onMoved(message) { toast.show(message, "", null) }
+        function onFailed(message) { toast.showError(message, "", null) }
+        function onArrived(from, message) { toast.show(qsTr("Music from %1").arg(from) + message, "", null) }
     }
     Connections {
         target: converter

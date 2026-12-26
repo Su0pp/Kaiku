@@ -32,6 +32,7 @@ Rectangle {
     signal outputClicked(Item button)
     signal miniClicked
     signal speedClicked
+    signal devicesClicked
     signal artistClicked(string name)
     signal fullClicked
 
@@ -362,6 +363,12 @@ Rectangle {
                         player.muted = false
                     player.volume = value
                 }
+            }
+            IconButton { // what the phone plays, and going on there
+                objectName: "devicesButton"
+                visible: deviceSync.hasPaired
+                icon: "devices"
+                onClicked: root.devicesClicked()
             }
             IconButton {
                 objectName: "miniButton"

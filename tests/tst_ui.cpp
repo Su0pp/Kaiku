@@ -22,6 +22,7 @@
 #include "BulkMatcher.h"
 #include "SyncService.h"
 #include "LibraryCompare.h"
+#include "DeviceRemote.h"
 #include "Converter.h"
 #include <QProcess>
 #include "TagWriter.h"
@@ -321,6 +322,7 @@ private slots:
         m_converter = new Converter(m_library, this);
         m_sync->setSendOptions([this] { return m_converter->sendOptions(); });
         m_engine->rootContext()->setContextProperty(QStringLiteral("converter"), m_converter);
+        m_engine->rootContext()->setContextProperty(QStringLiteral("deviceRemote"), new DeviceRemote(m_player, m_library, m_sync, m_work.filePath(QStringLiteral("data")), this));
         m_engine->rootContext()->setContextProperty(QStringLiteral("libraryCompare"), new LibraryCompare(m_library, m_sync, m_work.filePath(QStringLiteral("data")), this));
         m_engine->rootContext()->setContextProperty(QStringLiteral("spectrum"), m_spectrum);
         m_engine->rootContext()->setContextProperty(QStringLiteral("downloader"), m_downloader);
@@ -2921,6 +2923,115 @@ private slots:
         press("setting_sync");
         QVERIFY(!m_sync->enabled());
         QCOMPARE(m_sync->udpPort(), quint16(0));
+    }
+
+    // The page with another device's player: controls, queue, taking the music along both ways.
+    void devices_controlAndContinue()
+    {
+        const bool phoneLayout = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
+        resetPlayer();
+        const QString data = m_work.filePath(QStringLiteral("remote-other"));
+        Library other(data);
+        for (const QString &f : other.folders())
+            other.removeFolder(f);
+        other.addFolderPath(m_library->folders().first());
+        Player far;
+        far.setTrackLookup([&](qint64 id) { return other.trackById(id); });
+        far.setShuffle(false);
+        far.setRepeatMode(0);
+        SyncService farSync(&other, data);
+        farSync.setPort(0);
+        farSync.setQuiet(true);
+        farSync.setDeviceName(QStringLiteral("Living room"));
+        DeviceRemote farRemote(&far, &other, &farSync, data);
+        farSync.setEnabled(true);
+        const auto cleanup = qScopeGuard([&] {
+            QMetaObject::invokeMethod(m_window, "goTo", Q_ARG(QVariant, QStringLiteral("songs")));
+            for (const QVariant &d : m_sync->devices())
+                m_sync->forget(d.toMap().value(QStringLiteral("id")).toString());
+            m_sync->setEnabled(false);
+            resetPlayer();
+            m_player->setRepeatMode(0);
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(!other.scanning() && other.tracks()->totalCount() > 5, 15000);
+        if (phoneLayout)
+            m_platform->pretendToBeAPhone();
+        m_window->resize(phoneLayout ? 411 : 1200, phoneLayout ? 890 : 760);
+        const auto look = [&](const char *what) {
+            QTest::qWait(400);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/devices-%1.png").arg(QLatin1String(what)));
+        };
+        go("home");
+        QVERIFY(!shown("devicesButton") && !shown("headerDevices")); // nothing is paired
+        m_sync->setEnabled(true);
+        QVERIFY(m_sync->askAddress(QStringLiteral("127.0.0.1:%1").arg(farSync.udpPort())));
+        QTRY_COMPARE(m_sync->devices().size(), 1);
+        farSync.showCode();
+        m_sync->pair(farSync.deviceId(), farSync.code());
+        QTRY_VERIFY(m_sync->hasPaired());
+
+        clickNamed(phoneLayout ? "headerDevices" : "devicesButton");
+        QTRY_VERIFY(shown("deviceTitle"));
+        QTRY_COMPARE(named("deviceTitle")->property("text").toString(), QStringLiteral("Nothing is playing there"));
+        QVERIFY(!named("continueHere")->isEnabled());
+        look("nothing");
+
+        QVector<Track> songs;
+        for (const Track &t : other.tracks()->allTracks())
+            if (t.hasCover)
+                songs << t;
+        QVERIFY(songs.size() > 3);
+        far.setRepeatMode(2); // (they are short)
+        far.setQueue(songs, 1);
+        QTRY_COMPARE(named("deviceTitle")->property("text").toString(), songs.at(1).displayTitle());
+        QTRY_COMPARE(named("deviceCover")->property("status").toInt(), 1);
+        QTRY_VERIFY(named("deviceQueue_2"));
+        look("playing");
+        clickNamed("devicePlay");
+        QTRY_VERIFY(far.paused());
+        clickNamed("devicePlay");
+        QTRY_VERIFY(far.playing());
+        clickNamed("deviceNext");
+        QTRY_COMPARE(far.queuePosition(), 2);
+        if (!phoneLayout) {
+            clickNamed("deviceQueue_0");
+            QTRY_COMPARE(far.queuePosition(), 0);
+            clickNamed("deviceVolume"); // (its middle)
+            QTRY_VERIFY(qAbs(far.volume() - 0.5) < 0.05);
+        }
+
+        clickNamed("continueHere");
+        QTRY_VERIFY(m_player->playing() && far.paused());
+        QCOMPARE(m_player->title(), far.title());
+        QCOMPARE(m_player->queueLength(), int(songs.size()));
+        QTRY_VERIFY(shown("continueThere"));
+        look("here");
+        m_player->next();
+        QTRY_VERIFY(m_player->playing());
+        clickNamed("continueThere");
+        QTRY_VERIFY(far.playing() && m_player->paused());
+        QCOMPARE(m_player->title(), far.title());
+        look("there");
+
+        // back where it was opened, and hung up
+        if (phoneLayout) {
+            QMetaObject::invokeMethod(m_window, "goBackOnePhoneStep");
+            QTRY_COMPARE(m_window->property("section").toString(), QStringLiteral("home"));
+        } else {
+            go("settings");
+        }
+        QVERIFY(!shown("deviceTitle"));
+        // out of the full-screen player too
+        m_window->setProperty("fullOpen", true);
+        QTRY_VERIFY(shown("fullDevices"));
+        look("full");
+        clickNamed("fullDevices");
+        QTRY_VERIFY(shown("deviceTitle") && !m_window->property("fullOpen").toBool());
+        farSync.setEnabled(false);
+        QTRY_VERIFY(shown("deviceProblem") && !shown("deviceTitle"));
+        QTRY_VERIFY(named("deviceProblem")->property("text").toString().contains(QStringLiteral("Trying again")));
+        look("gone");
     }
 
     // An MP3 is compressed already: both windows say so, and offer to convert it anyway.
@@ -6259,7 +6370,7 @@ private slots:
                                       QDateTime(QDate(2025, 1 + i % 11, 1 + (i * 5) % 27), QTime(8 + i % 14, 20)).toSecsSinceEpoch());
         }
         m_library->setSortKey(QStringLiteral("title"));
-        for (const char *s : {"home", "songs", "albums", "artists", "playlists", "favorites", "stats", "year", "downloads", "settings", "health", "match", "compare", "shortcuts"}) {
+        for (const char *s : {"home", "songs", "albums", "artists", "playlists", "favorites", "stats", "year", "downloads", "settings", "health", "match", "compare", "device", "shortcuts"}) {
             go(s);
             shot(QString::fromLatin1(s));
         }
