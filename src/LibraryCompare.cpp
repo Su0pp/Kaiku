@@ -263,11 +263,15 @@ int LibraryCompare::picked() const
 double LibraryCompare::pickedBytes() const
 {
     double sum = 0;
+    const auto convert = m_sync->sendOptions();
     if (m_side != QLatin1String("lyrics"))
         for (const Album &a : now().albums)
             for (const SyncCompare::Lack &l : a.songs)
-                if (now().picked.contains(l.track.id))
-                    sum += double(l.track.size);
+                if (now().picked.contains(l.track.id)) {
+                    const Track &t = l.track;
+                    const bool smaller = convert && AudioConvert::wanted(t.path, t.size, t.durationMs, *convert);
+                    sum += double(smaller ? AudioConvert::estimate(t.durationMs, *convert) : t.size);
+                }
     return sum;
 }
 

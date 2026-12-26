@@ -1,14 +1,20 @@
 #pragma once
 
+#include "AudioConvert.h"
+
 #include <QElapsedTimer>
 #include <QFile>
 #include <QJsonObject>
 #include <QObject>
 #include <QSet>
 #include <QStringList>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QVariantMap>
 #include <QVector>
 #include <functional>
+#include <memory>
+#include <optional>
 
 class Library;
 
@@ -21,6 +27,9 @@ class Library;
 //   file + its data, for each of them     ->         written under another name first, then renamed
 //   end                                   ->
 //                                         <-  stored
+//
+// The sender can convert songs on the way: they are offered under their new name with about their new size, converted when
+// they are wanted (a few ahead of the network), and "file" says how large they really are.
 //
 // Nothing that is there is ever overwritten. A transfer that breaks off leaves the finished songs; sending the same
 // again goes on from there, because the receiver only asks for what is missing. Hearts, playlists and plays of the
@@ -41,7 +50,8 @@ public:
     void setFolder(const QString &folder) { m_folder = folder; } // receiver: where the music goes
     // sender: starts it. lyricsOnly: just the lyrics files, for songs both have; partners (as long as trackIds) are
     // the other device's ids of the same songs.
-    void offer(const QVector<qint64> &trackIds, bool lyricsOnly = false, const QVector<qint64> &partners = {});
+    void offer(const QVector<qint64> &trackIds, bool lyricsOnly = false, const QVector<qint64> &partners = {},
+               const std::optional<ConvertOptions> &convert = std::nullopt);
     void message(const QJsonObject &o);
     void data(const QByteArray &bytes);                          // receiver
     void more();                                                 // sender: there is room on the wire
@@ -69,7 +79,12 @@ private:
         QString title;
         qint64 size = 0;
         int song = -1;    // lyrics: of which song in the offer
+        bool convert = false; // its size is only about right
     };
+    struct Made { QString file, error; };
+
+    void sendOffer(const QVector<qint64> &trackIds, const QVector<qint64> &partners);
+    void convertAhead();
 
     void answer(const QJsonObject &o);
     void startFile(const QJsonObject &o);
@@ -95,4 +110,15 @@ private:
     int m_songs = 0, m_songsDone = 0, m_lyricsDone = 0, m_had = 0;
     qint64 m_bytes = 0, m_bytesDone = 0;
     QString m_current;
+
+    std::optional<ConvertOptions> m_convert; // sender
+    QHash<int, Made> m_made;     // converted and not yet sent
+    QSet<int> m_making;
+    QSet<int> m_lost;            // songs that could not be converted
+    int m_ahead = 0;             // place in m_wanted up to which conversions were started
+    int m_failed = 0;
+    bool m_looking = false;      // for ffmpeg
+    QTimer m_patience;           // tells the receiver that it goes on while a long song is converted
+    AudioConvert::Cancel m_cancel;
+    std::shared_ptr<QTemporaryDir> m_temp;
 };

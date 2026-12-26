@@ -10,6 +10,8 @@
 #include "SyncCompare.h"
 #include "LibraryCompare.h"
 #include "TagWriter.h"
+#include "TagReader.h"
+#include <QProcess>
 #include "TrackModel.h"
 
 #include <QDirIterator>
@@ -1124,6 +1126,106 @@ private slots:
         p.phone->sendMusic(p.pc->deviceId(), {idOf(*p.b, names.at(0))});
         QTRY_VERIFY_WITH_TIMEOUT(idOf(*p.a, names.at(0)), 30000);
         QCOMPARE(p.a->trackById(idOf(*p.a, names.at(0))).path, pcMusic + QStringLiteral("/New_ Artist/Album_/") + names.at(0) + QLatin1Char('.') + suffix);
+    }
+
+    // FLAC files that arrive as Opus, sent and asked for; and one that cannot be converted.
+    void service_convertsOnTheWay()
+    {
+        if (!AudioConvert::program().opus)
+            QSKIP("no ffmpeg with libopus");
+        Pair p;
+        makePair(p, QStringLiteral("convert"));
+        if (QTest::currentTestFailed()) return;
+        const QString pcMusic = p.a->folders().first(), phoneMusic = p.b->folders().first();
+        QVERIFY(QDir().mkpath(pcMusic + QStringLiteral("/Loud")));
+        QStringList names;
+        for (int i = 1; i <= 7; ++i) {
+            names << QStringLiteral("Noise %1").arg(i);
+            const QString to = pcMusic + QStringLiteral("/Loud/%1.flac").arg(names.last());
+            QCOMPARE(QProcess::execute(AudioConvert::program().path, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                                                                      QStringLiteral("anoisesrc=r=44100:a=0.3:d=%1").arg(18 + i), QStringLiteral("-ac"), QStringLiteral("2"), to}), 0);
+            if (i == 6) // without any tags
+                continue;
+            TagEdit e;
+            e.title = names.last();
+            e.album = QStringLiteral("Loud");
+            QVERIFY(TagWriter::write(to, e));
+        }
+        {
+            QFile lrc(pcMusic + QStringLiteral("/Loud/Noise 7.lrc")), bad(pcMusic + QStringLiteral("/Loud/Noise 7.flac"));
+            QVERIFY(lrc.open(QIODevice::WriteOnly) && lrc.write("[00:01.00]la\n") > 0);
+            QVERIFY(bad.open(QIODevice::ReadWrite) && bad.seek(bad.size() / 2) && bad.write(QByteArray(4000, 'x')) > 0); // damaged
+        }
+        p.a->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!p.a->scanning() && idOf(*p.a, names.at(6)), 15000);
+        const auto idAt = [&](const Library &l, const QString &end) {
+            for (const Track &t : l.tracks()->allTracks())
+                if (t.path.endsWith(end))
+                    return t.id;
+            return qint64(0);
+        };
+        QVariantList ids;
+        for (const QString &n : std::as_const(names))
+            ids << idAt(*p.a, QLatin1Char('/') + n + QStringLiteral(".flac"));
+        QVERIFY(!ids.contains(QVariant(0)));
+
+        std::optional<ConvertOptions> options = ConvertOptions();
+        p.pc->setSendOptions([&] { return options; });
+        p.phone->setSendOptions([&] { return options; });
+        p.pc->setEnabled(true);
+        p.phone->setEnabled(true);
+        meet(p);
+        QSignalSpy synced(p.pc.get(), &SyncService::synced);
+        p.pc->showCode();
+        p.phone->pair(p.pc->deviceId(), p.pc->code());
+        QTRY_VERIFY_WITH_TIMEOUT(synced.size() >= 1, 10000);
+        QSignalSpy sent(p.pc.get(), &SyncService::transferFinished), got(p.phone.get(), &SyncService::transferFinished);
+        p.pc->sendMusic(p.phone->deviceId(), {ids.at(0), ids.at(1), ids.at(2), ids.at(5), ids.at(6)});
+        QTRY_VERIFY_WITH_TIMEOUT(sent.size() == 1 && got.size() == 1, 40000);
+        QCOMPARE(sent.at(0).at(3).toString(), QStringLiteral("4 songs. 1 song could not be converted"));
+        QCOMPARE(got.at(0).at(3).toString(), sent.at(0).at(3).toString());
+        const QString there = phoneMusic + QStringLiteral("/Loud/");
+        QCOMPARE(QDir(there).entryList(QDir::Files | QDir::Hidden, QDir::Name), // (and no lyrics without their song)
+                 (QStringList{QStringLiteral("Noise 1.opus"), QStringLiteral("Noise 2.opus"), QStringLiteral("Noise 3.opus"), QStringLiteral("Noise 6.opus")}));
+        Track t;
+        QVERIFY(TagReader::read(there + QStringLiteral("Noise 2.opus"), t));
+        QCOMPARE(t.title, QStringLiteral("Noise 2"));
+        QVERIFY(qAbs(t.durationMs - 20000) < 300);
+        QVERIFY(QFileInfo(there + QStringLiteral("Noise 2.opus")).size() < 600000);
+        QVERIFY(QFileInfo(pcMusic + QStringLiteral("/Loud/Noise 2.flac")).size() > 1000000); // not touched
+
+        // they are the same songs from now on, also the one without tags: hearts go over, and nothing is sent twice
+        QTRY_VERIFY_WITH_TIMEOUT(idAt(*p.b, QStringLiteral("/Noise 6.opus")) && !p.b->scanning(), 15000);
+        p.a->setFavorite(ids.at(0).toLongLong(), true);
+        p.a->setFavorite(ids.at(5).toLongLong(), true);
+        QTRY_VERIFY_WITH_TIMEOUT(p.b->isFavorite(idAt(*p.b, QStringLiteral("/Noise 1.opus"))) && p.b->isFavorite(idAt(*p.b, QStringLiteral("/Noise 6.opus"))), 20000);
+        p.pc->sendMusic(p.phone->deviceId(), {ids.at(0), ids.at(1), ids.at(5)});
+        QTRY_VERIFY_WITH_TIMEOUT(sent.size() == 2, 20000);
+        QCOMPARE(sent.at(1).at(3).toString(), QStringLiteral("All songs were there already"));
+
+        // asked for by the phone: the computer converts; then once more as they are
+        p.phone->getMusic(p.pc->deviceId(), {ids.at(3).toLongLong()});
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(there + QStringLiteral("Noise 4.opus")), 20000);
+        QTRY_COMPARE(got.size(), 3);
+        QTRY_VERIFY_WITH_TIMEOUT(!p.b->scanning(), 10000);
+        options.reset();
+        p.phone->getMusic(p.pc->deviceId(), {ids.at(4).toLongLong()});
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(there + QStringLiteral("Noise 5.flac")), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(got.size() == 4, 5000);
+
+        // and what the comparison makes of it
+        QTRY_VERIFY_WITH_TIMEOUT(!p.b->scanning() && idAt(*p.b, QStringLiteral("/Noise 5.flac")), 10000);
+        LibraryCompare c(p.a.get(), p.pc.get(), p.dirA);
+        c.open(p.phone->deviceId());
+        QTRY_VERIFY_WITH_TIMEOUT(c.ready(), 20000);
+        QCOMPARE(c.hereSongs(), 0);
+        QStringList missing;
+        c.setFilter(QStringLiteral("Loud"));
+        QCOMPARE(c.rowCount(), 1);
+        c.toggleOpen(0);
+        for (int i = 1; i < c.rowCount(); ++i)
+            missing << c.data(c.index(i), LibraryCompare::TitleRole).toString();
+        QCOMPARE(missing, QStringList{QStringLiteral("Noise 7")});
     }
 
     // Stopped half way: whole songs stay, half ones go, and sending again does the rest.

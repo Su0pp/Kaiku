@@ -1,5 +1,6 @@
 #include "TagWriter.h"
 
+#include "TagReader.h"
 #include "Track.h"
 
 #include <QBuffer>
@@ -311,6 +312,72 @@ bool write(const QString &path, const TagEdit &edit, QString *error)
     if (!file->save())
         return fail(QStringLiteral("saving failed (is the file writable and not in use?)"));
     return true;
+}
+
+bool copyAll(const QString &from, const QString &to, QString *error)
+{
+    TagEdit extra;
+    {
+        TagLib::PropertyMap props;
+        {
+            const QByteArray enc = QFile::encodeName(from);
+            TagLib::FileRef ref(enc.constData(), false);
+            if (ref.isNull() || !ref.file() || !ref.file()->isValid()) {
+                if (error)
+                    *error = QStringLiteral("cannot read the tags");
+                return false;
+            }
+            props = ref.file()->properties();
+        }
+        // what is about the old file, not about the song; and the loudness, which is written separately below
+        for (const char *key : {"ENCODER", "ENCODING", "ENCODERSETTINGS", "ENCODEDBY", "REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_PEAK", "REPLAYGAIN_ALBUM_GAIN",
+                                "REPLAYGAIN_ALBUM_PEAK", "REPLAYGAIN_REFERENCE_LOUDNESS", "R128_TRACK_GAIN", "R128_ALBUM_GAIN"})
+            props.erase(key);
+        const QByteArray enc = QFile::encodeName(to);
+        TagLib::FileRef ref(enc.constData(), false);
+        if (ref.isNull() || !ref.file() || !ref.file()->isValid()) {
+            if (error)
+                *error = QStringLiteral("cannot open the new file");
+            return false;
+        }
+        ref.file()->setProperties(props);
+        if (!ref.file()->save()) {
+            if (error)
+                *error = QStringLiteral("saving the tags failed");
+            return false;
+        }
+    }
+    const ReplayGainTags gain = readReplayGain(from);
+    if (gain.any()) {
+        extra.rgTrackGain = gain.trackGain;
+        extra.rgTrackPeak = gain.trackPeak;
+        extra.rgAlbumGain = gain.albumGain;
+        extra.rgAlbumPeak = gain.albumPeak;
+    }
+    QByteArray cover = TagReader::embeddedCover(from);
+    if (!cover.isEmpty()) {
+        bool png = cover.startsWith("\x89PNG"), jpeg = cover.startsWith("\xff\xd8");
+        if (cover.size() > 700 * 1000 || (!png && !jpeg)) {
+            // (a 5 MB picture in a 4 MB song is no use)
+            QImage img = QImage::fromData(cover);
+            if (img.width() > 1200 || img.height() > 1200)
+                img = img.scaled(1200, 1200, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            QByteArray small;
+            QBuffer buf(&small);
+            buf.open(QIODevice::WriteOnly);
+            if (!img.isNull() && img.convertToFormat(QImage::Format_RGB32).save(&buf, "JPEG", 90)) {
+                cover = small;
+                png = false;
+                jpeg = true;
+            }
+        }
+        if (png || jpeg) {
+            extra.cover = TagEdit::Cover::Replace;
+            extra.coverData = cover;
+            extra.coverMime = png ? QStringLiteral("image/png") : QStringLiteral("image/jpeg");
+        }
+    }
+    return extra.isEmpty() || write(to, extra, error);
 }
 
 bool prepareCover(const QString &imagePath, QByteArray *data, QString *mime, QString *error)

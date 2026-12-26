@@ -196,6 +196,7 @@ ApplicationWindow {
     function compareLibraries(deviceId) { goTo("compare"); libraryCompare.open(deviceId) } // what each lacks of the other
     function chooseMusicToSend(deviceId) { sendPopup.openChooser(deviceId) }
     function renameFiles(ids) { renamePopup.openFor(ids) }
+    function convertSongs(ids, title) { convertPopup.openFor(ids, title) } // into smaller files
     function openEqualizer() { equalizerPopup.openIt() }
     function openOutputs(button) { outputPopup.openAt(button) } // where the sound goes
     function openSpeed() { speedPopup.openIt() }
@@ -495,6 +496,11 @@ ApplicationWindow {
     MatchPopup {
         id: matchPopup
         objectName: "matchPopup"
+        app: win
+    }
+    ConvertPopup {
+        id: convertPopup
+        objectName: "convertPopup"
         app: win
     }
     RenamePopup {
@@ -1040,6 +1046,14 @@ ApplicationWindow {
         function onTransferFinished(name, sending, ok, message) {
             sendPopup.close() // (messages show behind an open window)
             if (ok) toast.show((sending ? qsTr("Sent to %1").arg(name) : qsTr("Received from %1").arg(name)) + ": " + message, "", null)
+            else toast.showError(message, "", null)
+        }
+    }
+    Connections {
+        target: converter
+        function onFinished(message, ok) {
+            convertPopup.close()
+            if (ok) toast.show(message, "", null)
             else toast.showError(message, "", null)
         }
     }

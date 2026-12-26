@@ -22,6 +22,8 @@
 #include "BulkMatcher.h"
 #include "SyncService.h"
 #include "LibraryCompare.h"
+#include "Converter.h"
+#include <QProcess>
 #include "TagWriter.h"
 #include "UpdateChecker.h"
 #include "CoverFetcher.h"
@@ -104,6 +106,7 @@ private:
     FakeMusicBrainz *m_fakeMb = nullptr;
     MusicBrainz *m_mb = nullptr;
     ReplayGainScanner *m_gain = nullptr;
+    Converter *m_converter = nullptr;
     LyricsFetcher *m_fetcher = nullptr;
     CoverFetcher *m_covers = nullptr;
     Equalizer *m_eq = nullptr;
@@ -315,6 +318,9 @@ private slots:
         m_sync->setQuiet(true); // nothing goes out into the network the tests run in
         m_sync->setDeviceName(QStringLiteral("This computer"));
         m_engine->rootContext()->setContextProperty(QStringLiteral("deviceSync"), m_sync);
+        m_converter = new Converter(m_library, this);
+        m_sync->setSendOptions([this] { return m_converter->sendOptions(); });
+        m_engine->rootContext()->setContextProperty(QStringLiteral("converter"), m_converter);
         m_engine->rootContext()->setContextProperty(QStringLiteral("libraryCompare"), new LibraryCompare(m_library, m_sync, m_work.filePath(QStringLiteral("data")), this));
         m_engine->rootContext()->setContextProperty(QStringLiteral("spectrum"), m_spectrum);
         m_engine->rootContext()->setContextProperty(QStringLiteral("downloader"), m_downloader);
@@ -2917,6 +2923,108 @@ private slots:
         QCOMPARE(m_sync->udpPort(), quint16(0));
     }
 
+    void convert_popupMakesCopiesAndReplaces()
+    {
+        if (!AudioConvert::program().opus || !AudioConvert::program().mp3)
+            QSKIP("no ffmpeg with libopus and libmp3lame");
+        const bool phoneLayout = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
+        resetPlayer();
+        const int before = m_library->tracks()->totalCount();
+        const QString folder = m_library->folders().first() + QStringLiteral("/Convert me");
+        QVERIFY(QDir().mkpath(folder));
+        const QString song = folder + QStringLiteral("/Large.flac");
+        QCOMPARE(QProcess::execute(AudioConvert::program().path, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                                                                  QStringLiteral("anoisesrc=r=44100:a=0.3:d=20"), QStringLiteral("-ac"), QStringLiteral("2"), song}), 0);
+        TagEdit e;
+        e.title = QStringLiteral("Large");
+        e.album = QStringLiteral("Convert me");
+        QVERIFY(TagWriter::write(song, e));
+        qputenv("KAIKU_TRASH_DIR", m_work.filePath(QStringLiteral("convert-trash")).toUtf8());
+        const auto cleanup = qScopeGuard([&] {
+            qunsetenv("KAIKU_TRASH_DIR");
+            QDir(folder).removeRecursively();
+            m_library->rescan();
+            (void)QTest::qWaitFor([&] { return !m_library->scanning() && m_library->tracks()->totalCount() == before; }, 10000);
+        });
+        m_library->rescan();
+        const auto idOf = [&] {
+            for (const Track &t : m_library->tracks()->allTracks())
+                if (t.title == QStringLiteral("Large"))
+                    return t.id;
+            return qint64(0);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(idOf() && !m_library->scanning(), 10000);
+        const qint64 id = idOf();
+        if (phoneLayout)
+            m_platform->pretendToBeAPhone();
+        m_window->resize(phoneLayout ? 411 : 1200, phoneLayout ? 890 : 760);
+        const auto look = [&](const char *what) {
+            QTest::qWait(300);
+            if (qEnvironmentVariableIsSet("KAIKU_SHOT_DIR"))
+                m_window->grabWindow().save(qEnvironmentVariable("KAIKU_SHOT_DIR") + QStringLiteral("/convert-%1.png").arg(QLatin1String(what)));
+        };
+        const auto openIt = [&] {
+            QMetaObject::invokeMethod(m_window, "convertSongs", Q_ARG(QVariant, QVariantList{id}), Q_ARG(QVariant, QStringLiteral("Large")));
+        };
+        m_converter->setFolder(m_work.filePath(QStringLiteral("converted")));
+        if (phoneLayout) {
+            openIt();
+        } else {
+            go("songs");
+            QTest::qWait(300);
+            const auto all = m_library->tracks()->allTracks();
+            int row = 0;
+            while (all.at(row).id != id)
+                ++row;
+            m_list->setProperty("contentY", qMax(0, row - 3) * 60);
+            QTest::qWait(100);
+            openIt();
+        }
+        QTRY_VERIFY(shown("convertSummary"));
+        QTRY_VERIFY(m_converter->available());
+        QVERIFY2(named("convertSummary")->property("text").toString().startsWith(QStringLiteral("1 song: ")), qPrintable(named("convertSummary")->property("text").toString()));
+        QVERIFY(named("convertGo")->isEnabled());
+        look("open");
+        clickNamed("convertFormat_mp3");
+        QTRY_VERIFY(shown("convertKbps_320"));
+        clickNamed("convertKbps_320");
+        QCOMPARE(m_converter->kbps(), 320);
+        clickNamed("convertFormat_opus");
+        QTRY_VERIFY(shown("convertKbps_96"));
+        clickNamed("convertKbps_96");
+        QSignalSpy done(m_converter, &Converter::finished);
+        clickNamed("convertGo");
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 15000);
+        QVERIFY2(done.at(0).at(1).toBool(), qPrintable(done.at(0).at(0).toString()));
+        QVERIFY(QFile::exists(m_work.filePath(QStringLiteral("converted/Convert me/Large.opus"))) && QFile::exists(song));
+        QTRY_VERIFY(!shown("convertSummary"));
+
+        // in place: asks first
+        openIt();
+        QTRY_VERIFY(shown("convertSummary"));
+        clickNamed("convertReplace");
+        QTRY_VERIFY(!shown("convertFolder"));
+        look("replace");
+        clickNamed("convertGo");
+        QTest::qWait(400);
+        look("confirm");
+        QVERIFY(QFile::exists(song) && !m_converter->running());
+        QMetaObject::invokeMethod(m_window->property("dialog").value<QObject *>(), "accept");
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 2, 15000);
+        QVERIFY(!QFile::exists(song) && QFile::exists(folder + QStringLiteral("/Large.opus")));
+        QTRY_COMPARE_WITH_TIMEOUT(idOf(), id, 10000);
+        QTRY_VERIFY(!m_library->scanning());
+
+        // now it is small: nothing to do
+        openIt();
+        QTRY_VERIFY(shown("convertSummary"));
+        QVERIFY(!named("convertGo")->isEnabled());
+        look("nothing");
+        clickNamed("convertClose");
+        QTRY_VERIFY(!shown("convertSummary"));
+        m_converter->setKbps(128);
+    }
+
     void compare_pageShowsAndCopiesWhatIsMissing()
     {
         const bool phoneLayout = qEnvironmentVariableIsSet("KAIKU_SHOT_PHONE");
@@ -2986,6 +3094,12 @@ private slots:
         flick->setProperty("contentY", named("syncSettings")->y() - 20);
         look("settings");
         QVERIFY(named(phoneLayout ? "syncForgetIcon" : "syncForget")->mapToScene(QPointF(30, 0)).x() <= m_window->width() - 20);
+        // converting on the way, with its choices
+        clickNamed("setting_convertSending");
+        QTRY_VERIFY(shown("syncConvertChoices"));
+        look("settings2");
+        clickNamed("setting_convertSending");
+        QTRY_VERIFY(!shown("syncConvertChoices"));
         clickNamed("syncCompare");
         QTRY_VERIFY_WITH_TIMEOUT(shown("compareList"), 10000);
         QObject *c = m_engine->rootContext()->contextProperty(QStringLiteral("libraryCompare")).value<QObject *>();
@@ -3105,6 +3219,14 @@ private slots:
         clickNamed("sendRow_Night Drive");
         look("picked");
         QSignalSpy sent(m_sync, &SyncService::transferFinished);
+        // the switch for converting: these songs are small already, so the size stays
+        QVERIFY(!m_converter->whenSending());
+        clickNamed("sendConvert");
+        QTRY_VERIFY(m_converter->whenSending());
+        QTRY_VERIFY(named("sendSummary")->property("text").toString().contains(QStringLiteral("about")));
+        look("convert");
+        clickNamed("sendConvert");
+        QTRY_VERIFY(!m_converter->whenSending());
         clickNamed("sendGo");
         QTRY_VERIFY_WITH_TIMEOUT(sent.size() == 1, 20000);
         QVERIFY2(sent.at(0).at(2).toBool(), qPrintable(sent.at(0).at(3).toString()));

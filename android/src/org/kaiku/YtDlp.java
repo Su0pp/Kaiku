@@ -56,6 +56,42 @@ public final class YtDlp {
         }
     }
 
+    /**
+     * ffmpeg as a program: { its file, the folders with its libraries joined by ':' }, or null. The library unpacks
+     * them somewhere in the app's own storage; where exactly is its business, so they are looked for. Takes seconds the
+     * first time.
+     */
+    public static String[] ffmpegCommand(Context context) {
+        if (!present() || !ffmpegPresent() || !init(context)) return null;
+        java.io.File exe = new java.io.File(context.getApplicationInfo().nativeLibraryDir, "libffmpeg.so");
+        if (!exe.exists()) {
+            Log.w(TAG, "ytdlp: no libffmpeg.so to run");
+            return null;
+        }
+        java.util.List<String> dirs = new java.util.ArrayList<>();
+        findLibraries(context.getNoBackupFilesDir(), 0, dirs);
+        findLibraries(context.getFilesDir(), 0, dirs);
+        dirs.add(context.getApplicationInfo().nativeLibraryDir);
+        StringBuilder path = new StringBuilder();
+        for (String d : dirs) {
+            if (path.length() > 0) path.append(':');
+            path.append(d);
+        }
+        Log.i(TAG, "ytdlp: ffmpeg with " + path);
+        return new String[] {exe.getAbsolutePath(), path.toString()};
+    }
+
+    // folders called usr/lib
+    private static void findLibraries(java.io.File dir, int depth, java.util.List<String> out) {
+        java.io.File[] entries = dir == null || depth > 6 ? null : dir.listFiles();
+        if (entries == null) return;
+        for (java.io.File f : entries) {
+            if (!f.isDirectory()) continue;
+            if (f.getName().equals("lib") && dir.getName().equals("usr")) out.add(f.getAbsolutePath());
+            else findLibraries(f, depth + 1, out);
+        }
+    }
+
     public static synchronized String problem() {
         present(); // fills in `problem` when the library is missing
         return problem;

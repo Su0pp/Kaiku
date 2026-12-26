@@ -258,6 +258,18 @@ SheetPopup {
             }
         }
         MenuEntry {
+            objectName: "menuConvert"
+            Layout.fillWidth: true
+            icon: "convert"
+            text: qsTr("Convert…")
+            onTriggered: {
+                const ids = root.single ? [root.ctx.trackId] : root.ctx.model.trackIds()
+                const title = root.headTitle
+                root.close()
+                root.app.convertSongs(ids, title)
+            }
+        }
+        MenuEntry {
             objectName: "menuRename"
             Layout.fillWidth: true
             icon: "folder"
@@ -292,16 +304,22 @@ SheetPopup {
         }
 
         // one line per credited artist
-        Repeater {
-            model: root.goArtists
-            delegate: MenuEntry {
-                required property string modelData
-                Layout.fillWidth: true
-                icon: "person"
-                text: root.goArtists.length > 1 ? qsTr("Go to %1").arg(modelData) : qsTr("Go to artist")
-                onTriggered: {
-                    root.close()
-                    root.app.showArtist(modelData)
+        Column { // (not straight in the layout: rows that change while hidden can crash it, Qt 6.4)
+            Layout.fillWidth: true
+            visible: artistRows.count > 0
+            spacing: 0
+            Repeater {
+                id: artistRows
+                model: root.goArtists
+                delegate: MenuEntry {
+                    required property string modelData
+                    width: parent ? parent.width : 0
+                    icon: "person"
+                    text: root.goArtists.length > 1 ? qsTr("Go to %1").arg(modelData) : qsTr("Go to artist")
+                    onTriggered: {
+                        root.close()
+                        root.app.showArtist(modelData)
+                    }
                 }
             }
         }

@@ -22,6 +22,8 @@ Popup {
     readonly property var paired: deviceSync.devices.filter(d => d.paired)
     readonly property var device: paired.find(d => d.id === wanted) || paired.find(d => d.online) || paired[0] || null
     readonly property var ids: choosing ? library.sendTracks(Object.values(picked)) : given
+    // (asks again when the settings for converting change)
+    readonly property double bytes: converter.summary.length > 0 && (converter.lossy || converter.whenSending || true) ? converter.sendSize(ids) : 0
     property var transfer: deviceSync.transfer
     readonly property bool busy: transfer.active === true
     readonly property bool phone: !!app && app.compact
@@ -32,7 +34,7 @@ Popup {
     dim: true
     focus: true
     width: Math.min(520, parent.width - (phone ? 24 : 48))
-    height: Math.min(busy ? 300 : choosing ? 680 : 236 + deviceFlow.height, parent.height - 48)
+    height: Math.min(busy ? 300 : choosing ? 720 : 290 + deviceFlow.height, parent.height - 48)
     padding: phone ? 18 : 28
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
@@ -128,7 +130,7 @@ Popup {
             }
             Label {
                 width: parent.width
-                text: root.transfer.current || ""
+                text: (root.transfer.converting ? qsTr("Converting: %1") : "%1").arg(root.transfer.current || "")
                 color: Theme.textMuted
                 font.pixelSize: 13
                 elide: Text.ElideRight
@@ -241,7 +243,7 @@ Popup {
         // ---- which device ----
         Flow {
             id: deviceFlow
-            anchors.bottom: summary.top
+            anchors.bottom: convertRow.top
             anchors.bottomMargin: 12
             width: parent.width
             spacing: 8
@@ -257,6 +259,36 @@ Popup {
                 }
             }
         }
+        Item {
+            id: convertRow
+            anchors.bottom: summary.top
+            anchors.bottomMargin: 12
+            width: parent.width
+            height: 40
+            visible: !root.busy
+            Label {
+                anchors.left: parent.left
+                anchors.right: convertSwitch.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                text: converter.whenSending && converter.checked && !converter.available ? converter.hint
+                      : qsTr("Convert on the way (%1)").arg(converter.summary)
+                color: Theme.text
+                font.pixelSize: 14
+                wrapMode: Text.WordWrap
+            }
+            ToggleSwitch {
+                id: convertSwitch
+                objectName: "sendConvert"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                checked: converter.whenSending
+                onToggled: {
+                    converter.whenSending = checked
+                    if (checked) converter.check(true)
+                }
+            }
+        }
         Label {
             id: summary
             objectName: "sendSummary"
@@ -267,7 +299,7 @@ Popup {
             text: !root.device ? qsTr("No device is paired. Settings, Sync")
                   : !root.device.online ? qsTr("%1 is not in reach. Open Kaiku there, in the same network").arg(root.device.name)
                   : root.ids.length === 0 ? qsTr("Nothing picked yet")
-                  : root.songsText(root.ids.length) + " · " + root.sizeText(library.sizeOf(root.ids))
+                  : root.songsText(root.ids.length) + " · " + (converter.whenSending ? qsTr("about %1").arg(root.sizeText(root.bytes)) : root.sizeText(root.bytes))
                     + (root.choosing ? "" : ". " + qsTr("Lyrics files and covers go with them. Songs it has already are left out"))
             color: root.device && root.device.online ? Theme.textDim : Theme.text
             font.pixelSize: 14

@@ -124,6 +124,53 @@ QVariantList Library::duplicateGroups() const
     return out;
 }
 
+bool Library::toTrash(const Track &t)
+{
+    // a test (or a trash-less desktop) can point at a folder to move the files to
+    const QString trashDir = qEnvironmentVariable("KAIKU_TRASH_DIR");
+    if (trashDir.isEmpty())
+        return QFile::moveToTrash(t.path);
+    QDir().mkpath(trashDir);
+    return QFile::rename(t.path, QDir(trashDir).filePath(QStringLiteral("%1-%2").arg(t.id).arg(QFileInfo(t.path).fileName())));
+}
+
+QHash<qint64, QString> Library::swapFiles(const QVector<FileSwap> &swaps)
+{
+    QHash<qint64, QString> failed;
+    QList<qint64> done;
+    for (const FileSwap &s : swaps) {
+        const Track t = m_byId.value(s.id);
+        QString why;
+        bool placed = false; // only what this put there may be taken away again
+        if (m_scanning)
+            why = tr("The library is being scanned. Try again when it is done.");
+        else if (!t.isValid() || !QFileInfo::exists(t.path))
+            why = tr("The song is not there any more");
+        else if (QFileInfo::exists(s.target) || !(placed = QFile::rename(s.part, s.target)))
+            why = tr("A file with that name already exists");
+        else if (!m_db.changePath(t.path, s.target))
+            why = tr("The library could not be updated");
+        else if (!toTrash(t)) {
+            m_db.changePath(s.target, t.path);
+            why = tr("Could not move the file to the trash");
+        }
+        if (why.isEmpty()) {
+            done << s.id;
+            continue;
+        }
+        // back to how it was: the old file has not moved
+        QFile::remove(placed ? s.target : s.part);
+        failed.insert(s.id, why);
+    }
+    if (!done.isEmpty()) {
+        m_watchTimer.stop();
+        reload(false);
+        bumpCoverRevision(done);
+        emit tracksEdited(done);
+    }
+    return failed;
+}
+
 QVariantMap Library::removeDuplicates(const QVariantList &groups)
 {
     QVariantMap result{{QStringLiteral("removed"), 0}, {QStringLiteral("failed"), QVariantList()}, {QStringLiteral("error"), QString()}};
@@ -131,9 +178,6 @@ QVariantMap Library::removeDuplicates(const QVariantList &groups)
         result[QStringLiteral("error")] = tr("The library is being scanned. Try again when it is done.");
         return result;
     }
-
-    // a test (or a trash-less desktop) can point at a folder to move the files to
-    const QString trashDir = qEnvironmentVariable("KAIKU_TRASH_DIR");
 
     QVariantList failed;
     QStringList gonePaths;
@@ -151,14 +195,7 @@ QVariantMap Library::removeDuplicates(const QVariantList &groups)
                 continue;
             auto fail = [&](const QString &why) { failed.append(QVariantMap{{QStringLiteral("path"), t.path}, {QStringLiteral("error"), why}}); };
 
-            bool moved;
-            if (!trashDir.isEmpty()) {
-                QDir().mkpath(trashDir);
-                moved = QFile::rename(t.path, QDir(trashDir).filePath(QStringLiteral("%1-%2").arg(t.id).arg(QFileInfo(t.path).fileName())));
-            } else {
-                moved = QFile::moveToTrash(t.path);
-            }
-            if (!moved) {
+            if (!toTrash(t)) {
                 fail(tr("Could not move the file to the trash"));
                 continue;
             }

@@ -84,6 +84,13 @@ set_tests_properties(match PROPERTIES
     TIMEOUT 120)
 
 # Pictures of artists, against the same fake server.
+qt_add_executable(tst_convert tst_convert.cpp)
+target_link_libraries(tst_convert PRIVATE kaiku_core Qt6::Test)
+add_test(NAME convert COMMAND tst_convert)
+set_tests_properties(convert PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    TIMEOUT 180)
+
 qt_add_executable(tst_artists tst_artists.cpp)
 target_link_libraries(tst_artists PRIVATE kaiku_core Qt6::Test)
 add_test(NAME artists COMMAND tst_artists)

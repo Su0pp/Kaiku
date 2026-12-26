@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioConvert.h"
 #include "SyncCompare.h"
 #include "SyncMerge.h"
 
@@ -14,6 +15,7 @@
 #include <QUdpSocket>
 #include <QVariantList>
 #include <functional>
+#include <optional>
 
 class Library;
 class SyncSession;
@@ -93,6 +95,12 @@ public:
         std::function<bool()> known;
         std::function<bool(const QHash<QString, QString> &)> apply;
     };
+    // Should music be made smaller on its way? The settings of the device that asks for the transfer count, also when it is
+    // the other one that sends (and converts).
+    using SendOptions = std::function<std::optional<ConvertOptions>()>;
+    void setSendOptions(SendOptions o) { m_sendOptions = std::move(o); }
+    std::optional<ConvertOptions> sendOptions() const { return m_sendOptions ? m_sendOptions() : std::nullopt; }
+
     void setSpellings(Spellings s) { m_spellings = std::move(s); }
 
     Q_INVOKABLE void showCode();
@@ -151,6 +159,7 @@ private:
         QString revision;
         qint64 at = 0;
         bool music = false; // its Kaiku can be sent music
+        bool convert = false; // and it takes songs whose size is only about right beforehand
         bool compare = false; // and compared with, and asked for music
     };
     struct Job { // music to send or to get
@@ -159,6 +168,7 @@ private:
         int tries = 0;
         bool get = false;
         bool lyricsOnly = false;
+        std::optional<ConvertOptions> convert;
         QVector<qint64> partners;   // lyricsOnly: ids of the side that receives
     };
 
@@ -201,6 +211,7 @@ private:
     QTcpServer *m_server = nullptr;
     SyncSession *m_session = nullptr; // one at a time
     Spellings m_spellings;
+    SendOptions m_sendOptions;
     QVector<Job> m_jobs; // one after the other
     QString m_compareId;
     int m_compareTries = 0;

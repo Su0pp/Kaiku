@@ -56,6 +56,8 @@ on your phone.
   yearly **Year in review**; click a month in it to see that month on its own, and a day in
   the month to see that day.
 - Backup and restore of your own data: playlists, favorites, play counts and smart playlists.
+- **Converting**: songs into Opus or MP3 with their tags and covers, as copies in a folder, in place of the originals, or on
+  the way to another device (see [Converting](#converting)).
 - **Artist pictures**: your own, `artist.jpg` from the artist's folder, or (if turned on) looked up on Wikimedia Commons and
   fanart.tv. See [Artist pictures](#artist-pictures).
 - **Share cards**: a year, month or day of listening, or some lines of a song's lyrics, as a picture.
@@ -135,7 +137,7 @@ Optional at runtime (desktop):
 | Program | Used for |
 |---|---|
 | `yt-dlp` and `ffmpeg` | the Downloads page |
-| `ffmpeg` | ReplayGain scanning |
+| `ffmpeg` | ReplayGain scanning, converting |
 | `fpcalc` (Chromaprint) | identify by sound |
 
 The UI uses the **Google Sans** font. It comes with Kaiku; an installed copy is used if there is one.
@@ -254,6 +256,20 @@ Notes:
 
 Start Kaiku, then add your music folders in **Settings → Library** or with `--library`. The library is stored in
 `~/.local/share/kaiku`, and settings in `~/.config/kaiku`.
+
+### Converting
+
+**Convert…** in the menu of a song, album or playlist makes smaller files with ffmpeg: Opus (96 to 192 kbps) or MP3 (192 to
+320 kbps). Tags, ReplayGain and the cover go along. Only FLAC and other lossless files are converted, unless **Also songs that
+are compressed already** is on.
+
+- **Copies in a folder** leaves the originals alone. Lyrics files and folder covers are copied too.
+- **Replace the originals** moves the old files to the trash. Favorites, plays and playlists stay with the songs. Not on Android.
+
+A FLAC file whose sound does not match its own checksum is reported as damaged and left as it is.
+
+**Convert music on its way** (Settings → Sync, and in the window for sending) does the same for music sent to another device: the
+device that sends converts, its own files stay as they are.
 
 ### Artist pictures
 
@@ -383,6 +399,7 @@ KAIKU_TEST_LIBRARY=/tmp/kaiku-testlib dbus-run-session -- ctest --test-dir build
 
 - `tst_core` covers the scanner, tags, playback, MPRIS, the `--ctl` interface and Discord.
 - `tst_lyrics` covers the lyrics parsers and providers.
+- `tst_convert` covers converting: tags, covers, damaged files, and replacing. It needs ffmpeg.
 - `tst_artists` covers artist pictures, against a fake server.
 - `tst_match` covers matching the whole library on MusicBrainz, against a fake server.
 - `tst_sync` covers the merge rules, the sealed connection and two libraries that sync and send music over the loopback
@@ -400,7 +417,7 @@ android/        Android manifest additions, Java (media service, widgets), resou
 data/           icon, desktop entry, AppStream metadata
 packaging/      Arch PKGBUILD
 tools/          Android build helpers, test library generator
-tests/          tst_core, tst_artists, tst_lyrics, tst_match, tst_sync, tst_ui
+tests/          tst_core, tst_artists, tst_convert, tst_lyrics, tst_match, tst_sync, tst_ui
 docs/           screenshots
 ```
 

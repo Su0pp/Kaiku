@@ -8,9 +8,12 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QHash>
 #include <QJsonArray>
 #include <QStorageInfo>
+#include <QThreadPool>
+#include <QtConcurrent>
 
 namespace {
 
@@ -35,10 +38,17 @@ QString lyricsEnding(const QString &file)
 SyncTransfer::SyncTransfer(Library *library, Wire wire, bool sending, QObject *parent)
     : QObject(parent), m_library(library), m_wire(std::move(wire)), m_sending(sending)
 {
+    m_patience.setInterval(5000);
+    connect(&m_patience, &QTimer::timeout, this, [this] {
+        if (!m_over && (m_looking || !m_making.isEmpty()))
+            m_wire.say({}, "wait");
+    });
 }
 
 SyncTransfer::~SyncTransfer()
 {
+    if (m_cancel)
+        *m_cancel = true;
     closePart();
 }
 
@@ -76,12 +86,41 @@ QString SyncTransfer::safePath(const QString &path)
 
 // ---- the sender -----------------------------------------------------------
 
-void SyncTransfer::offer(const QVector<qint64> &trackIds, bool lyricsOnly, const QVector<qint64> &partners)
+void SyncTransfer::offer(const QVector<qint64> &trackIds, bool lyricsOnly, const QVector<qint64> &partners, const std::optional<ConvertOptions> &convert)
 {
     if (m_offered || m_over)
         return;
     m_offered = true;
     m_lyricsOnly = lyricsOnly;
+    if (!convert || lyricsOnly) {
+        sendOffer(trackIds, partners);
+        return;
+    }
+    // Is there something to convert with? If not, the songs go as they are.
+    m_looking = true;
+    m_patience.start();
+    auto *w = new QFutureWatcher<bool>(this);
+    connect(w, &QFutureWatcher<bool>::finished, this, [this, w, trackIds, partners, convert] {
+        w->deleteLater();
+        m_looking = false;
+        m_patience.stop();
+        if (m_over)
+            return;
+        if (w->result()) {
+            m_convert = convert;
+            m_cancel = std::make_shared<std::atomic_bool>(false);
+            m_temp = std::make_shared<QTemporaryDir>();
+            if (!m_temp->isValid())
+                m_convert.reset();
+        }
+        sendOffer(trackIds, partners);
+    });
+    w->setFuture(QtConcurrent::run(AudioConvert::pool(), [format = convert->format] { return AudioConvert::program().can(format); }));
+}
+
+void SyncTransfer::sendOffer(const QVector<qint64> &trackIds, const QVector<qint64> &partners)
+{
+    const bool lyricsOnly = m_lyricsOnly;
     QJsonArray items;
     QSet<qint64> seen;
     QSet<QString> folders;
@@ -98,13 +137,14 @@ void SyncTransfer::offer(const QVector<qint64> &trackIds, bool lyricsOnly, const
         if (seen.contains(id) || !t.isValid() || !file.isFile() || file.size() == 0)
             continue;
         seen.insert(id);
-        const QString path = m_library->pathInLibrary(t.path);
+        const bool convert = m_convert && AudioConvert::wanted(t.path, file.size(), t.durationMs, *m_convert);
+        const QString path = convert ? AudioConvert::renamed(m_library->pathInLibrary(t.path), *m_convert) : m_library->pathInLibrary(t.path);
         const QString dir = QFileInfo(path).path() == QLatin1String(".") ? QString() : QFileInfo(path).path() + QLatin1Char('/');
         const int song = int(m_items.size());
-        add({QStringLiteral("song"), t.path, {}, t.displayTitle(), file.size(), -1},
+        add({QStringLiteral("song"), t.path, {}, t.displayTitle(), convert ? AudioConvert::estimate(t.durationMs, *m_convert) : file.size(), -1, convert},
             {{QStringLiteral("path"), path}, {QStringLiteral("title"), t.title}, {QStringLiteral("artist"), t.artist},
              {QStringLiteral("album"), t.album}, {QStringLiteral("ms"), double(t.durationMs)},
-             {QStringLiteral("yours"), double(partners.value(n))}});
+             {QStringLiteral("yours"), double(partners.value(n))}, {QStringLiteral("about"), convert}});
         for (const QString &lyrics : {LyricsText::lyricsfilePath(t.path), LyricsText::sidecarPath(t.path)}) {
             const qint64 size = lyrics.isEmpty() ? 0 : QFileInfo(lyrics).size();
             if (size > 0 && size < kMaxSide)
@@ -129,31 +169,84 @@ void SyncTransfer::offer(const QVector<qint64> &trackIds, bool lyricsOnly, const
     m_wire.say({{QStringLiteral("items"), items}, {QStringLiteral("lyricsOnly"), lyricsOnly}}, "offer");
 }
 
+// A few songs ahead of the one that is being sent; not all at once, or the temporary folder would fill up.
+void SyncTransfer::convertAhead()
+{
+    const int atOnce = AudioConvert::pool()->maxThreadCount();
+    while (!m_over && m_ahead < m_wanted.size() && m_making.size() < atOnce && m_making.size() + m_made.size() < atOnce + 2) {
+        const int i = m_wanted.at(m_ahead++);
+        const Item &item = m_items.at(i);
+        if (!item.convert)
+            continue;
+        m_making.insert(i);
+        auto *w = new QFutureWatcher<Made>(this);
+        connect(w, &QFutureWatcher<Made>::finished, this, [this, w, i] {
+            w->deleteLater();
+            m_making.remove(i);
+            m_made.insert(i, w->result());
+            more();
+        });
+        w->setFuture(QtConcurrent::run(AudioConvert::pool(), [source = item.source, o = *m_convert, cancel = m_cancel, temp = m_temp, i] {
+            const QString file = temp->filePath(QString::number(i) + QLatin1Char('.') + o.format);
+            return Made{file, AudioConvert::convert(source, file, o, cancel)};
+        }));
+    }
+    if (m_making.isEmpty())
+        m_patience.stop();
+    else if (!m_patience.isActive())
+        m_patience.start();
+}
+
 void SyncTransfer::more()
 {
     if (!m_sending || !m_answered || m_over)
         return;
+    if (m_convert)
+        convertAhead();
     while (m_wire.waiting() < kWaiting) {
         if (m_now < 0) {
             if (m_next >= m_wanted.size()) {
                 if (m_next++ == m_wanted.size()) // once
-                    m_wire.say({}, "end");
+                    m_wire.say({{QStringLiteral("failed"), m_failed}}, "end");
                 return;
             }
-            m_now = m_wanted.at(m_next++);
-            const Item &i = m_items.at(m_now);
-            m_file.setFileName(i.source);
-            if (i.kind == QLatin1String("song"))
+            const int next = m_wanted.at(m_next);
+            Item &i = m_items[next];
+            const bool song = i.kind == QLatin1String("song");
+            if (song)
                 m_current = i.title;
-            if (!m_file.open(QIODevice::ReadOnly) || m_file.size() != i.size) { // gone or changed since
+            if (i.convert && !m_made.contains(next)) { // comes back here when it is done
+                emit progressed();
+                return;
+            }
+            ++m_next;
+            QString file = i.source;
+            if (i.convert) {
+                const Made made = m_made.take(next);
+                convertAhead();
+                if (!made.error.isEmpty()) {
+                    qWarning("sending: %s was not converted: %s", qPrintable(i.source), qPrintable(made.error));
+                    ++m_failed;
+                    m_lost.insert(next);
+                    m_bytes -= i.size;
+                    --m_songs;
+                    continue;
+                }
+                file = made.file;
+                const qint64 size = QFileInfo(file).size();
+                m_bytes += size - i.size;
+                i.size = size;
+            }
+            m_file.setFileName(file);
+            if (m_lost.contains(i.song) || !m_file.open(QIODevice::ReadOnly) || m_file.size() != i.size) { // gone or changed since
                 m_file.close();
                 m_bytes -= i.size;
-                m_songs -= i.kind == QLatin1String("song");
-                m_now = -1;
+                m_songs -= song;
                 continue;
             }
+            m_now = next;
             m_fileLeft = i.size;
-            m_wire.say({{QStringLiteral("i"), m_now}}, "file");
+            m_wire.say({{QStringLiteral("i"), m_now}, {QStringLiteral("size"), double(i.size)}}, "file");
         }
         const QByteArray piece = m_file.read(std::min(kPiece, m_fileLeft));
         if (piece.isEmpty()) {
@@ -165,6 +258,8 @@ void SyncTransfer::more()
         m_bytesDone += piece.size();
         if (m_fileLeft == 0) {
             m_file.close();
+            if (m_items.at(m_now).convert)
+                m_file.remove(); // the temporary one
             m_songsDone += m_items.at(m_now).kind == QLatin1String("song");
             m_now = -1;
         }
@@ -201,6 +296,9 @@ void SyncTransfer::answer(const QJsonObject &o)
     }
     m_lyricsOnly = o.value(QStringLiteral("lyricsOnly")).toBool();
     const SongFinder finder(m_library->tracks()->allTracks());
+    QSet<QString> known;                 // files of the library, for songs whose size is only about right
+    for (const Track &t : m_library->tracks()->allTracks())
+        known.insert(t.path);
     QSet<QString> taken;                 // file names given out in here
     QSet<QString> folders;               // where a new song goes
     QHash<int, QString> songAt;          // offered song -> its file on this device, new or not
@@ -210,6 +308,7 @@ void SyncTransfer::answer(const QJsonObject &o)
         item.kind = x.value(QStringLiteral("kind")).toString();
         item.size = num(x.value(QStringLiteral("size")));
         item.title = x.value(QStringLiteral("title")).toString();
+        item.convert = x.value(QStringLiteral("about")).toBool();
         const QString path = safePath(x.value(QStringLiteral("path")).toString());
         bool want = !path.isEmpty() && item.size > 0;
         const QString place = m_folder + QLatin1Char('/') + path;
@@ -228,7 +327,7 @@ void SyncTransfer::answer(const QJsonObject &o)
                 ++m_had;
                 want = false;
                 songAt.insert(i, have.path);
-            } else if (QFileInfo(place).isFile() && QFileInfo(place).size() == item.size) {
+            } else if (QFileInfo(place).isFile() && (item.convert ? !known.contains(place) : QFileInfo(place).size() == item.size)) {
                 ++m_had; // there, only not (yet) in the library
                 want = false;
                 songAt.insert(i, place);
@@ -286,7 +385,18 @@ void SyncTransfer::startFile(const QJsonObject &o)
         finish(false, tr("The other device sent something unexpected"));
         return;
     }
-    const Item &item = m_items.at(i);
+    Item &item = m_items[i];
+    if (item.convert) {
+        const qint64 size = num(o.value(QStringLiteral("size")));
+        const qint64 room = QStorageInfo(m_folder).bytesAvailable();
+        if (size <= 0 || (room >= 0 && size > room)) {
+            m_wire.say({{QStringLiteral("why"), QStringLiteral("folder")}}, "no");
+            finish(false, tr("There is not enough room for the music on this device"));
+            return;
+        }
+        m_bytes += size - item.size;
+        item.size = size;
+    }
     m_now = i;
     m_fileLeft = item.size;
     if (item.kind == QLatin1String("song"))
@@ -386,6 +496,7 @@ void SyncTransfer::message(const QJsonObject &o)
     } else if (!m_sending && t == QLatin1String("file")) {
         startFile(o);
     } else if (!m_sending && t == QLatin1String("end") && m_answered && m_now < 0) {
+        m_failed = o.value(QStringLiteral("failed")).toInt();
         m_wire.say({{QStringLiteral("songs"), m_songsDone}, {QStringLiteral("lyrics"), m_lyricsDone}}, "stored");
         finish(true, summary());
     }
@@ -396,6 +507,9 @@ void SyncTransfer::finish(bool ok, const QString &message)
     if (m_over)
         return;
     m_over = true;
+    m_patience.stop();
+    if (m_cancel)
+        *m_cancel = true;
     closePart();
     emit finished(ok, message);
 }
@@ -404,7 +518,8 @@ QVariantMap SyncTransfer::progress() const
 {
     return {{QStringLiteral("sending"), m_sending}, {QStringLiteral("songs"), m_songs},       {QStringLiteral("songsDone"), m_songsDone},
             {QStringLiteral("bytes"), m_bytes},     {QStringLiteral("bytesDone"), m_bytesDone}, {QStringLiteral("current"), m_current},
-            {QStringLiteral("had"), m_had},         {QStringLiteral("started"), m_answered}};
+            {QStringLiteral("had"), m_had},         {QStringLiteral("started"), m_answered},
+            {QStringLiteral("converting"), m_sending && m_answered && m_now < 0 && !m_making.isEmpty()}};
 }
 
 QString SyncTransfer::summary() const
@@ -412,6 +527,10 @@ QString SyncTransfer::summary() const
     const auto songs = [](int n) { return n == 1 ? tr("1 song") : tr("%1 songs").arg(n); };
     if (m_lyricsOnly)
         return m_lyricsDone == 0 ? tr("No new lyrics") : m_lyricsDone == 1 ? tr("1 lyrics file") : tr("%1 lyrics files").arg(m_lyricsDone);
+    if (m_failed > 0) {
+        const QString lost = m_failed == 1 ? tr("1 song could not be converted") : tr("%1 songs could not be converted").arg(m_failed);
+        return m_songsDone == 0 ? lost : songs(m_songsDone) + QStringLiteral(". ") + lost;
+    }
     if (m_songsDone == 0 && m_lyricsDone > 0)
         return m_lyricsDone == 1 ? tr("The songs were there already, 1 lyrics file is new")
                                  : tr("The songs were there already, %1 lyrics files are new").arg(m_lyricsDone);

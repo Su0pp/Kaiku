@@ -449,14 +449,16 @@ private:
             if (!m_outgoing)
                 say({}, "hi");
             else if (sends())
-                m_transfer->offer(m_job.tracks, m_job.lyricsOnly, m_job.partners);
+                m_transfer->offer(m_job.tracks, m_job.lyricsOnly, m_job.partners, m_job.convert);
             else
                 say({{QStringLiteral("songs"), numbers(m_job.tracks)}, {QStringLiteral("lyricsOnly"), m_job.lyricsOnly},
-                     {QStringLiteral("partners"), numbers(m_job.partners)}}, "please");
+                     {QStringLiteral("partners"), numbers(m_job.partners)},
+                     {QStringLiteral("convert"), m_job.convert ? QJsonValue(m_job.convert->toJson()) : QJsonValue()}}, "please");
         } else if (o.value(QStringLiteral("t")).toString() == QLatin1String("please")) {
             if (m_transfer && !m_outgoing && sends())
                 m_transfer->offer(numbersFrom(o.value(QStringLiteral("songs"))), o.value(QStringLiteral("lyricsOnly")).toBool(),
-                                  numbersFrom(o.value(QStringLiteral("partners"))));
+                                  numbersFrom(o.value(QStringLiteral("partners"))),
+                                  o.value(QStringLiteral("convert")).isObject() ? std::optional(ConvertOptions::fromJson(o.value(QStringLiteral("convert")).toObject())) : std::nullopt);
         } else if (m_transfer) {
             const bool began = m_transfer->progress().value(QStringLiteral("started")).toBool();
             m_transfer->message(o);
@@ -930,6 +932,7 @@ void SyncService::send(const char *what, const QHostAddress &to, quint16 port)
                         {QStringLiteral("port"), int(m_server->serverPort())},
                         {QStringLiteral("music"), true},
                         {QStringLiteral("compare"), true},
+                        {QStringLiteral("convert"), true},
                         {QStringLiteral("revision"), m_peers.isEmpty() ? QString() : revision()}};
     m_udp->writeDatagram(json(o), to, port);
 }
@@ -993,6 +996,7 @@ void SyncService::readDatagrams()
         s.at = nowMs();
         s.music = o.value(QStringLiteral("music")).toBool();
         s.compare = o.value(QStringLiteral("compare")).toBool();
+        s.convert = o.value(QStringLiteral("convert")).toBool();
         m_seen.insert(id, s);
         if (peer(id)) {
             // the one that asked goes first; this side only if nothing came of that
@@ -1287,6 +1291,8 @@ void SyncService::addJobs(const QVector<Job> &jobs)
         no = tr("Other music is still on its way");
     else
         no = notNow(first.id, first.get || first.lyricsOnly);
+    if (no.isEmpty() && first.convert && !m_seen.value(first.id).convert)
+        no = tr("Kaiku on %1 is too old to be sent converted music. Update it, or turn converting off").arg(peer(first.id)->name);
     if (!no.isEmpty()) {
         emit transferFinished(peer(first.id)->name, !first.get, false, no);
         return;
@@ -1302,6 +1308,7 @@ void SyncService::sendMusic(const QString &deviceId, const QVariantList &trackId
     j.id = deviceId;
     for (const QVariant &v : trackIds)
         j.tracks.append(v.toLongLong());
+    j.convert = sendOptions();
     if (!j.tracks.isEmpty())
         addJobs({j});
 }
@@ -1312,6 +1319,7 @@ void SyncService::getMusic(const QString &deviceId, const QVector<qint64> &their
     j.id = deviceId;
     j.tracks = theirIds;
     j.get = true;
+    j.convert = sendOptions();
     if (!j.tracks.isEmpty())
         addJobs({j});
 }

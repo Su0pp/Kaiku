@@ -16,7 +16,7 @@ public:
     {
         for (const Track &t : all) {
             byPath.insert(t.path, t.id);
-            byName.insert(QFileInfo(t.path).fileName().toCaseFolded(), t);
+            byName.insert(stem(t.path).toCaseFolded(), t);
             byTags.insert(norm(t.title) + QLatin1Char('\x1f') + norm(t.artist), t);
         }
     }
@@ -33,13 +33,17 @@ public:
                 qint64 best = 0;
                 int bestScore = 0;
                 bool tie = false;
-                const auto cands = byName.values(want.last().toCaseFolded());
+                // (without its ending: a converted copy is the same song. The same ending is still the better match.)
+                const QString ending = QFileInfo(path).suffix();
+                const auto cands = byName.values(stem(path).toCaseFolded());
                 for (const Track &c : cands) {
                     const QStringList have = tailParts(c.path);
-                    int score = 0;
-                    while (score < want.size() && score < have.size()
-                           && have.at(have.size() - 1 - score).compare(want.at(want.size() - 1 - score), Qt::CaseInsensitive) == 0)
-                        ++score;
+                    int same = 1;
+                    while (same < want.size() && same < have.size()
+                           && have.at(have.size() - 1 - same).compare(want.at(want.size() - 1 - same), Qt::CaseInsensitive) == 0)
+                        ++same;
+                    const bool sameEnding = QFileInfo(c.path).suffix().compare(ending, Qt::CaseInsensitive) == 0;
+                    const int score = 2 * same + sameEnding;
                     if (score > bestScore) {
                         best = c.id;
                         bestScore = score;
@@ -48,7 +52,7 @@ public:
                         tie = true;
                     }
                 }
-                if (best && !tie && (bestScore >= 2 || cands.size() == 1))
+                if (best && !tie && (bestScore >= 4 || (cands.size() == 1 && bestScore == 3)))
                     return best;
             }
         }
@@ -74,6 +78,11 @@ private:
     static QString norm(const QString &s)
     {
         return s.simplified().toCaseFolded();
+    }
+
+    static QString stem(const QString &path)
+    {
+        return QFileInfo(QString(path).replace(QLatin1Char('\\'), QLatin1Char('/'))).completeBaseName();
     }
 
     static QStringList tailParts(const QString &path)
@@ -106,8 +115,9 @@ public:
         if (!t.isValid() || (ms > 0 && t.durationMs > 0 && qAbs(ms - t.durationMs) > 3000))
             return {};
         const bool sameTitle = t.title.simplified().toCaseFolded() == title.simplified().toCaseFolded();
-        const QString end = path.startsWith(QLatin1Char('/')) ? path : QLatin1Char('/') + path;
-        return sameTitle || t.path.endsWith(end, Qt::CaseInsensitive) ? t : Track();
+        const auto bare = [](const QString &p) { return p.left(p.size() - QFileInfo(p).suffix().size()); };
+        const QString end = bare(path.startsWith(QLatin1Char('/')) ? path : QLatin1Char('/') + path);
+        return sameTitle || bare(t.path).endsWith(end, Qt::CaseInsensitive) ? t : Track();
     }
 
 private:

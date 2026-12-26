@@ -82,71 +82,77 @@ Rectangle {
             }
         }
 
-        Repeater {
-            model: [
-                {id: "home", icon: "home", label: qsTr("Home"), count: 0},
-                {id: "songs", icon: "note", label: qsTr("Library"), count: library.tracks.totalCount},
-                {id: "albums", icon: "album", label: qsTr("Albums"), count: library.albums.totalCount},
-                {id: "artists", icon: "person", label: qsTr("Artists"), count: library.artists.totalCount},
-                {id: "playlists", icon: "playlist", label: qsTr("Playlists"), count: library.playlists.count},
-                {id: "favorites", icon: "heart", label: qsTr("Favorites"), count: library.favorites.totalCount},
-                {id: "stats", icon: "chart", label: qsTr("Stats"), count: 0},
-                {id: "year", icon: "calendar", label: qsTr("Year in review"), count: 0},
-                {id: "downloads", icon: "download", label: qsTr("Downloads"), count: 0},
-                {id: "settings", icon: "settings", label: qsTr("Settings"), count: 0}
-            ]
+        Column { // (not straight in the layout: rows that change while hidden can crash it, Qt 6.4)
+            Layout.fillWidth: true
+            visible: navRows.count > 0
+            spacing: 6
+            Repeater {
+                id: navRows
+                model: [
+                    {id: "home", icon: "home", label: qsTr("Home"), count: 0},
+                    {id: "songs", icon: "note", label: qsTr("Library"), count: library.tracks.totalCount},
+                    {id: "albums", icon: "album", label: qsTr("Albums"), count: library.albums.totalCount},
+                    {id: "artists", icon: "person", label: qsTr("Artists"), count: library.artists.totalCount},
+                    {id: "playlists", icon: "playlist", label: qsTr("Playlists"), count: library.playlists.count},
+                    {id: "favorites", icon: "heart", label: qsTr("Favorites"), count: library.favorites.totalCount},
+                    {id: "stats", icon: "chart", label: qsTr("Stats"), count: 0},
+                    {id: "year", icon: "calendar", label: qsTr("Year in review"), count: 0},
+                    {id: "downloads", icon: "download", label: qsTr("Downloads"), count: 0},
+                    {id: "settings", icon: "settings", label: qsTr("Settings"), count: 0}
+                ]
 
-            delegate: Rectangle {
-                id: navItem
-                required property var modelData
-                readonly property bool selected: root.section === modelData.id
+                delegate: Rectangle {
+                    id: navItem
+                    required property var modelData
+                    readonly property bool selected: root.section === modelData.id
 
-                objectName: root.namePrefix + modelData.id
-                Layout.fillWidth: true
-                implicitHeight: 48
-                radius: root.collapsed ? 22 : 24
-                color: selected ? Theme.primaryContainer : navHover.hovered ? Theme.card : "transparent"
+                    objectName: root.namePrefix + modelData.id
+                    width: parent ? parent.width : 0
+                    implicitHeight: 48
+                    radius: root.collapsed ? 22 : 24
+                    color: selected ? Theme.primaryContainer : navHover.hovered ? Theme.card : "transparent"
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: root.collapsed ? 0 : 18
-                    anchors.rightMargin: root.collapsed ? 0 : 20
-                    spacing: 12
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: root.collapsed ? 0 : 18
+                        anchors.rightMargin: root.collapsed ? 0 : 20
+                        spacing: 12
 
-                    Item { visible: root.collapsed; Layout.fillWidth: true }
-                    Icon {
-                        name: navItem.modelData.icon
-                        color: navItem.selected ? Theme.text : Theme.textDim
-                        size: 22
+                        Item { visible: root.collapsed; Layout.fillWidth: true }
+                        Icon {
+                            name: navItem.modelData.icon
+                            color: navItem.selected ? Theme.text : Theme.textDim
+                            size: 22
+                        }
+                        Item { visible: root.collapsed; Layout.fillWidth: true }
+                        Label {
+                            visible: !root.collapsed
+                            Layout.fillWidth: true
+                            text: navItem.modelData.label
+                            color: navItem.selected ? Theme.text : Theme.textDim
+                            font.pixelSize: 15
+                            font.weight: navItem.selected ? Font.Medium : Font.Normal
+                        }
+                        Label {
+                            visible: navItem.modelData.count > 0 && !root.collapsed
+                            text: navItem.modelData.count
+                            color: Theme.textMuted
+                            font.pixelSize: 13
+                        }
                     }
-                    Item { visible: root.collapsed; Layout.fillWidth: true }
-                    Label {
-                        visible: !root.collapsed
-                        Layout.fillWidth: true
+                    HoverHandler {
+                        id: navHover
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                    AppToolTip {
+                        objectName: namePrefix + navItem.modelData.id + "Tip"
+                        visible: root.collapsed && navHover.hovered
                         text: navItem.modelData.label
-                        color: navItem.selected ? Theme.text : Theme.textDim
-                        font.pixelSize: 15
-                        font.weight: navItem.selected ? Font.Medium : Font.Normal
                     }
-                    Label {
-                        visible: navItem.modelData.count > 0 && !root.collapsed
-                        text: navItem.modelData.count
-                        color: Theme.textMuted
-                        font.pixelSize: 13
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.navigate(navItem.modelData.id)
                     }
-                }
-                HoverHandler {
-                    id: navHover
-                    cursorShape: Qt.PointingHandCursor
-                }
-                AppToolTip {
-                    objectName: namePrefix + navItem.modelData.id + "Tip"
-                    visible: root.collapsed && navHover.hovered
-                    text: navItem.modelData.label
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: root.navigate(navItem.modelData.id)
                 }
             }
         }

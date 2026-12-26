@@ -130,6 +130,17 @@ Item {
                 onClicked: libraryCompare.pickAll(!libraryCompare.allPicked)
             }
             PillButton {
+                objectName: "compareConvert"
+                visible: libraryCompare.ready && !root.lyrics && !libraryCompare.showHidden && list.count > 0
+                filled: false
+                icon: converter.whenSending ? "check" : ""
+                text: converter.whenSending ? qsTr("Convert: %1").arg(converter.summary) : qsTr("Convert")
+                onClicked: {
+                    converter.whenSending = !converter.whenSending
+                    if (converter.whenSending) converter.check(true)
+                }
+            }
+            PillButton {
                 objectName: "compareHidden"
                 visible: libraryCompare.ready && (libraryCompare.hiddenAlbums > 0 || libraryCompare.showHidden)
                 filled: false
@@ -331,7 +342,7 @@ Item {
                 objectName: "comparePicked"
                 Layout.fillWidth: true
                 text: root.copying ? (deviceSync.transfer.started ? qsTr("%1 of %2 songs").arg(deviceSync.transfer.songsDone).arg(deviceSync.transfer.songs) : qsTr("Asking %1…").arg(root.other))
-                                   : Theme.songs(libraryCompare.picked) + " · " + root.sizeText(libraryCompare.pickedBytes)
+                                   : Theme.songs(libraryCompare.picked) + " · " + root.sizeText(converter.whenSending || converter.summary.length > 0 ? libraryCompare.pickedBytes : 0)
                 color: Theme.text
                 font.pixelSize: 14
                 elide: Text.ElideRight

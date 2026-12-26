@@ -52,6 +52,10 @@ ReplayGainTags readReplayGain(const QString &path);
 // been applied.
 bool write(const QString &path, const TagEdit &edit, QString *error = nullptr);
 
+// Puts all tags of one file into another (of any format), with ReplayGain the way that format writes it, and the front
+// cover (made smaller if it is a big one). For a converted copy.
+bool copyAll(const QString &from, const QString &to, QString *error = nullptr);
+
 // Loads an image file for use as a cover: JPEG and PNG are kept as they are
 // unless larger than 1400 px on a side, anything else (or anything larger) is
 // converted to JPEG. Returns empty data and sets `error` if it is not an image.

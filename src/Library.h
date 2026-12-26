@@ -240,6 +240,12 @@ public:
     // groups = [{keep: id, remove: [id, ...]}]. Favorites, plays, playlist places and the instrumental
     // mark of a removed copy go to the kept one. Returns {removed, failed: [{path, error}], error}.
     // Nothing is deleted for good: when a file cannot be moved to the trash it stays, and so does its song.
+    // A converted song takes the place of the old file: `part` becomes `target` (in the same folder, same name, other
+    // ending), the old file goes to the trash, and the song keeps its id with everything that hangs on it.
+    // Returns what went wrong, per id; those songs are as they were. Not while scanning.
+    struct FileSwap { qint64 id = 0; QString part, target; };
+    QHash<qint64, QString> swapFiles(const QVector<FileSwap> &swaps);
+    static bool toTrash(const Track &t); // (KAIKU_TRASH_DIR: into that folder instead)
     Q_INVOKABLE QVariantMap removeDuplicates(const QVariantList &groups);
 
     // --- search everything at once (LibrarySearch.cpp) ---------------------------------

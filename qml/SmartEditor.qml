@@ -184,67 +184,73 @@ Popup {
                 }
             }
 
-            Repeater {
-                model: root.rules.length // a count, so typing in a rule keeps its row (and focus)
-                delegate: RowLayout {
-                    id: ruleRow
-                    required property int index
-                    readonly property var modelData: root.rules[index] || ({field: "artist", op: "contains", value: ""})
-                    readonly property string type: root.fieldType(modelData.field)
-                    Layout.fillWidth: true
-                    spacing: 8
+            Column { // (not straight in the layout: rows that change while hidden can crash it, Qt 6.4)
+                Layout.fillWidth: true
+                visible: ruleRows.count > 0
+                spacing: 16
+                Repeater {
+                    id: ruleRows
+                    model: root.rules.length // a count, so typing in a rule keeps its row (and focus)
+                    delegate: RowLayout {
+                        id: ruleRow
+                        required property int index
+                        readonly property var modelData: root.rules[index] || ({field: "artist", op: "contains", value: ""})
+                        readonly property string type: root.fieldType(modelData.field)
+                        width: parent ? parent.width : 0
+                        spacing: 8
 
-                    Picker {
-                        objectName: "ruleField_" + ruleRow.index
-                        options: root.fields
-                        current: ruleRow.modelData.field
-                        onPicked: (key) => root.setField(ruleRow.index, key)
-                    }
-                    Picker {
-                        objectName: "ruleOp_" + ruleRow.index
-                        options: root.operators[ruleRow.type]
-                        current: ruleRow.modelData.op
-                        onPicked: (key) => root.setRule(ruleRow.index, {op: key})
-                    }
-                    TextField {
-                        objectName: "ruleValue_" + ruleRow.index
-                        visible: ruleRow.type !== "bool"
-                        Layout.fillWidth: true
-                        implicitHeight: 40
-                        text: ruleRow.modelData.value
-                        placeholderText: ruleRow.type === "text" ? qsTr("text") : qsTr("number")
-                        placeholderTextColor: Theme.textMuted
-                        color: Theme.text
-                        font.pixelSize: 14
-                        leftPadding: 14
-                        selectByMouse: true
-                        inputMethodHints: ruleRow.type === "text" ? Qt.ImhNone : Qt.ImhFormattedNumbersOnly
-                        onTextEdited: root.setRule(ruleRow.index, {value: text})
-                        background: Rectangle {
-                            radius: 20
-                            color: Theme.cardHigh
-                            border.color: parent.activeFocus ? Theme.primary : "transparent"
-                            border.width: 2
+                        Picker {
+                            objectName: "ruleField_" + ruleRow.index
+                            options: root.fields
+                            current: ruleRow.modelData.field
+                            onPicked: (key) => root.setField(ruleRow.index, key)
                         }
-                    }
-                    Label {
-                        visible: ruleRow.type === "date"
-                        text: ruleRow.modelData.op === "before" ? qsTr("days ago") : qsTr("days")
-                        color: Theme.textDim
-                        font.pixelSize: 14
-                    }
-                    Item {
-                        visible: ruleRow.type === "bool"
-                        Layout.fillWidth: true
-                    }
-                    IconButton {
-                        objectName: "ruleRemove_" + ruleRow.index
-                        implicitWidth: 36
-                        implicitHeight: 36
-                        icon: "close"
-                        iconSize: 18
-                        enabled: root.rules.length > 1
-                        onClicked: root.removeRule(ruleRow.index)
+                        Picker {
+                            objectName: "ruleOp_" + ruleRow.index
+                            options: root.operators[ruleRow.type]
+                            current: ruleRow.modelData.op
+                            onPicked: (key) => root.setRule(ruleRow.index, {op: key})
+                        }
+                        TextField {
+                            objectName: "ruleValue_" + ruleRow.index
+                            visible: ruleRow.type !== "bool"
+                            Layout.fillWidth: true
+                            implicitHeight: 40
+                            text: ruleRow.modelData.value
+                            placeholderText: ruleRow.type === "text" ? qsTr("text") : qsTr("number")
+                            placeholderTextColor: Theme.textMuted
+                            color: Theme.text
+                            font.pixelSize: 14
+                            leftPadding: 14
+                            selectByMouse: true
+                            inputMethodHints: ruleRow.type === "text" ? Qt.ImhNone : Qt.ImhFormattedNumbersOnly
+                            onTextEdited: root.setRule(ruleRow.index, {value: text})
+                            background: Rectangle {
+                                radius: 20
+                                color: Theme.cardHigh
+                                border.color: parent.activeFocus ? Theme.primary : "transparent"
+                                border.width: 2
+                            }
+                        }
+                        Label {
+                            visible: ruleRow.type === "date"
+                            text: ruleRow.modelData.op === "before" ? qsTr("days ago") : qsTr("days")
+                            color: Theme.textDim
+                            font.pixelSize: 14
+                        }
+                        Item {
+                            visible: ruleRow.type === "bool"
+                            Layout.fillWidth: true
+                        }
+                        IconButton {
+                            objectName: "ruleRemove_" + ruleRow.index
+                            implicitWidth: 36
+                            implicitHeight: 36
+                            icon: "close"
+                            iconSize: 18
+                            enabled: root.rules.length > 1
+                            onClicked: root.removeRule(ruleRow.index)
+                        }
                     }
                 }
             }

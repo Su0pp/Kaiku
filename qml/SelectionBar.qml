@@ -82,6 +82,16 @@ Rectangle {
             }
         }
         IconButton {
+            objectName: "selectionConvert"
+            visible: !platform.canShare
+            enabled: root.count > 0
+            icon: "convert"
+            onClicked: {
+                root.app.convertSongs(root.ids, "")
+                root.app.endSelection()
+            }
+        }
+        IconButton {
             objectName: "selectionSend"
             visible: deviceSync.hasPaired && !platform.canShare // (a phone has no room for both)
             enabled: root.count > 0

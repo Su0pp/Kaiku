@@ -66,17 +66,23 @@ Rectangle {
         }
         contentItem: ColumnLayout {
             spacing: 0
-            Repeater {
-                model: root.options
-                delegate: MenuEntry {
-                    required property var modelData
-                    objectName: "pick_" + modelData.key
-                    Layout.fillWidth: true
-                    text: modelData.label
-                    checked: modelData.key === root.current
-                    onTriggered: {
-                        popup.close()
-                        root.picked(modelData.key)
+            Column { // (not straight in the layout: rows that change while hidden can crash it, Qt 6.4)
+                Layout.fillWidth: true
+                visible: optionRows.count > 0
+                spacing: 0
+                Repeater {
+                    id: optionRows
+                    model: root.options
+                    delegate: MenuEntry {
+                        required property var modelData
+                        objectName: "pick_" + modelData.key
+                        width: parent ? parent.width : 0
+                        text: modelData.label
+                        checked: modelData.key === root.current
+                        onTriggered: {
+                            popup.close()
+                            root.picked(modelData.key)
+                        }
                     }
                 }
             }

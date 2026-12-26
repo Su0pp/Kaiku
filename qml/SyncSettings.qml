@@ -175,6 +175,28 @@ SettingsSection {
         }
     }
 
+    SettingsRow {
+        visible: deviceSync.hasPaired
+        text: qsTr("Convert music on its way")
+        hint: converter.whenSending && converter.checked && !converter.available ? converter.hint
+              : qsTr("Songs you send or get from here arrive as smaller files. The device that sends them does the work; its own files stay as they are")
+        ToggleSwitch {
+            objectName: "setting_convertSending"
+            checked: converter.whenSending
+            onToggled: {
+                converter.whenSending = checked
+                if (checked) converter.check(true)
+            }
+        }
+    }
+    ConvertChoices {
+        objectName: "syncConvertChoices"
+        namePrefix: "sync_"
+        Layout.fillWidth: true
+        visible: deviceSync.hasPaired && converter.whenSending
+    }
+    Component.onCompleted: if (converter.whenSending) converter.check()
+
     // typing the code of the other one (outside the list: that is made anew whenever a device answers)
     SettingsRow {
         visible: deviceSync.enabled && root.pairId.length > 0
