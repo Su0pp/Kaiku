@@ -1,0 +1,70 @@
+# Builds the Nix package and evaluates the flake, against the nixpkgs of today. On its own, so that a change in nixpkgs
+# never holds up a release (build.yml).
+name: Nix
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nix:
+    name: Nix package
+    runs-on: ubuntu-24.04
+    steps:
+      # actions/checkout cannot fetch SHA-256 repositories yet, so check out with plain git (works for SHA-1 too)
+      - name: Check out
+        shell: bash
+        run: |
+          format=sha1
+          [ "${#GITHUB_SHA}" -eq 64 ] && format=sha256
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q --object-format="$format" "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" \
+              fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # path: and not git: Nix cannot read SHA-256 repositories yet
+      - name: Check the flake
+        run: nix flake check --no-build "path:$PWD"
+
+      - name: Build the package
+        run: nix build --print-build-logs "path:$PWD"
+
+      - name: It starts
+        run: |
+          QT_QPA_PLATFORM=offscreen ./result/bin/kaiku --version
+          mkdir -p "$RUNNER_TEMP/data"
+          timeout 90 env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software KAIKU_AO=null dbus-run-session -- \
+            ./result/bin/kaiku --data-dir "$RUNNER_TEMP/data" --screenshot "$RUNNER_TEMP/kaiku.png"
+          test -s "$RUNNER_TEMP/kaiku.png"
+
+      - name: The NixOS module
+        run: |
+          nix eval --impure --json --expr '
+            let
+              flake = builtins.getFlake "path:'"$PWD"'";
+              system = flake.inputs.nixpkgs.lib.nixosSystem {
+                system = "x86_64-linux";
+                modules = [ flake.nixosModules.default { programs.kaiku = { enable = true; openFirewall = true; }; } ];
+              };
+            in { inherit (system.config.networking.firewall) allowedTCPPorts allowedUDPPorts; }' | tee ports.json
+          grep -q 47817 ports.json
+
+      - name: The development shells
+        run: |
+          nix develop "path:$PWD" --command sh -c 'cmake -S . -B build -G Ninja && cmake --build build'
+          nix build --no-link "path:$PWD#devShells.x86_64-linux.android"

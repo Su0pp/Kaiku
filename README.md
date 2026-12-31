@@ -168,7 +168,50 @@ passed the tests; numbered releases are the steadier choice.
 - **Android**: download the `.apk` and open it on your phone (allow installing from your browser or file manager).
 - **Arch Linux**: build the package with `packaging/arch/PKGBUILD` (see below).
 
+- **NixOS** (and Nix on other distributions): see [NixOS](#nixos) below.
+
 Or build it yourself.
+
+### NixOS
+
+To try it without installing (needs flakes turned on):
+
+```sh
+nix run https://github.com/Su0pp/Kaiku/archive/main.tar.gz
+```
+
+To install it, add Kaiku to the flake of your system:
+
+```nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.kaiku.url = "https://github.com/Su0pp/Kaiku/archive/main.tar.gz";
+  inputs.kaiku.inputs.nixpkgs.follows = "nixpkgs";
+
+  outputs = { nixpkgs, kaiku, ... }: {
+    nixosConfigurations.my-pc = nixpkgs.lib.nixosSystem {
+      modules = [
+        ./configuration.nix
+        kaiku.nixosModules.default
+        {
+          programs.kaiku.enable = true;
+          programs.kaiku.openFirewall = true; # for sync and the remote control between devices (port 47817)
+        }
+      ];
+    };
+  };
+}
+```
+
+`nix flake update kaiku` and a rebuild bring the latest version. yt-dlp, ffmpeg and fpcalc come with the package. With
+Home Manager, use `home.packages = [ kaiku.packages.${pkgs.stdenv.hostPlatform.system}.default ];` instead of the module.
+
+- Use the `archive` address, not `github:Su0pp/Kaiku`: this repository uses SHA-256 git, which Nix cannot read yet.
+- That address always has the newest code. If a rebuild says that the hash does not match, the code has changed since
+  your last update: run `nix flake update kaiku`. To stay on one version, use `archive/<commit>.tar.gz`.
+- The file picker comes from `xdg-desktop-portal`. On Hyprland, add one that has a file picker, for example
+  `xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-gtk ];`. Without it, Kaiku opens Qt's own dialog.
+- The Flatpak works too (`services.flatpak.enable = true;`).
 
 ## Building
 
@@ -184,6 +227,9 @@ sudo pacman -S qt6-base qt6-declarative taglib mpv cmake ninja
 sudo apt install qt6-base-dev qt6-declarative-dev libtag1-dev libmpv-dev libsqlite3-dev libqt6sql6-sqlite \
     qml6-module-qtquick-controls qml6-module-qtquick-layouts qml6-module-qtquick-dialogs \
     qml6-module-qtquick-shapes cmake ninja-build g++
+
+# NixOS / Nix: a shell with everything in it
+nix-shell
 ```
 
 Build and run:
@@ -206,6 +252,8 @@ sudo cmake --install build --prefix /usr/local
 - **Flatpak**: `flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.su0pp.Kaiku.yml`
   (needs `org.kde.Sdk//6.11` and `org.kde.Platform//6.11` from Flathub).
 - **Debian / Ubuntu**: `cpack -G DEB` in the build folder.
+- **Nix**: `nix-build` (the result is in `result/`), or `nix build path:.` with flakes. A plain `nix build` does not work in
+  a clone, because the repository uses SHA-256 git.
 - **Tarball**: `cpack -G TGZ`.
 
 #### Build options
@@ -225,6 +273,10 @@ You need:
 - JDK 21. Newer JDKs break Qt's Gradle.
 - The Android SDK with a platform, build-tools, platform-tools, and NDK `27.2.12479018`.
 - `adb`, and a phone with USB debugging on.
+
+On NixOS, start with `nix-shell packaging/nix/android-shell.nix`. Qt's Android kit and the SDK are ready-made programs that
+need a usual `/usr` and `/lib`, and that shell provides them along with the JDK and `adb`. Install Qt with its online
+installer (the Android kit and **Desktop**, the same version) from inside it.
 
 The quickest way is the helper script. It checks the setup, configures, builds, signs and installs:
 
@@ -325,7 +377,8 @@ Settings → Sync turns this off for the device you set it on.
 If the devices do not find each other:
 
 - They have to be in the same network. Guest networks often keep devices apart.
-- A firewall on the computer has to let port 47817 in, for example `sudo ufw allow 47817`. Without that, show the
+- A firewall on the computer has to let port 47817 in, for example `sudo ufw allow 47817`, or on NixOS
+  `programs.kaiku.openFirewall = true;`. Without that, show the
   code on the phone and type it on the computer, which then makes the connection.
 - Type the other device's address by hand; each device shows its own in the Sync section.
 
@@ -427,7 +480,7 @@ src/            C++ core: Scanner, Database, Library models, Player (libmpv), Mp
 qml/            the UI (Theme.qml holds colours, fonts and sizes)
 android/        Android manifest additions, Java (media service, widgets), resources
 data/           icon, desktop entry, AppStream metadata
-packaging/      Arch PKGBUILD
+packaging/      Arch PKGBUILD, Flatpak manifest, Nix package and NixOS module (flake.nix, default.nix, shell.nix use them)
 tools/          Android build helpers, test library generator
 tests/          tst_core, tst_artists, tst_convert, tst_lyrics, tst_match, tst_sync, tst_ui
 docs/           screenshots
@@ -435,7 +488,7 @@ docs/           screenshots
 
 ## Continuous integration
 
-One GitHub Actions workflow, [Build](.github/workflows/build.yml), runs on every push and pull request:
+The main GitHub Actions workflow, [Build](.github/workflows/build.yml), runs on every push and pull request:
 
 | Job | What |
 |---|---|
@@ -449,6 +502,9 @@ with the key that `tools/android-install.sh` made, so they can replace each othe
 `base64 -w0 ~/.config/kaiku/debug.keystore` and save the output as a repository secret named `ANDROID_KEYSTORE`
 (Settings > Secrets and variables > Actions). Without it every APK has a new throwaway key. Keep a copy of the file:
 if it is lost, the app has to be uninstalled once more.
+
+[Nix](.github/workflows/nix.yml) builds the Nix package on its own, against the current nixpkgs. A failure there does not
+hold up a release.
 
 After a release, a second workflow, [Flatpak repository](.github/workflows/flatpak-repo.yml), publishes the Flatpaks as a
 repository on GitHub Pages. It needs Settings > Pages > Source set to "GitHub Actions".

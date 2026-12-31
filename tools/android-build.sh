@@ -19,7 +19,6 @@ check_only=0
 build="${BUILD_DIR:-build-android}"
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 ndk_version="${ANDROID_NDK_VERSION:-27.2.12479018}"
-host="${QT_HOST_PATH:-/usr}"
 missing=0
 need() { echo "  MISSING: $1" >&2; missing=1; }
 
@@ -36,7 +35,7 @@ if [ -n "$jdk" ]; then
     export JAVA_HOME="$jdk"; PATH="$jdk/bin:$PATH"; export PATH
     echo "  using $jdk ($(java -version 2>&1 | grep " version "))"
 else
-    need "a JDK 21 (Arch: sudo pacman -S jdk21-openjdk; Debian/Ubuntu: apt install openjdk-21-jdk)"
+    need "a JDK 21 (Arch: sudo pacman -S jdk21-openjdk; Debian/Ubuntu: apt install openjdk-21-jdk; NixOS: nix-shell packaging/nix/android-shell.nix)"
 fi
 
 echo "== Qt for Android"
@@ -44,7 +43,12 @@ qt="${QT_ANDROID:-}"
 if [ -z "$qt" ]; then
     qt=$(ls -d "$HOME"/Qt/*/android_arm64_v8a 2>/dev/null | sort -V | tail -n 1 || true)
 fi
-if [ -x "$qt/bin/qt-cmake" ]; then echo "  using $qt"; else need "Qt for Android (arm64-v8a) in ~/Qt: Qt online installer, the same version as the desktop Qt in $host"; fi
+if [ -x "$qt/bin/qt-cmake" ]; then echo "  using $qt"; else need "Qt for Android (arm64-v8a) in ~/Qt: Qt online installer, the same version as the desktop Qt"; fi
+
+# The desktop Qt: the system's, else the one Qt's installer puts beside the Android kit
+host_ok() { [ -f "$1/lib/cmake/Qt6/Qt6Config.cmake" ] || [ -f "$1/lib/x86_64-linux-gnu/cmake/Qt6/Qt6Config.cmake" ]; }
+host="${QT_HOST_PATH:-/usr}"
+if [ -z "${QT_HOST_PATH:-}" ] && ! host_ok "$host" && [ -n "$qt" ] && host_ok "${qt%/*}/gcc_64"; then host="${qt%/*}/gcc_64"; fi
 
 echo "== Android SDK and NDK"
 export ANDROID_SDK_ROOT="$sdk"
@@ -58,7 +62,7 @@ fi
 
 echo "== Tools"
 for t in cmake ninja python3 unzip curl; do command -v "$t" >/dev/null 2>&1 || need "$t"; done
-[ -f "$host/lib/cmake/Qt6/Qt6Config.cmake" ] || [ -f "$host/lib/x86_64-linux-gnu/cmake/Qt6/Qt6Config.cmake" ] || need "desktop Qt6 in $host (the host tools: Arch qt6-base, qt6-declarative, qt6-tools)"
+host_ok "$host" || need "desktop Qt6 in $host (the host tools: Arch qt6-base, qt6-declarative, qt6-tools; or \"Desktop\" in Qt's online installer)"
 
 if [ "$missing" -ne 0 ]; then
     echo "Install what is missing above, then run this again." >&2

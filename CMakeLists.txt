@@ -61,6 +61,16 @@ else()
     pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
     add_library(kaiku_taglib INTERFACE)
     target_link_libraries(kaiku_taglib INTERFACE PkgConfig::TAGLIB)
+    # pkg-config names the folder with TagLib's headers; the code says <taglib/...>, which is found from the one above.
+    # That is /usr/include on most systems, but not where every package has a folder of its own (Nix).
+    foreach(_dir IN LISTS TAGLIB_INCLUDE_DIRS)
+        if(_dir MATCHES "/taglib/?$")
+            get_filename_component(_dir "${_dir}" DIRECTORY)
+            if(NOT _dir STREQUAL "/usr/include")
+                target_include_directories(kaiku_taglib SYSTEM INTERFACE "${_dir}")
+            endif()
+        endif()
+    endforeach()
 endif()
 
 # libmpv ---------------------------------------------------------------------

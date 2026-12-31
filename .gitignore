@@ -19,3 +19,6 @@
 
 # written by the GitHub workflow
 /build-info.cmake
+# Nix
+/result
+/result-*
