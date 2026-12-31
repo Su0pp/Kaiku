@@ -64,7 +64,12 @@ jobs:
             in { inherit (system.config.networking.firewall) allowedTCPPorts allowedUDPPorts; }' | tee ports.json
           grep -q 47817 ports.json
 
-      - name: The development shells
+      - name: The development shell
+        run: nix develop "path:$PWD" --command sh -c 'cmake -S . -B build -G Ninja && cmake --build build'
+
+      # (the shell itself can only be entered by hand, so this runs the same environment as a program)
+      - name: The Android shell
         run: |
-          nix develop "path:$PWD" --command sh -c 'cmake -S . -B build -G Ninja && cmake --build build'
-          nix build --no-link "path:$PWD#devShells.x86_64-linux.android"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 # Ubuntu keeps its sandbox from starting
+          nix build --out-link android-shell "path:$PWD#devShells.x86_64-linux.android.fhs"
+          ./android-shell/bin/kaiku-android -c 'set -e; java -version; "$JAVA_HOME/bin/keytool" -help >/dev/null 2>&1; adb version; cmake --version; ninja --version; test -e /lib64/ld-linux-x86-64.so.2'
