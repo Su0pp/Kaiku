@@ -31,8 +31,14 @@ fail() {
     shot failed
     finish
     echo "FAILED: $1" >&2
-    echo "--- the last of Kaiku's log" >&2
-    grep -iE 'kaiku|libc |AndroidRuntime|DEBUG  |qml' "$out/logcat.txt" | tail -n 60 >&2
+    echo "--- its part of the media sessions" >&2
+    grep -A 25 "^ *Kaiku $pkg/" "$out/media_session.txt" >&2 || echo "(none)" >&2
+    echo "--- what Kaiku's process logged" >&2
+    # (from every process it had: one that died has another number than the one after it)
+    local pids
+    pids=$(sed -nE "s/.*Start proc ([0-9]+):${pkg//./\\.}\/.*/\1/p" "$out/logcat.txt" | sort -u | paste -sd '|' -)
+    grep -E "^[0-9-]+ [0-9:.]+ +(${pids:-none}) " "$out/logcat.txt" | grep -vE 'ziparchive|ImeTracker|GraphicsEnvironment' | tail -n 80 >&2
+    [ -s "$out/crash.txt" ] && { echo "--- crashes" >&2; tail -n 60 "$out/crash.txt" >&2; }
     exit 1
 }
 # tries a command once a second, for so many seconds

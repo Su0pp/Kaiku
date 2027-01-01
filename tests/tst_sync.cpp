@@ -1308,18 +1308,23 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(synced.size() >= 1, 10000);
 
         QSignalSpy sent(p.pc.get(), &SyncService::transferFinished), got(p.phone.get(), &SyncService::transferFinished);
-        connect(p.phone.get(), &SyncService::transferChanged, p.phone.get(), [&p, stopped = false]() mutable {
-            if (stopped || p.phone->transfer().value(QStringLiteral("songsDone")).toInt() < 2)
+        // broken off as soon as two songs are there: by the files, because the numbers for the screen come so seldom that
+        // a fast machine is done before they say "2"
+        const QString there = p.b->folders().first() + QStringLiteral("/Big");
+        QTimer watch;
+        connect(&watch, &QTimer::timeout, p.phone.get(), [&] {
+            const QStringList files = QDir(there).entryList(QDir::Files);
+            if (std::count_if(files.cbegin(), files.cend(), [](const QString &f) { return !f.endsWith(QLatin1String(".kaiku-part")); }) < 2)
                 return;
-            stopped = true;
-            QTimer::singleShot(0, p.phone.get(), [&p] { p.phone->stopTransfer(); });
+            watch.stop();
+            p.phone->stopTransfer();
         });
+        watch.start(0);
         p.pc->sendMusic(p.phone->deviceId(), ids);
         QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 1, 30000);
         QVERIFY(!sent.at(0).at(2).toBool());
         QVERIFY2(sent.at(0).at(3).toString().contains(QStringLiteral("of 6 songs are there")), qPrintable(sent.at(0).at(3).toString()));
         QVERIFY(got.isEmpty()); // the one who stopped it knows
-        const QString there = p.b->folders().first() + QStringLiteral("/Big");
         QTRY_VERIFY_WITH_TIMEOUT(QDir(there).entryList({QStringLiteral("*.kaiku-part")}, QDir::Files).isEmpty(), 5000);
         const int whole = int(QDir(there).entryList(QDir::Files).size());
         QVERIFY2(whole >= 2 && whole < 6, qPrintable(QString::number(whole)));

@@ -19,6 +19,9 @@
 #include "Database.h"
 #include "AutoRescan.h"
 #include "ExternalOpen.h"
+#include "FileOpener.h"
+#include <memory>
+#include <QThread>
 #include "Library.h"
 #include "ReplayGain.h"
 #include "Shortcuts.h"
@@ -3963,6 +3966,29 @@ private slots:
         f.close();
         QVERIFY(opener.copyToCache(text).isEmpty());
         QVERIFY(opener.copyToCache(plain.filePath(QStringLiteral("missing.opus"))).isEmpty());
+    }
+
+    // Android hands the links of a running app over on a thread of its own, where Kaiku's timers cannot be started:
+    // "Open with Kaiku" did nothing then while Kaiku was open.
+    void open_aLinkFromAnotherThreadPlaysToo()
+    {
+        QDirIterator found(m_lib, {QStringLiteral("*.opus")}, QDir::Files, QDirIterator::Subdirectories);
+        QVERIFY(found.hasNext());
+        const QUrl song = QUrl::fromLocalFile(found.next());
+        QSettings().clear();
+        Library lib(m_work.filePath(QStringLiteral("open-thread-data")));
+        Player player;
+        FileOpener files(&lib, &player);
+        ExternalOpen opener(&files, m_work.filePath(QStringLiteral("open-thread-cache")));
+        opener.setSettleTime(20);
+        QSignalSpy opened(&files, &FileOpener::opened);
+        std::unique_ptr<QThread> other(QThread::create([&] { opener.openUrl(song); }));
+        other->start();
+        QVERIFY(other->wait(5000));
+        QTRY_COMPARE_WITH_TIMEOUT(opened.size(), 1, 3000);
+        QCOMPARE(opened.at(0).at(0).toInt(), 1);
+        QVERIFY(player.hasCurrent());
+        player.stop();
     }
 
     void library_autoRescanLooksAgainWhenAskedNotTooOftenAndOnlyWhenWatching()

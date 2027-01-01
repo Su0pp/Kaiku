@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QThread>
 
 #ifdef Q_OS_ANDROID
 #include <QJniEnvironment>
@@ -125,6 +126,10 @@ QString ExternalOpen::copyToCache(const QString &source) const
 
 void ExternalOpen::openUrl(const QUrl &url)
 {
+    if (QThread::currentThread() != thread()) { // Android hands them over on its own, where the timer cannot start
+        QMetaObject::invokeMethod(this, [this, url] { openUrl(url); }, Qt::QueuedConnection);
+        return;
+    }
     // the system may tell us twice (the activity's intent and Qt's own): once is enough
     qInfo() << "Kaiku: open with" << url.toString();
     const qint64 now = QDateTime::currentMSecsSinceEpoch();

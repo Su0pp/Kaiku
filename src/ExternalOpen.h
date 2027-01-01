@@ -18,6 +18,7 @@ public:
     explicit ExternalOpen(FileOpener *opener, const QString &cacheDir, QObject *parent = nullptr);
 
     // A link was handed over. Links that come close together (several songs at once) are played as one lot.
+    // From any thread.
     Q_INVOKABLE void openUrl(const QUrl &url);
 
     // The local file for a link, or "" when it cannot be read or is no song. Content links are copied.

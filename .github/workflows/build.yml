@@ -140,7 +140,7 @@ jobs:
             --repo-url="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/repo/" \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: flatpak
           path: kaiku.flatpak
@@ -175,7 +175,7 @@ jobs:
           esac > build-info.cmake
           cat build-info.cmake
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -234,7 +234,7 @@ jobs:
           tools/android-build.sh --no-install
           cp build-android/kaiku-signed.apk kaiku.apk
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: apk
           path: kaiku.apk
@@ -250,7 +250,7 @@ jobs:
       contents: write
       actions: write   # to start flatpak-repo.yml
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
