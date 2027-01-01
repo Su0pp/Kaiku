@@ -355,6 +355,12 @@ if(ANDROID)
                    "    <meta-data android:name=\"android.app.background_running\" android:value=\"true\"/>\n        </activity>"
                    _manifest "${_manifest}")
         endif()
+        # One Kaiku, whoever opens it. With Qt's "singleTop" a file manager ("Open with Kaiku") starts a second activity in its
+        # own task, and Qt answers a second activity by restarting the whole app, without the song it was given.
+        string(REGEX REPLACE "android:launchMode=\"[^\"]*\"" "android:launchMode=\"singleTask\"" _manifest "${_manifest}")
+        if(NOT _manifest MATCHES "android:launchMode=\"singleTask\"")
+            message(WARNING "Kaiku: could not set the launch mode in the Android manifest (\"Open with\" while Kaiku is open needs it)")
+        endif()
         # the name under the icon (androiddeployqt would fill in the target name, "kaiku")
         string(REGEX REPLACE "android:label=\"[^\"]*\"" "android:label=\"Kaiku\"" _manifest "${_manifest}")
         # the app icon (an adaptive one: android/res/mipmap-anydpi). Any icon the template has is replaced.

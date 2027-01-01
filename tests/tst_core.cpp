@@ -3942,6 +3942,11 @@ private slots:
         ExternalOpen opener(nullptr, cache);
         QVERIFY(!QFileInfo::exists(cache + QStringLiteral("/old"))); // what an earlier run left is gone
 
+        // other apps' links go back to the system letter for letter
+        for (const QString &link : {QStringLiteral("content://com.android.externalstorage.documents/document/primary%3AMusic%2FMy%20Song.mp3"),
+                                    QStringLiteral("content://files.example/1/%C3%96inen%20ajo%20(live)%20%26%20more.flac"),
+                                    QStringLiteral("content://media/external/audio/media/33")})
+            QCOMPARE(ExternalOpen::linkText(QUrl(link)), link);
         // a file link or a path is used as it is
         QCOMPARE(opener.localFile(QUrl::fromLocalFile(song)), song);
         // another app's file is copied, with the name it has

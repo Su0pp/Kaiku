@@ -120,7 +120,7 @@ public final class QueueWidget extends AppWidgetProvider {
                 Intent adapter = new Intent(context, QueueWidgetService.class);
                 adapter.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id);
                 adapter.setData(Uri.parse(adapter.toUri(Intent.URI_INTENT_SCHEME)));
-                v.setRemoteAdapter(res(context, "id", "qw_list"), adapter);
+                setRows(v, res(context, "id", "qw_list"), adapter);
                 Intent rowIntent = new Intent(context, QueueWidget.class).setAction(ACTION_ROW);
                 v.setPendingIntentTemplate(res(context, "id", "qw_list"),
                         PendingIntent.getBroadcast(context, 14, rowIntent, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
@@ -130,11 +130,23 @@ public final class QueueWidget extends AppWidgetProvider {
                 if (openPending != null)
                     v.setOnClickPendingIntent(res(context, "id", "qw_root"), openPending);
                 manager.updateAppWidget(id, v);
-                manager.notifyAppWidgetViewDataChanged(id, res(context, "id", "qw_list"));
+                rowsChanged(manager, id, res(context, "id", "qw_list"));
             }
         } catch (RuntimeException e) {
             Log.w("Kaiku", "queue widget: " + e);
         }
+    }
+
+    // Android 15 calls these two deprecated. What replaces them (RemoteCollectionItems) does not exist on Android 11, which
+    // Kaiku supports, and sends the whole queue with its covers in one go instead of the rows that are looked at.
+    @SuppressWarnings("deprecation")
+    private static void setRows(RemoteViews v, int list, Intent adapter) {
+        v.setRemoteAdapter(list, adapter);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void rowsChanged(AppWidgetManager manager, int widget, int list) {
+        manager.notifyAppWidgetViewDataChanged(widget, list);
     }
 
     /** 3:05 for a length in milliseconds ("" when unknown). */

@@ -29,6 +29,11 @@ ExternalOpen::ExternalOpen(FileOpener *opener, const QString &cacheDir, QObject 
     QDir(m_cacheDir).removeRecursively();
 }
 
+QString ExternalOpen::linkText(const QUrl &url)
+{
+    return url.toString(QUrl::FullyEncoded);
+}
+
 QString ExternalOpen::localFile(const QUrl &url) const
 {
     if (!url.isValid() || url.isEmpty())
@@ -45,7 +50,7 @@ QString ExternalOpen::localFile(const QUrl &url) const
         return {};
     const QJniObject copy = QJniObject::callStaticObjectMethod(
         "org/kaiku/OpenWith", "copy", "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-        activity.object(), QJniObject::fromString(url.toString()).object<jstring>(),
+        activity.object(), QJniObject::fromString(linkText(url)).object<jstring>(),
         QJniObject::fromString(m_cacheDir).object<jstring>());
     QJniEnvironment().checkAndClearExceptions();
     const QString path = copy.isValid() ? copy.toString() : QString();

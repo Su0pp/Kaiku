@@ -24,6 +24,9 @@ public:
     // The local file for a link, or "" when it cannot be read or is no song. Content links are copied.
     QString localFile(const QUrl &url) const;
 
+    // A link as the other app wrote it. Android lets Kaiku read exactly that one: "My%20Song" with a real space is another.
+    static QString linkText(const QUrl &url);
+
     // The links the system started Kaiku with (Android: the activity's intent), once.
     void openStartIntent();
 

@@ -185,7 +185,7 @@ public class MediaService extends Service {
     /** Swiped away from the recent apps: quit, so the music stops (Qt would otherwise keep running). */
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        stopForeground(true);
+        stopForeground(STOP_FOREGROUND_REMOVE);
         notifications.cancel(NOTIFICATION_ID);
         MediaBridge.quit(this);
     }
@@ -198,6 +198,7 @@ public class MediaService extends Service {
     @Override
     public void onDestroy() {
         instance = null;
+        notifications.cancel(NOTIFICATION_ID);
         abandonFocus();
         audio.unregisterAudioDeviceCallback(devices);
         try {
@@ -224,7 +225,8 @@ public class MediaService extends Service {
         MediaBridge.State s = MediaBridge.currentState();
         if (s == null) {
             abandonFocus();
-            stopForeground(true);
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            notifications.cancel(NOTIFICATION_ID); // (a paused one is not the service's any more, see below)
             foreground = false;
             stopSelf();
             return;
@@ -282,7 +284,7 @@ public class MediaService extends Service {
         } else {
             if (foreground) {
                 // paused: the notification stays (and can be swiped away) but the service may be stopped
-                stopForeground(false);
+                stopForeground(STOP_FOREGROUND_DETACH);
                 foreground = false;
             }
             notifications.notify(NOTIFICATION_ID, n);

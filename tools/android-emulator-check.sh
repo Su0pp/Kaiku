@@ -92,6 +92,25 @@ within 10 title_is "Emulator First" || fail "the system does not show the song's
 sleep 2
 shot 2-playing
 
+# The way file managers do it: a content:// link, and a start that asks for a window of its own instead of the open one.
+# (Flags: FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_MULTIPLE_TASK. A plain `am start` would always find the open window.)
+echo "== plays what a file manager hands over while it is open"
+adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null
+second_id() { # the system's number for the second song
+    adb shell content query --uri content://media/external/audio/media --projection _id:_display_name | tr -d '\r' \
+        | sed -n 's/.*_id=\([0-9]*\), _display_name=Second\.mp3.*/\1/p' | tail -n 1
+}
+known() { [ -n "$(second_id)" ]; }
+within 30 known || fail "the system did not index the test song"
+before=$(adb shell pidof "$pkg" | tr -d '\r')
+adb shell am start -a android.intent.action.VIEW -d "content://media/external/audio/media/$(second_id)" -t audio/mpeg \
+    -f 0x18000000 --grant-read-uri-permission -n "$pkg/$activity"
+within 30 title_is "Emulator Second" || fail "a song from a file manager does not play while Kaiku is open"
+within 10 state_is 3 || fail "a song from a file manager is shown but does not play"
+[ "$(adb shell pidof "$pkg" | tr -d '\r')" = "$before" ] || fail "Kaiku restarted instead of taking the song"
+sleep 2
+shot 2-from-file-manager
+
 echo "== obeys the system's buttons"
 adb shell cmd media_session dispatch pause
 within 10 state_is 2 || fail "pause does nothing"
