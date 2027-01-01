@@ -20,6 +20,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# What the jobs may do with this repository: read it. Only the release job asks for more, for itself.
+permissions:
+  contents: read
+
 # a newer push to the same branch makes the older run pointless
 concurrency:
   group: build-${{ github.ref }}
