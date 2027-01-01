@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Playback speed, 0.5× to 2×. The pitch stays where it is, so a song only gets quicker or slower.
 Popup {
@@ -14,8 +15,8 @@ Popup {
     }
 
     parent: Overlay.overlay
-    x: platform.isMobile ? (parent.width - width) / 2 : parent.width - width - 24
-    y: parent.height - height - (platform.isMobile ? 150 : 112)
+    x: Platform.isMobile ? (parent.width - width) / 2 : parent.width - width - 24
+    y: parent.height - height - (Platform.isMobile ? 150 : 112)
     width: Math.min(360, parent.width - 32)
     padding: 20
     focus: true
@@ -43,8 +44,8 @@ Popup {
             }
             Label {
                 objectName: "speedValue"
-                text: Theme.speedText(player.speed)
-                color: player.speed === 1 ? Theme.textDim : Theme.primary
+                text: Theme.speedText(Player.speed)
+                color: Player.speed === 1 ? Theme.textDim : Theme.primary
                 font.pixelSize: 20
                 font.weight: Font.Medium
             }
@@ -61,11 +62,11 @@ Popup {
             Binding {
                 target: slider
                 property: "value"
-                value: player.speed
+                value: Player.speed
                 when: !slider.pressed
                 restoreMode: Binding.RestoreNone
             }
-            onMoved: player.speed = value
+            onMoved: Player.speed = value
             background: Rectangle {
                 x: slider.leftPadding
                 y: slider.topPadding + slider.availableHeight / 2 - height / 2
@@ -105,7 +106,7 @@ Popup {
                 delegate: Rectangle {
                     id: chip
                     required property real modelData
-                    readonly property bool selected: Math.abs(player.speed - modelData) < 0.001
+                    readonly property bool selected: Math.abs(Player.speed - modelData) < 0.001
                     objectName: "speed_" + Math.round(modelData * 100)
                     implicitWidth: chipLabel.implicitWidth + 26
                     implicitHeight: 34
@@ -122,7 +123,7 @@ Popup {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: player.speed = chip.modelData
+                        onClicked: Player.speed = chip.modelData
                     }
                 }
             }

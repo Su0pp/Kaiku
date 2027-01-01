@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The folders of the library as a tree, for the desktop's folder view: the library folder (or folders) at the
 // top, each opening into the folders inside it. Choosing one tells the page, which lists its songs.
@@ -22,7 +23,7 @@ Rectangle {
     property var rows: []
     readonly property alias view: view
 
-    function entriesOf(path) { return library.folderEntries(path) }
+    function entriesOf(path) { return Library.folderEntries(path) }
 
     function rebuild() {
         const out = []
@@ -47,7 +48,7 @@ Rectangle {
     // open every folder from the library folder down to `path`, so that it is in the list
     function reveal(path) {
         const o = Object.assign({}, root.open)
-        for (const c of library.folderCrumbs(path))
+        for (const c of Library.folderCrumbs(path))
             if (c.path !== path)
                 o[c.path] = true
         root.open = o
@@ -62,7 +63,7 @@ Rectangle {
         rebuild()
     }
     Connections {
-        target: library
+        target: Library
         function onScanFinished() { root.rebuild() }
         function onFoldersChanged() { root.rebuild() }
     }

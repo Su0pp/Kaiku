@@ -558,9 +558,3 @@ void VisualizerItem::buildMesh(VisualizerMesh &mesh, float w, float h) const
         }
     }
 }
-
-void registerNativeTypes()
-{
-    qmlRegisterType<VisualizerItem>("Kaiku.Native", 1, 0, "Visualizer");
-    qmlRegisterType<CursorHider>("Kaiku.Native", 1, 0, "CursorHider");
-}

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // One line of a popup menu.
 Rectangle {
@@ -14,7 +15,7 @@ Rectangle {
     signal triggered
 
     // roomier on a phone, where it is a finger that has to hit it
-    readonly property bool touch: platform.isMobile
+    readonly property bool touch: Platform.isMobile
     implicitHeight: touch ? 54 : 44
     implicitWidth: 240
     radius: 14

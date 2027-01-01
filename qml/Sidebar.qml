@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 Rectangle {
     id: root
@@ -20,11 +21,11 @@ Rectangle {
     clip: true
 
     readonly property string scanText: {
-        if (library.scanning)
-            return library.scanTotal > 0
-                    ? qsTr("Scanning… %1 / %2").arg(library.scanDone).arg(library.scanTotal)
+        if (Library.scanning)
+            return Library.scanTotal > 0
+                    ? qsTr("Scanning… %1 / %2").arg(Library.scanDone).arg(Library.scanTotal)
                     : qsTr("Looking for music…")
-        return library.lastScanSummary
+        return Library.lastScanSummary
     }
 
     // scrolls when the window is too low for every entry (a phone held sideways)
@@ -90,11 +91,11 @@ Rectangle {
                 id: navRows
                 model: [
                     {id: "home", icon: "home", label: qsTr("Home"), count: 0},
-                    {id: "songs", icon: "note", label: qsTr("Library"), count: library.tracks.totalCount},
-                    {id: "albums", icon: "album", label: qsTr("Albums"), count: library.albums.totalCount},
-                    {id: "artists", icon: "person", label: qsTr("Artists"), count: library.artists.totalCount},
-                    {id: "playlists", icon: "playlist", label: qsTr("Playlists"), count: library.playlists.count},
-                    {id: "favorites", icon: "heart", label: qsTr("Favorites"), count: library.favorites.totalCount},
+                    {id: "songs", icon: "note", label: qsTr("Library"), count: Library.tracks.totalCount},
+                    {id: "albums", icon: "album", label: qsTr("Albums"), count: Library.albums.totalCount},
+                    {id: "artists", icon: "person", label: qsTr("Artists"), count: Library.artists.totalCount},
+                    {id: "playlists", icon: "playlist", label: qsTr("Playlists"), count: Library.playlists.count},
+                    {id: "favorites", icon: "heart", label: qsTr("Favorites"), count: Library.favorites.totalCount},
                     {id: "stats", icon: "chart", label: qsTr("Stats"), count: 0},
                     {id: "year", icon: "calendar", label: qsTr("Year in review"), count: 0},
                     {id: "downloads", icon: "download", label: qsTr("Downloads"), count: 0},
@@ -164,7 +165,7 @@ Rectangle {
         // a newer Kaiku: stays until it is opened or closed
         Rectangle {
             objectName: root.namePrefix + "update"
-            visible: updates.available
+            visible: Updates.available
             Layout.fillWidth: true
             Layout.preferredHeight: 44
             radius: 14
@@ -176,11 +177,11 @@ Rectangle {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: Qt.openUrlExternally(updates.page)
+                onClicked: Qt.openUrlExternally(Updates.page)
             }
             AppToolTip {
                 visible: root.collapsed && updateArea.containsMouse
-                text: updates.message
+                text: Updates.message
             }
             RowLayout {
                 anchors.fill: parent
@@ -197,7 +198,7 @@ Rectangle {
                 Label {
                     visible: !root.collapsed
                     Layout.fillWidth: true
-                    text: updates.message
+                    text: Updates.message
                     color: Theme.text
                     font.pixelSize: 13
                     elide: Text.ElideRight
@@ -209,7 +210,7 @@ Rectangle {
                     implicitHeight: 30
                     iconSize: 16
                     icon: "close"
-                    onClicked: updates.dismiss()
+                    onClicked: Updates.dismiss()
                 }
             }
         }
@@ -218,20 +219,20 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
-            visible: library.scanning || library.lastScanSummary.length > 0
+            visible: Library.scanning || Library.lastScanSummary.length > 0
 
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: 6
                 radius: 3
                 color: Theme.cardHigh
-                visible: library.scanning
+                visible: Library.scanning
 
                 Rectangle {
                     height: parent.height
                     radius: 3
                     color: Theme.primary
-                    width: library.scanTotal > 0 ? parent.width * library.scanDone / library.scanTotal : parent.width * 0.15
+                    width: Library.scanTotal > 0 ? parent.width * Library.scanDone / Library.scanTotal : parent.width * 0.15
                     Behavior on width {
                         NumberAnimation { duration: 150 }
                     }
@@ -253,9 +254,9 @@ Rectangle {
                 IconButton {
                     implicitWidth: 34
                     implicitHeight: 34
-                    icon: library.scanning ? "close" : "refresh"
+                    icon: Library.scanning ? "close" : "refresh"
                     iconSize: 18
-                    onClicked: library.scanning ? library.cancelScan() : library.rescan()
+                    onClicked: Library.scanning ? Library.cancelScan() : Library.rescan()
                 }
             }
         }

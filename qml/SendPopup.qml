@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Sends music to a paired device (deviceSync = SyncService). Shows how far it is while something is on its way; closing the
 // window does not stop that.
@@ -19,12 +20,12 @@ Popup {
     property var choices: []
     property var picked: ({})        // "kind:key" -> the choice
     property string wanted: ""       // the device picked here
-    readonly property var paired: deviceSync.devices.filter(d => d.paired)
+    readonly property var paired: DeviceSync.devices.filter(d => d.paired)
     readonly property var device: paired.find(d => d.id === wanted) || paired.find(d => d.online) || paired[0] || null
-    readonly property var ids: choosing ? library.sendTracks(Object.values(picked)) : given
+    readonly property var ids: choosing ? Library.sendTracks(Object.values(picked)) : given
     // (asks again when the settings for converting change)
-    readonly property double bytes: converter.summary.length > 0 && (converter.lossy || converter.whenSending || true) ? converter.sendSize(ids) : 0
-    property var transfer: deviceSync.transfer
+    readonly property double bytes: Converter.summary.length > 0 && (Converter.lossy || Converter.whenSending || true) ? Converter.sendSize(ids) : 0
+    property var transfer: DeviceSync.transfer
     readonly property bool busy: transfer.active === true
     readonly property bool phone: !!app && app.compact
 
@@ -58,7 +59,7 @@ Popup {
         wanted = deviceId
         picked = ({})
         filterBox.text = ""
-        choices = library.sendChoices()
+        choices = Library.sendChoices()
         choosing = true
         open()
     }
@@ -271,8 +272,8 @@ Popup {
                 anchors.right: convertSwitch.left
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                text: converter.whenSending && converter.checked && !converter.available ? converter.hint
-                      : qsTr("Convert on the way (%1)").arg(converter.summary)
+                text: Converter.whenSending && Converter.checked && !Converter.available ? Converter.hint
+                      : qsTr("Convert on the way (%1)").arg(Converter.summary)
                 color: Theme.text
                 font.pixelSize: 14
                 wrapMode: Text.WordWrap
@@ -282,10 +283,10 @@ Popup {
                 objectName: "sendConvert"
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                checked: converter.whenSending
+                checked: Converter.whenSending
                 onToggled: {
-                    converter.whenSending = checked
-                    if (checked) converter.check(true)
+                    Converter.whenSending = checked
+                    if (checked) Converter.check(true)
                 }
             }
         }
@@ -293,8 +294,8 @@ Popup {
         Item {
             id: leftOut
             objectName: "sendLeftOut"
-            readonly property var plan: converter.whenSending && converter.available && root.ids.length > 0 && converter.summary.length > 0 && !converter.lossy
-                                        ? converter.plan(root.ids) : ({})
+            readonly property var plan: Converter.whenSending && Converter.available && root.ids.length > 0 && Converter.summary.length > 0 && !Converter.lossy
+                                        ? Converter.plan(root.ids) : ({})
             readonly property int n: plan.compressed || 0
             readonly property real space: n > 0 && !root.busy ? leftText.implicitHeight + anyway.height + 8 + 12 : 0
             anchors.bottom: summary.top
@@ -320,7 +321,7 @@ Popup {
                 anchors.topMargin: 8
                 filled: false
                 text: leftOut.n === 1 ? qsTr("Convert it anyway") : qsTr("Convert them anyway")
-                onClicked: converter.lossy = true
+                onClicked: Converter.lossy = true
             }
         }
         Label {
@@ -333,7 +334,7 @@ Popup {
             text: !root.device ? qsTr("No device is paired. Settings, Sync")
                   : !root.device.online ? qsTr("%1 is not in reach. Open Kaiku there, in the same network").arg(root.device.name)
                   : root.ids.length === 0 ? qsTr("Nothing picked yet")
-                  : root.songsText(root.ids.length) + " · " + (converter.whenSending ? qsTr("about %1").arg(root.sizeText(root.bytes)) : root.sizeText(root.bytes))
+                  : root.songsText(root.ids.length) + " · " + (Converter.whenSending ? qsTr("about %1").arg(root.sizeText(root.bytes)) : root.sizeText(root.bytes))
                     + (root.choosing ? "" : ". " + qsTr("Lyrics files and covers go with them. Songs it has already are left out"))
             color: root.device && root.device.online ? Theme.textDim : Theme.text
             font.pixelSize: 14
@@ -349,7 +350,7 @@ Popup {
                 visible: root.busy
                 text: qsTr("Stop")
                 filled: false
-                onClicked: { deviceSync.stopTransfer(); root.close() }
+                onClicked: { DeviceSync.stopTransfer(); root.close() }
             }
             PillButton {
                 objectName: "sendClose"
@@ -363,7 +364,7 @@ Popup {
                 enabled: root.ids.length > 0 && !!root.device && root.device.online
                 icon: "send"
                 text: qsTr("Send")
-                onClicked: deviceSync.sendMusic(root.device.id, root.ids)
+                onClicked: DeviceSync.sendMusic(root.device.id, root.ids)
             }
         }
     }

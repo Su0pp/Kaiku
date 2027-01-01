@@ -19,20 +19,20 @@ Item {
     property bool noLyrics: false
     // On a phone held upright the cover page, the lyrics and the queue are three pages of one screen. Held
     // sideways there is room for the desktop arrangement (cover on the left, lyrics or queue on the right).
-    readonly property bool phone: platform.isMobile && width <= height
-    readonly property bool touch: platform.isMobile   // a finger has no hover to wake the controls with
+    readonly property bool phone: Platform.isMobile && width <= height
+    readonly property bool touch: Platform.isMobile   // a finger has no hover to wake the controls with
     property bool lyricsShown: false
     readonly property bool coverPage: !phone || !(lyricsShown || queueOpen)
     readonly property bool centered: phone || (noLyrics && !queueOpen)
     function updateNoLyrics() {
-        const s = lyrics.status
+        const s = Lyrics.status
         if (s === "none" || s === "instrumental")
             noLyrics = true
         else if (s === "ready" || s === "offline")
             noLyrics = false
     }
     Connections {
-        target: lyrics
+        target: Lyrics
         function onChanged() { root.updateNoLyrics() }
     }
     signal closeRequested
@@ -41,7 +41,7 @@ Item {
 
     readonly property color ink: "#ffffff"
     readonly property color inkDim: Qt.rgba(1, 1, 1, 0.66)
-    readonly property bool ready: player.hasCurrent
+    readonly property bool ready: Player.hasCurrent
 
     // The controls (and the mouse cursor) fade out after a while without mouse movement.
     property int idleDelay: 5000
@@ -125,8 +125,8 @@ Item {
     // The blurred cover. A new song loads its cover into the hidden one of two layers and
     // fades it in over the old one once it is ready, so the background never flashes.
     readonly property string backdropSource: {
-        library.coverRevision // asked again when a cover was edited
-        return player.currentHasCover ? "image://cover/" + player.currentId + "?blur=1&v=" + library.coverVersion(player.currentId) : ""
+        Library.coverRevision // asked again when a cover was edited
+        return Player.currentHasCover ? "image://cover/" + Player.currentId + "?blur=1&v=" + Library.coverVersion(Player.currentId) : ""
     }
     property Item shownBackdrop: null     // the layer that is visible now
     property Item loadingBackdrop: null   // the layer a new cover is loading into
@@ -166,8 +166,8 @@ Item {
     // The cover on the left works the same way: the new one grows in over the old one, which
     // fades out and swells a little; the very first one appears at once.
     readonly property string coverSource: {
-        library.coverRevision
-        return player.currentHasCover ? "image://cover/" + player.currentId + "?r=0.05&v=" + library.coverVersion(player.currentId) : ""
+        Library.coverRevision
+        return Player.currentHasCover ? "image://cover/" + Player.currentId + "?r=0.05&v=" + Library.coverVersion(Player.currentId) : ""
     }
     property Item shownCover: null
     property Item loadingCover: null
@@ -275,13 +275,13 @@ Item {
             bottom: parent.bottom
         }
         height: Math.min(170, parent.height * 0.22)
-        running: root.visible && player.playing
-        analyzer: spectrum
-        playback: player
+        running: root.visible && Player.playing
+        analyzer: Spectrum
+        playback: Player
         color: Qt.rgba(1, 1, 1, 0.30)
-        style: appSettings.visualizerStyle
-        paletteName: appSettings.visualizerPalette
-        coverId: player.currentId
+        style: AppSettings.visualizerStyle
+        paletteName: AppSettings.visualizerPalette
+        coverId: Player.currentId
     }
 
     // how the spectrum looks: opens above the button beside the heart
@@ -355,7 +355,7 @@ Item {
                         anchors.fill: parent
                         radius: leftPane.coverSize * 0.05
                         color: Qt.rgba(1, 1, 1, 0.08)
-                        opacity: player.currentHasCover ? 0 : 1
+                        opacity: Player.currentHasCover ? 0 : 1
                         visible: opacity > 0
                         Behavior on opacity {
                             NumberAnimation { duration: 350 }
@@ -431,7 +431,7 @@ Item {
                         Label {
                             id: titleLabel
                             objectName: "fullTitle"
-                            text: root.ready ? player.title : qsTr("Nothing playing")
+                            text: root.ready ? Player.title : qsTr("Nothing playing")
                             color: root.ink
                             font.pixelSize: root.phone ? 24 : 28
                             font.weight: Font.Bold
@@ -446,8 +446,8 @@ Item {
                         objectName: "fullArtist"
                         Layout.fillWidth: true
                         visible: root.ready
-                        names: { player.artist; return library.shownArtistsOf(player.currentId) }
-                        fallback: player.artist
+                        names: { Player.artist; return Library.shownArtistsOf(Player.currentId) }
+                        fallback: Player.artist
                         color: root.inkDim
                         hoverColor: root.ink
                         pixelSize: 17
@@ -458,8 +458,8 @@ Item {
                         id: albumLabel
                         objectName: "fullAlbum"
                         Layout.fillWidth: true
-                        visible: root.ready && player.album.length > 0
-                        text: player.album
+                        visible: root.ready && Player.album.length > 0
+                        text: Player.album
                         color: albumArea.containsMouse ? root.ink : root.inkDim
                         font.pixelSize: 15
                         font.underline: albumArea.containsMouse
@@ -506,26 +506,26 @@ Item {
                 rightMargin: 12
                 top: parent.top
             }
-            visible: root.phone && root.lyricsShown && !root.queueOpen && !root.app.landscape && lyrics.canEdit
+            visible: root.phone && root.lyricsShown && !root.queueOpen && !root.app.landscape && Lyrics.canEdit
             spacing: 4
             IconButton { // lyrics that came from LRCLIB, into a file next to the song
                 objectName: "fullLyricsSave"
-                visible: lyrics.canSave
+                visible: Lyrics.canSave
                 icon: "download"
                 iconColor: root.inkDim
                 onClicked: root.app.saveLyrics()
             }
             IconButton { // some lines as a picture
                 objectName: "fullLyricsPicture"
-                visible: lyrics.status === "ready"
+                visible: Lyrics.status === "ready"
                 icon: "image"
                 iconColor: root.inkDim
                 onClicked: root.app.shareLyrics()
             }
             IconButton {
                 objectName: "fullLyricsSubmit"
-                visible: lyrics.canPublish
-                enabled: lyrics.publishState !== "working"
+                visible: Lyrics.canPublish
+                enabled: Lyrics.publishState !== "working"
                 icon: "share"
                 iconColor: root.inkDim
                 onClicked: root.app.publishLyrics()
@@ -598,15 +598,15 @@ Item {
             IconButton {
                 objectName: "fullFavorite"
                 visible: root.ready
-                readonly property bool favorite: library.favoritesRevision >= 0 && player.currentId >= 0
-                                                 && library.isFavorite(player.currentId)
+                readonly property bool favorite: Library.favoritesRevision >= 0 && Player.currentId >= 0
+                                                 && Library.isFavorite(Player.currentId)
                 icon: favorite ? "heartFilled" : "heart"
                 iconColor: favorite ? Theme.error : root.ink
-                onClicked: library.toggleFavorite(player.currentId)
+                onClicked: Library.toggleFavorite(Player.currentId)
             }
             IconButton {
                 objectName: "fullDevices"
-                visible: deviceSync.hasPaired
+                visible: DeviceSync.hasPaired
                 icon: "devices"
                 iconColor: root.ink
                 onClicked: root.app.openDevice("")
@@ -630,40 +630,40 @@ Item {
                 IconButton {
                     objectName: "fullShuffle"
                     icon: "shuffle"
-                    active: player.shuffle
+                    active: Player.shuffle
                     iconColor: active ? Theme.primary : root.inkDim
-                    onClicked: player.shuffle = !player.shuffle
+                    onClicked: Player.shuffle = !Player.shuffle
                 }
                 IconButton {
                     objectName: "fullPrevious"
                     icon: "previous"
                     iconSize: 26
                     iconColor: root.ink
-                    enabled: player.queueLength > 0
-                    onClicked: player.previous()
+                    enabled: Player.queueLength > 0
+                    onClicked: Player.previous()
                 }
                 PlayButton {
                     objectName: "fullPlay"
                     implicitWidth: 52
                     implicitHeight: 52
-                    playing: player.playing
-                    enabled: player.queueLength > 0
-                    onClicked: player.toggle()
+                    playing: Player.playing
+                    enabled: Player.queueLength > 0
+                    onClicked: Player.toggle()
                 }
                 IconButton {
                     objectName: "fullNext"
                     icon: "next"
                     iconSize: 26
                     iconColor: root.ink
-                    enabled: player.queueLength > 0
-                    onClicked: player.next()
+                    enabled: Player.queueLength > 0
+                    onClicked: Player.next()
                 }
                 IconButton {
                     objectName: "fullRepeat"
-                    icon: player.repeatMode === 2 ? "repeatOne" : "repeat"
-                    active: player.repeatMode !== 0
+                    icon: Player.repeatMode === 2 ? "repeatOne" : "repeat"
+                    active: Player.repeatMode !== 0
                     iconColor: active ? Theme.primary : root.inkDim
-                    onClicked: player.cycleRepeat()
+                    onClicked: Player.cycleRepeat()
                 }
             }
 
@@ -674,7 +674,7 @@ Item {
                 Label {
                     Layout.preferredWidth: 44
                     horizontalAlignment: Text.AlignRight
-                    text: Theme.fmt(waveSeek.pressed ? waveSeek.value : seek.pressed ? seek.value : player.position)
+                    text: Theme.fmt(waveSeek.pressed ? waveSeek.value : seek.pressed ? seek.value : Player.position)
                     color: root.inkDim
                     font.pixelSize: 12
                 }
@@ -682,41 +682,41 @@ Item {
                     id: waveSeek
                     objectName: "fullWaveSeek"
                     Layout.fillWidth: true
-                    visible: appSettings.waveformSeek
+                    visible: AppSettings.waveformSeek
                     from: 0
-                    to: Math.max(1, player.duration)
+                    to: Math.max(1, Player.duration)
                     enabled: root.ready
                     trackColor: Qt.rgba(1, 1, 1, 0.38)
                     fillColor: root.ink
 
                     Binding on value {
                         when: !waveSeek.pressed
-                        value: player.position
+                        value: Player.position
                         restoreMode: Binding.RestoreNone
                     }
-                    onPressedChanged: if (!pressed) player.seek(value)
+                    onPressedChanged: if (!pressed) Player.seek(value)
                 }
                 PillSlider {
                     id: seek
                     objectName: "fullSeek"
-                    visible: !appSettings.waveformSeek
+                    visible: !AppSettings.waveformSeek
                     Layout.fillWidth: true
                     from: 0
-                    to: Math.max(1, player.duration)
+                    to: Math.max(1, Player.duration)
                     enabled: root.ready
                     trackColor: Qt.rgba(1, 1, 1, 0.22)
                     fillColor: root.ink
 
                     Binding on value {
                         when: !seek.pressed
-                        value: player.position
+                        value: Player.position
                         restoreMode: Binding.RestoreNone
                     }
-                    onPressedChanged: if (!pressed) player.seek(value)
+                    onPressedChanged: if (!pressed) Player.seek(value)
                 }
                 Label {
                     Layout.preferredWidth: 44
-                    text: Theme.fmt(player.duration)
+                    text: Theme.fmt(Player.duration)
                     color: root.inkDim
                     font.pixelSize: 12
                 }
@@ -753,15 +753,15 @@ Item {
                 objectName: "fullVolumeButton"
                 secondary: true // right click: where the sound goes
                 onRightClicked: root.app.openOutputs(volumeButton)
-                visible: !platform.isMobile // a phone has its volume keys
-                icon: player.muted || player.volume === 0 ? "mute" : (player.volume < 0.4 ? "volumeLow" : "volume")
+                visible: !Platform.isMobile // a phone has its volume keys
+                icon: Player.muted || Player.volume === 0 ? "mute" : (Player.volume < 0.4 ? "volumeLow" : "volume")
                 iconColor: root.ink
-                onClicked: player.toggleMute()
+                onClicked: Player.toggleMute()
             }
             PillSlider {
                 Layout.preferredWidth: 96
                 objectName: "fullVolume"
-                visible: root.width > 900 && !platform.isMobile
+                visible: root.width > 900 && !Platform.isMobile
                 trackHeight: 5
                 handleHeight: 20
                 from: 0
@@ -769,13 +769,13 @@ Item {
                 trackColor: Qt.rgba(1, 1, 1, 0.22)
                 fillColor: root.ink
                 Binding on value {
-                    value: player.muted ? 0 : player.volume
+                    value: Player.muted ? 0 : Player.volume
                     restoreMode: Binding.RestoreNone
                 }
                 onMoved: {
-                    if (player.muted)
-                        player.muted = false
-                    player.volume = value
+                    if (Player.muted)
+                        Player.muted = false
+                    Player.volume = value
                 }
             }
         }

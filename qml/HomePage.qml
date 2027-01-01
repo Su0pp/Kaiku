@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Shapes
+import Kaiku.Native
 
 // The start page: one album to show off, what you listened to lately, and what
 // was added to the library most recently.
@@ -17,16 +18,16 @@ Item {
     readonly property bool hasFeatured: featured.key !== undefined
     readonly property bool isEmpty: !hasFeatured && continueItems.length === 0 && addedItems.length === 0
     // bound to the revision so the heart follows every change
-    readonly property bool featuredFavorite: { library.favoritesRevision; return hasFeatured && library.isAlbumFavorite(featured.key) }
+    readonly property bool featuredFavorite: { Library.favoritesRevision; return hasFeatured && Library.isAlbumFavorite(featured.key) }
 
     function refresh() {
-        featured = library.featuredAlbum()
-        continueItems = library.continueListening(20)
-        forgottenItems = library.forgottenFavorites(20)
-        addedItems = library.recentlyAddedAlbums(20)
+        featured = Library.featuredAlbum()
+        continueItems = Library.continueListening(20)
+        forgottenItems = Library.forgottenFavorites(20)
+        addedItems = Library.recentlyAddedAlbums(20)
     }
     Connections {
-        target: library
+        target: Library
         function onStatsChanged() { if (root.visible) root.refresh() }
     }
     onVisibleChanged: if (visible) refresh()
@@ -64,7 +65,7 @@ Item {
                     color: Theme.card
                 }
                 // the cover's own colours, blurred, over the whole width ...
-                readonly property string cover: root.hasFeatured ? "image://cover/" + root.featured.coverTrackId + "?sq=1&v=" + library.coverVersion(root.featured.coverTrackId) : ""
+                readonly property string cover: root.hasFeatured ? "image://cover/" + root.featured.coverTrackId + "?sq=1&v=" + Library.coverVersion(root.featured.coverTrackId) : ""
                 Image {
                     objectName: "homeHeroBackdrop"
                     anchors.fill: parent
@@ -185,7 +186,7 @@ Item {
                                 anchors.fill: parent
                                 icon: root.featuredFavorite ? "heartFilled" : "heart"
                                 iconColor: root.featuredFavorite ? Theme.primary : Theme.text
-                                onClicked: library.setAlbumFavorite(root.featured.key, !root.featuredFavorite)
+                                onClicked: Library.setAlbumFavorite(root.featured.key, !root.featuredFavorite)
                             }
                         }
                         Rectangle {
@@ -202,8 +203,8 @@ Item {
                                 iconColor: Theme.text
                                 onClicked: {
                                     // the album's songs are opened as the page's list, so the menu can act on them
-                                    library.openAlbum(root.featured.key)
-                                    root.app.trackMenu.openFor({kind: "collection", model: library.detail, title: root.featured.title || ""}, heroMore, width / 2, height)
+                                    Library.openAlbum(root.featured.key)
+                                    root.app.trackMenu.openFor({kind: "collection", model: Library.detail, title: root.featured.title || ""}, heroMore, width / 2, height)
                                 }
                             }
                         }
@@ -225,8 +226,8 @@ Item {
                 title: qsTr("Continue listening")
                 items: root.continueItems
                 fallbackIcon: "note"
-                onItemClicked: (item) => player.playModel(library.recent, item.index)
-                onItemPlayClicked: (item) => player.playModel(library.recent, item.index)
+                onItemClicked: (item) => Player.playModel(Library.recent, item.index)
+                onItemPlayClicked: (item) => Player.playModel(Library.recent, item.index)
             }
             HomeRow {
                 objectName: "forgottenRow"
@@ -235,8 +236,8 @@ Item {
                 items: root.forgottenItems
                 fallbackIcon: "note"
                 // plays from the one clicked, on through the shelf
-                onItemClicked: (item) => player.playIds(root.forgottenItems.map(i => i.key), item.index)
-                onItemPlayClicked: (item) => player.playIds(root.forgottenItems.map(i => i.key), item.index)
+                onItemClicked: (item) => Player.playIds(root.forgottenItems.map(i => i.key), item.index)
+                onItemPlayClicked: (item) => Player.playIds(root.forgottenItems.map(i => i.key), item.index)
             }
             HomeRow {
                 objectName: "addedRow"

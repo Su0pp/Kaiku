@@ -1,3 +1,4 @@
+#include "QmlTypes.h"
 #include "AppId.h"
 #include "AppSettings.h"
 #include "AutoRescan.h"
@@ -289,38 +290,38 @@ int main(int argc, char *argv[])
     QDesktopServices::setUrlHandler(QStringLiteral("content"), &externalOpen, "openUrl");
     QDesktopServices::setUrlHandler(QStringLiteral("file"), &externalOpen, "openUrl");
 #endif
-    registerNativeTypes();
+    QmlObjects::init();
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new CoverProvider);
-    engine.rootContext()->setContextProperty(QStringLiteral("library"), &library);
-    engine.rootContext()->setContextProperty(QStringLiteral("player"), &player);
-    engine.rootContext()->setContextProperty(QStringLiteral("fileOpener"), &fileOpener);
-    engine.rootContext()->setContextProperty(QStringLiteral("lyrics"), &lyrics);
-    engine.rootContext()->setContextProperty(QStringLiteral("musicbrainz"), &musicbrainz);
-    engine.rootContext()->setContextProperty(QStringLiteral("gainScanner"), &gainScanner);
-    engine.rootContext()->setContextProperty(QStringLiteral("lyricsFetcher"), &lyricsFetcher);
-    engine.rootContext()->setContextProperty(QStringLiteral("lyricsIndex"), &lyricsIndex);
-    engine.rootContext()->setContextProperty(QStringLiteral("updates"), &updates);
-    engine.rootContext()->setContextProperty(QStringLiteral("deviceSync"), &deviceSync);
-    engine.rootContext()->setContextProperty(QStringLiteral("libraryCompare"), &libraryCompare);
+    QmlObjects::set(&library);
+    QmlObjects::set(&player);
+    QmlObjects::set(&fileOpener);
+    QmlObjects::set(&lyrics);
+    QmlObjects::set(&musicbrainz);
+    QmlObjects::set(&gainScanner);
+    QmlObjects::set(&lyricsFetcher);
+    QmlObjects::set(&lyricsIndex);
+    QmlObjects::set(&updates);
+    QmlObjects::set(&deviceSync);
+    QmlObjects::set(&libraryCompare);
     FilePortal filePortal; // the system's file picker
-    engine.rootContext()->setContextProperty(QStringLiteral("filePortal"), &filePortal);
-    engine.rootContext()->setContextProperty(QStringLiteral("deviceRemote"), &deviceRemote);
-    engine.rootContext()->setContextProperty(QStringLiteral("converter"), &converter);
-    engine.rootContext()->setContextProperty(QStringLiteral("bulkMatcher"), &bulkMatcher);
-    engine.rootContext()->setContextProperty(QStringLiteral("artistPictures"), &artistPictures);
+    QmlObjects::set(&filePortal);
+    QmlObjects::set(&deviceRemote);
+    QmlObjects::set(&converter);
+    QmlObjects::set(&bulkMatcher);
+    QmlObjects::set(&artistPictures);
     if (!parser.isSet(shotOpt))
         QTimer::singleShot(3000, &updates, &UpdateChecker::checkAtStart); // (once the window is there)
-    engine.rootContext()->setContextProperty(QStringLiteral("coverFetcher"), &coverFetcher);
-    engine.rootContext()->setContextProperty(QStringLiteral("equalizer"), &equalizer);
-    engine.rootContext()->setContextProperty(QStringLiteral("shortcuts"), &shortcuts);
-    engine.rootContext()->setContextProperty(QStringLiteral("spectrum"), &spectrum);
-    engine.rootContext()->setContextProperty(QStringLiteral("downloader"), &downloader);
+    QmlObjects::set(&coverFetcher);
+    QmlObjects::set(&equalizer);
+    QmlObjects::set(&shortcuts);
+    QmlObjects::set(&spectrum);
+    QmlObjects::set(&downloader);
     CoverTheme coverTheme(&player);
-    engine.rootContext()->setContextProperty(QStringLiteral("coverTheme"), &coverTheme);
-    engine.rootContext()->setContextProperty(QStringLiteral("appSettings"), &appSettings);
-    engine.rootContext()->setContextProperty(QStringLiteral("platform"), &platform);
-    engine.rootContext()->setContextProperty(QStringLiteral("debugWheel"), parser.isSet(debugWheelOpt));
+    QmlObjects::set(&coverTheme);
+    QmlObjects::set(&appSettings);
+    QmlObjects::set(&platform);
+    appSettings.setDebugWheel(parser.isSet(debugWheelOpt));
     // KAIKU_QML_URL lets developers load a scratch QML file (icon galleries,
     // component experiments) against the app's own QML module.
     const QByteArray qmlOverride = qgetenv("KAIKU_QML_URL");

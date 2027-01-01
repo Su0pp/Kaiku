@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import Kaiku.Native
 
 // What to convert to: format, quality, and whether compressed songs count (converter = Converter). Used in the window
 // "Convert" and in Settings, for music on its way to another device.
@@ -43,25 +44,25 @@ Column {
                 required property string modelData
                 objectName: root.namePrefix + "convertFormat_" + modelData
                 text: modelData === "opus" ? "Opus" : "MP3"
-                selected: converter.format === modelData
-                onPicked: converter.format = modelData
+                selected: Converter.format === modelData
+                onPicked: Converter.format = modelData
             }
         }
         Item { width: 10; height: 34 }
         Repeater {
-            model: converter.format === "mp3" ? [192, 256, 320] : [96, 128, 160, 192]
+            model: Converter.format === "mp3" ? [192, 256, 320] : [96, 128, 160, 192]
             delegate: Choice {
                 required property int modelData
                 objectName: root.namePrefix + "convertKbps_" + modelData
                 text: qsTr("%1 kbps").arg(modelData)
-                selected: converter.kbps === modelData
-                onPicked: converter.kbps = modelData
+                selected: Converter.kbps === modelData
+                onPicked: Converter.kbps = modelData
             }
         }
     }
     Label {
         width: parent.width
-        text: converter.format === "mp3" ? qsTr("MP3 plays on everything, but needs more space than Opus to sound the same")
+        text: Converter.format === "mp3" ? qsTr("MP3 plays on everything, but needs more space than Opus to sound the same")
                                          : qsTr("For most ears Opus sounds like the original from 128 kbps on")
         color: Theme.textMuted
         font.pixelSize: 13
@@ -96,8 +97,8 @@ Column {
             objectName: root.namePrefix + "convertLossy"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            checked: converter.lossy
-            onToggled: converter.lossy = checked
+            checked: Converter.lossy
+            onToggled: Converter.lossy = checked
         }
     }
 }

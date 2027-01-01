@@ -306,6 +306,8 @@ Notes:
 - `QT_HOST_PATH` must point at a desktop Qt of the same version as the Android kit. A mismatch shows up as
   `no viable conversion from 'QTypeRevision' to 'IsComposite'`. Use the matching kit, or add
   `-DKAIKU_QML_CACHEGEN=OFF`.
+- `ANDROID_ABI=x86_64 tools/android-build.sh` builds for the emulator instead (with Qt's `android_x86_64` kit, in
+  `build-android-x86_64`).
 - Delete `build-android` whenever you change the Qt kit or `QT_HOST_PATH`.
 
 ## Usage
@@ -448,7 +450,7 @@ Kaiku works offline. It only goes online for these features, and only sends what
   Commons and, with a key, fanart.tv.
 - **New versions**: asks GitHub for the latest release at every start, unless it is set to manual.
 - **Sync**: talks only to devices in your own network, only if you turn it on. What it sends to a paired device is
-  encrypted; the device's name and address are visible to others in the network.
+  encrypted (TLS, with a key only the two devices have); the device's name and address are visible to others in the network.
 
 ## Development
 
@@ -467,22 +469,24 @@ KAIKU_TEST_LIBRARY=/tmp/kaiku-testlib dbus-run-session -- ctest --test-dir build
 - `tst_convert` covers converting: tags, covers, damaged files, and replacing. It needs ffmpeg.
 - `tst_artists` covers artist pictures, against a fake server.
 - `tst_match` covers matching the whole library on MusicBrainz, against a fake server.
-- `tst_sync` covers the merge rules, the sealed connection and two libraries that sync and send music over the loopback
+- `tst_sync` covers the merge rules, the encrypted connection and two libraries that sync and send music over the loopback
   network.
 - `tst_ui` drives the real QML offscreen. ctest runs each of its tests in a process of its own
   (`tests/run-ui-each.sh`); to run one by hand: `build/tests/tst_ui <test name>`.
+- `qml` checks with `qmllint` that the interface only uses what the C++ side has (`tests/check-qml.py`).
+- `tools/android-emulator-check.sh` starts the Android app on an emulator and plays a song. It is not part of ctest.
 
 ### Project layout
 
 ```
 src/            C++ core: Scanner, Database, Library models, Player (libmpv), Mpris, Lyrics*, MusicBrainz,
                 Downloader (yt-dlp), RemoteControl (--ctl), DiscordPresence, AndroidMedia, ...
-qml/            the UI (Theme.qml holds colours, fonts and sizes)
+qml/            the UI (Theme.qml holds colours, fonts and sizes; src/QmlTypes.h lists what it can use of the C++ side)
 android/        Android manifest additions, Java (media service, widgets), resources
 data/           icon, desktop entry, AppStream metadata
 packaging/      Arch PKGBUILD, Flatpak manifest, Nix package and NixOS module (flake.nix, default.nix, shell.nix use them)
 tools/          Android build helpers, test library generator
-tests/          tst_core, tst_artists, tst_convert, tst_lyrics, tst_match, tst_sync, tst_ui
+tests/          tst_core, tst_artists, tst_convert, tst_lyrics, tst_match, tst_sync, tst_ui (one file per subject)
 docs/           screenshots
 ```
 
@@ -505,6 +509,10 @@ if it is lost, the app has to be uninstalled once more.
 
 [Nix](.github/workflows/nix.yml) builds the Nix package on its own, against the current nixpkgs. A failure there does not
 hold up a release.
+
+[Android emulator](.github/workflows/emulator.yml) builds the app for an emulator, starts it there, plays a song and tries
+the system's pause button. Its screenshots and log are in the run's *emulator* artifact. This one does not hold up a release
+either.
 
 After a release, a second workflow, [Flatpak repository](.github/workflows/flatpak-repo.yml), publishes the Flatpaks as a
 repository on GitHub Pages. It needs Settings > Pages > Source set to "GitHub Actions".

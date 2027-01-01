@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The lines of the current song, or a message when there are none. Synced
 // lyrics highlight the current line and keep it in the middle; clicking a line
@@ -14,7 +15,7 @@ Item {
     property string prefix: "lyrics"  // objectName prefix, so two lists can be told apart
     property bool onDark: false       // white text over the blurred cover
     readonly property alias list: list
-    readonly property bool synced: lyrics.synced
+    readonly property bool synced: Lyrics.synced
     // true after the user scrolled away from the current line
     property bool detached: false
     // the lines at the top and bottom edge fade out instead of ending at a hard cut
@@ -57,14 +58,14 @@ Item {
     function follow() {
         if (!root.visible || !root.synced || detached)
             return
-        if (lyrics.currentLine < 0) {
+        if (Lyrics.currentLine < 0) {
             slideTo(list.originY) // before the first line (the intro, or a song that just looped)
             return
         }
-        const y = centeredY(lyrics.currentLine)
+        const y = centeredY(Lyrics.currentLine)
         if (isNaN(y)) {
             scrollTween.stop()
-            list.positionViewAtIndex(lyrics.currentLine, ListView.Center) // far away: a seek
+            list.positionViewAtIndex(Lyrics.currentLine, ListView.Center) // far away: a seek
             settle.restart()
         } else {
             slideTo(y)
@@ -72,7 +73,7 @@ Item {
     }
     onDetachedChanged: if (detached) scrollTween.stop()
     Connections {
-        target: lyrics
+        target: Lyrics
         function onCurrentLineChanged() { scrollAnim.restart() }
         function onChanged() { scrollTween.stop(); root.detached = false; list.contentY = list.originY }
     }
@@ -90,9 +91,9 @@ Item {
         easing.type: Easing.OutCubic
         onFinished: {
             // rows can change size while the slide runs (the current line is larger in the panel)
-            if (root.detached || lyrics.currentLine < 0)
+            if (root.detached || Lyrics.currentLine < 0)
                 return
-            const y = root.centeredY(lyrics.currentLine)
+            const y = root.centeredY(Lyrics.currentLine)
             if (!isNaN(y) && Math.abs(y - list.contentY) > 2)
                 list.contentY = y
         }
@@ -109,9 +110,9 @@ Item {
         id: list
         objectName: root.prefix + "List"
         anchors.fill: parent
-        visible: lyrics.status === "ready"
+        visible: Lyrics.status === "ready"
         clip: true
-        model: lyrics.lines
+        model: Lyrics.lines
         boundsBehavior: Flickable.StopAtBounds
         onDraggingChanged: if (dragging) root.detached = true
         // blank space so the first and last lines can reach the middle
@@ -134,13 +135,13 @@ Item {
             required property var words
             required property var romanWords // its part for each of `words`, when they have times
             required property string roman // the line in Latin letters, for lyrics in other scripts ("" = none)
-            readonly property bool showRoman: lyrics.romanize && roman.length > 0
-            readonly property bool current: root.synced && index === lyrics.currentLine
+            readonly property bool showRoman: Lyrics.romanize && roman.length > 0
+            readonly property bool current: root.synced && index === Lyrics.currentLine
             // the current line is drawn word by word when the lyrics carry word timings
             readonly property bool wordSync: current && words.length > 0
             function litUp(parts) {
                 const sung = String(root.sungColor), coming = String(root.comingColor)
-                const now = lyrics.currentWord
+                const now = Lyrics.currentWord
                 let html = ""
                 for (let i = 0; i < parts.length; ++i) {
                     const t = parts[i].replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -151,7 +152,7 @@ Item {
             readonly property string wordHtml: wordSync ? litUp(words.map(w => w.text)) : ""
             // the spelling follows along with the words
             readonly property bool romanSync: wordSync && showRoman && romanWords.length > 0
-            readonly property bool past: root.synced && index < lyrics.currentLine
+            readonly property bool past: root.synced && index < Lyrics.currentLine
 
             width: list.width
             height: texts.implicitHeight + (root.big ? 28 : 16)
@@ -206,7 +207,7 @@ Item {
             }
             TapHandler {
                 enabled: root.synced
-                onTapped: lyrics.seekToLine(line.index)
+                onTapped: Lyrics.seekToLine(line.index)
                 onLongPressed: if (line.showRoman) root.romanRequested(line.index)
             }
             // right click: fix how the line is spelled
@@ -224,12 +225,12 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 12
-        visible: root.detached && root.synced && lyrics.status === "ready"
+        visible: root.detached && root.synced && Lyrics.status === "ready"
         icon: "refresh"
         text: qsTr("Resync")
         onClicked: {
             root.detached = false
-            list.positionViewAtIndex(Math.max(0, lyrics.currentLine), ListView.Center)
+            list.positionViewAtIndex(Math.max(0, Lyrics.currentLine), ListView.Center)
         }
     }
 
@@ -237,7 +238,7 @@ Item {
     ColumnLayout {
         anchors.centerIn: parent
         width: parent.width - 40
-        visible: lyrics.status !== "ready"
+        visible: Lyrics.status !== "ready"
         spacing: 10
 
         Icon {
@@ -254,10 +255,10 @@ Item {
             color: root.mainColor
             font.pixelSize: root.big ? 24 : 17
             font.weight: Font.Medium
-            text: lyrics.status === "idle" ? qsTr("Nothing is playing")
-                : lyrics.status === "loading" ? qsTr("Looking for lyrics…")
-                : lyrics.status === "instrumental" ? qsTr("Instrumental")
-                : lyrics.status === "offline" ? qsTr("Couldn't reach LRCLIB")
+            text: Lyrics.status === "idle" ? qsTr("Nothing is playing")
+                : Lyrics.status === "loading" ? qsTr("Looking for lyrics…")
+                : Lyrics.status === "instrumental" ? qsTr("Instrumental")
+                : Lyrics.status === "offline" ? qsTr("Couldn't reach LRCLIB")
                 : qsTr("No lyrics found")
         }
         Label {
@@ -267,29 +268,29 @@ Item {
             color: root.mutedColor
             font.pixelSize: root.big ? 16 : 13
             visible: text.length > 0
-            text: lyrics.status === "none"
-                  ? (lyrics.onlineEnabled ? qsTr("Put a .lrc file next to the song, or embed lyrics in its tags.")
+            text: Lyrics.status === "none"
+                  ? (Lyrics.onlineEnabled ? qsTr("Put a .lrc file next to the song, or embed lyrics in its tags.")
                                           : qsTr("Put a .lrc file next to the song, embed lyrics in its tags, or turn on the LRCLIB lookup in the lyrics panel."))
-                : lyrics.status === "offline" ? qsTr("Check your connection and try again.")
+                : Lyrics.status === "offline" ? qsTr("Check your connection and try again.")
                 : ""
         }
         PillButton {
             objectName: root.prefix + "Instrumental"
             Layout.alignment: Qt.AlignHCenter
             // library.instrumentalRevision: re-ask when the mark changes
-            readonly property bool marked: library.instrumentalRevision >= 0 && library.isInstrumental(player.currentId)
-            visible: lyrics.status === "none" || lyrics.status === "offline" || (lyrics.status === "instrumental" && marked)
+            readonly property bool marked: Library.instrumentalRevision >= 0 && Library.isInstrumental(Player.currentId)
+            visible: Lyrics.status === "none" || Lyrics.status === "offline" || (Lyrics.status === "instrumental" && marked)
             filled: false
             text: marked ? qsTr("Not instrumental") : qsTr("Mark as instrumental")
-            onClicked: library.setInstrumental([player.currentId], !marked)
+            onClicked: Library.setInstrumental([Player.currentId], !marked)
         }
         PillButton {
             objectName: root.prefix + "Retry"
             Layout.alignment: Qt.AlignHCenter
-            visible: lyrics.status === "offline"
+            visible: Lyrics.status === "offline"
             filled: false
             text: qsTr("Try again")
-            onClicked: lyrics.retry()
+            onClicked: Lyrics.retry()
         }
     }
 }

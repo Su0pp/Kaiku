@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Dialogs
+import Kaiku.Native
 
 // Asks for a file, a folder or where to save something, with the system's own picker (see FilePortal). Where there is none, Qt's
 // dialog does it. (On Android Qt's dialog is the system's picker.)
@@ -21,8 +22,8 @@ Item {
     visible: false
 
     function open() {
-        if (filePortal.usable)
-            asked = filePortal.ask({title: title, kind: kind, filters: nameFilters, folder: folder, file: currentFile, suffix: defaultSuffix})
+        if (FilePortal.usable)
+            asked = FilePortal.ask({title: title, kind: kind, filters: nameFilters, folder: folder, file: currentFile, suffix: defaultSuffix})
         else
             openOwn()
     }
@@ -36,7 +37,7 @@ Item {
     }
 
     Connections {
-        target: filePortal
+        target: FilePortal
         enabled: root.asked > 0
         function onAnswered(number, file) {
             if (number !== root.asked) return

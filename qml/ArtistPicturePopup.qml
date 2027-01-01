@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // What to do about an artist's picture. A small menu, on the phone a sheet.
 //
@@ -15,7 +16,7 @@ SheetPopup {
 
     function openFor(name, item) {
         artist = name
-        picture = artistPictures.info(name)
+        picture = ArtistPictures.info(name)
         anchorPoint = item.mapToItem(Overlay.overlay, 0, item.height + 6)
         place()
         open()
@@ -52,7 +53,7 @@ SheetPopup {
             text: root.picture.looked ? qsTr("Look online again") : qsTr("Look online")
             onTriggered: {
                 root.close()
-                artistPictures.look(root.artist)
+                ArtistPictures.look(root.artist)
             }
         }
         MenuEntry {
@@ -63,7 +64,7 @@ SheetPopup {
             text: qsTr("Use an album cover")
             onTriggered: {
                 root.close()
-                artistPictures.remove(root.artist)
+                ArtistPictures.remove(root.artist)
             }
         }
     }

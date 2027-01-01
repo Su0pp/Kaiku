@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Write or fix the lyrics of the playing song, and time them to the music.
 //
@@ -23,9 +24,9 @@ Popup {
     property real speedBefore: 1
     readonly property bool phone: !!app && app.compact
     readonly property alias editor: editor
-    readonly property var sync: lyrics.sync
+    readonly property var sync: Lyrics.sync
     // the song ended and the next one plays: nothing can be timed until it is back
-    readonly property bool away: opened && lyrics.editId !== 0 && player.currentId !== lyrics.editId
+    readonly property bool away: opened && Lyrics.editId !== 0 && Player.currentId !== Lyrics.editId
 
     parent: Overlay.overlay
     x: Math.round((parent.width - width) / 2)
@@ -50,10 +51,10 @@ Popup {
 
     function openIt() {
         problem = ""
-        lyrics.beginEdit()
-        songTitle.text = player.title + (player.artist.length > 0 ? " — " + player.artist : "")
-        queueRow = player.queuePosition
-        speedBefore = player.speed
+        Lyrics.beginEdit()
+        songTitle.text = Player.title + (Player.artist.length > 0 ? " — " + Player.artist : "")
+        queueRow = Player.queuePosition
+        speedBefore = Player.speed
         tab = 0
         editor.text = sync.text()
         editor.cursorPosition = 0
@@ -61,9 +62,9 @@ Popup {
         editor.forceActiveFocus()
     }
     onClosed: {
-        if (player.speed !== speedBefore)
-            player.speed = speedBefore
-        lyrics.endEdit()
+        if (Player.speed !== speedBefore)
+            Player.speed = speedBefore
+        Lyrics.endEdit()
     }
 
     function showTab(n) {
@@ -87,12 +88,12 @@ Popup {
         }
     }
     function backToSong() {
-        const id = lyrics.editId
-        if (queueRow >= 0 && queueRow < player.queueLength)
-            player.jumpTo(queueRow)
-        if (player.currentId !== id) { // the queue changed meanwhile
-            player.playNextIds([id])
-            player.next()
+        const id = Lyrics.editId
+        if (queueRow >= 0 && queueRow < Player.queueLength)
+            Player.jumpTo(queueRow)
+        if (Player.currentId !== id) { // the queue changed meanwhile
+            Player.playNextIds([id])
+            Player.next()
         }
     }
 
@@ -111,7 +112,7 @@ Popup {
             return
         const [start, end] = lineAt(editor.cursorPosition)
         const line = editor.text.slice(start, end).replace(/^(\s*\[[0-9]+:[0-9.:]+\])+\s?/, "")
-        const stamped = lyrics.stampText(player.exactPosition()) + line
+        const stamped = Lyrics.stampText(Player.exactPosition()) + line
         editor.remove(start, end)
         editor.insert(start, stamped)
         let next = start + stamped.length
@@ -129,7 +130,7 @@ Popup {
     function save() {
         if (tab === 0)
             sync.setText(editor.text)
-        const why = lyrics.saveEdit()
+        const why = Lyrics.saveEdit()
         if (why.length > 0) {
             problem = why
             return
@@ -141,25 +142,25 @@ Popup {
     function tap() {
         if (away)
             return
-        if (!player.playing) { // the first tap would be a guess: start the song a little earlier instead
-            player.play()
+        if (!Player.playing) { // the first tap would be a guess: start the song a little earlier instead
+            Player.play()
             return
         }
-        sync.tap(player.exactPosition())
+        sync.tap(Player.exactPosition())
     }
     function undoTap() {
         const was = sync.back()
         if (was >= 0 && !away)
-            player.seek(Math.max(0, was - 1500))
+            Player.seek(Math.max(0, was - 1500))
     }
     function pick(line, word) {
         const at = sync.select(line, word)
         if (at >= 0 && !away)
-            player.seek(Math.max(0, at - 1000))
+            Player.seek(Math.max(0, at - 1000))
         wordArea.forceActiveFocus()
     }
     function timeText(ms) {
-        return ms < 0 ? "–:––" : lyrics.stampText(ms).slice(1, -1)
+        return ms < 0 ? "–:––" : Lyrics.stampText(ms).slice(1, -1)
     }
 
     contentItem: ColumnLayout {
@@ -201,7 +202,7 @@ Popup {
             Layout.fillWidth: true
             visible: !root.phone || root.tab === 0 && !editor.activeFocus
             text: root.tab === 0
-                  ? (platform.isMobile ? qsTr("One line per lyric line. To time them, play the song and press “Stamp line” as each line starts. Lines without any times are saved as plain lyrics.")
+                  ? (Platform.isMobile ? qsTr("One line per lyric line. To time them, play the song and press “Stamp line” as each line starts. Lines without any times are saved as plain lyrics.")
                                        : qsTr("One line per lyric line. To time them, play the song and press Ctrl+Enter as each line starts: it gets its time and the cursor moves to the next line. Lines without any times are saved as plain lyrics."))
                   : qsTr("Play the song and press Space as each word is sung. Backspace takes the last tap back and rewinds a little, ← and → move the marked word by 0.05 s. Click a word to continue from there.")
             color: Theme.textMuted
@@ -216,17 +217,17 @@ Popup {
             spacing: root.phone ? 2 : 6
             IconButton {
                 objectName: "lyPlay"
-                icon: player.playing ? "pause" : "play"
-                onClicked: player.toggle()
+                icon: Player.playing ? "pause" : "play"
+                onClicked: Player.toggle()
             }
             IconButton {
                 objectName: "lyBack"
                 icon: "previous"
-                onClicked: player.seek(Math.max(0, player.position - 5000))
+                onClicked: Player.seek(Math.max(0, Player.position - 5000))
             }
             Label {
                 objectName: "lyPosition"
-                text: Theme.fmt(player.position) + (root.phone ? "" : " / " + Theme.fmt(player.duration))
+                text: Theme.fmt(Player.position) + (root.phone ? "" : " / " + Theme.fmt(Player.duration))
                 color: Theme.textDim
                 font.pixelSize: 14
             }
@@ -234,9 +235,9 @@ Popup {
             PillButton {
                 objectName: "lySpeed"
                 implicitHeight: 34
-                filled: player.speed !== 1
-                text: player.speed + "×"
-                onClicked: player.speed = player.speed > 0.8 ? 0.75 : player.speed > 0.6 ? 0.5 : 1
+                filled: Player.speed !== 1
+                text: Player.speed + "×"
+                onClicked: Player.speed = Player.speed > 0.8 ? 0.75 : Player.speed > 0.6 ? 0.5 : 1
             }
             Item { Layout.fillWidth: true }
             PillButton {
@@ -412,7 +413,7 @@ Popup {
                                 readonly property bool marked: lineItem.index === root.sync.adjustLine && index === root.sync.adjustWord
                                 readonly property bool timed: modelData.timeMs >= 0
                                 // sung already, while the song plays: shows whether the times are right
-                                readonly property bool sung: timed && !root.away && player.position >= modelData.timeMs
+                                readonly property bool sung: timed && !root.away && Player.position >= modelData.timeMs
                                 objectName: "lyWord_" + lineItem.index + "_" + index
                                 width: chipText.implicitWidth + 16
                                 height: root.phone ? 34 : 30
@@ -487,8 +488,8 @@ Popup {
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
                 text: root.sync.line >= root.sync.lineCount ? qsTr("All words are timed")
-                    : !player.playing ? (platform.isMobile ? qsTr("Tap to play") : qsTr("Space: play"))
-                    : platform.isMobile ? qsTr("Tap on each word") : qsTr("Space on each word")
+                    : !Player.playing ? (Platform.isMobile ? qsTr("Tap to play") : qsTr("Space: play"))
+                    : Platform.isMobile ? qsTr("Tap on each word") : qsTr("Space on each word")
                 color: Theme.text
                 font.pixelSize: 16
                 font.weight: Font.Medium

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The play queue as a panel on the right of the window.
 Rectangle {
@@ -19,8 +20,8 @@ Rectangle {
 
     // Bring the playing song to the top whenever it changes or the panel opens.
     function showCurrent() {
-        if (player.queuePosition >= 0)
-            list.positionViewAtIndex(player.queuePosition, ListView.Beginning)
+        if (Player.queuePosition >= 0)
+            list.positionViewAtIndex(Player.queuePosition, ListView.Beginning)
     }
     // (after a beat: row heights change when the headings move to a new row)
     Timer {
@@ -31,7 +32,7 @@ Rectangle {
     onVisibleChanged: if (visible) settle.restart()
     onTabChanged: if (tab === 0) settle.restart(); else recentList.positionViewAtBeginning()
     Connections {
-        target: player
+        target: Player
         function onCurrentChanged() { if (root.visible) settle.restart() }
     }
 
@@ -71,10 +72,10 @@ Rectangle {
                 objectName: "clearQueue"
                 implicitHeight: 38
                 filled: false
-                visible: root.tab === 0 && player.queueLength > 0
+                visible: root.tab === 0 && Player.queueLength > 0
                 icon: "delete"
                 text: header.roomForWord ? qsTr("Clear") : ""
-                onClicked: player.clearQueue()
+                onClicked: Player.clearQueue()
             }
             IconButton {
                 objectName: "queueClose"
@@ -97,9 +98,9 @@ Rectangle {
                 app: root.app
                 kind: "queue"
                 queueHeadings: true
-                model: player.queue
+                model: Player.queue
                 visible: root.tab === 0 && count > 0
-                onRowActivated: (row) => player.jumpTo(row)
+                onRowActivated: (row) => Player.jumpTo(row)
             }
             TrackList {
                 id: recentList
@@ -107,14 +108,14 @@ Rectangle {
                 anchors.fill: parent
                 app: root.app
                 kind: "songs"
-                model: library.recent
+                model: Library.recent
                 visible: root.tab === 1 && count > 0
-                onRowActivated: (row) => player.playModel(library.recent, row)
+                onRowActivated: (row) => Player.playModel(Library.recent, row)
             }
 
             EmptyState {
                 anchors.centerIn: parent
-                visible: root.tab === 1 && library.recent.count === 0
+                visible: root.tab === 1 && Library.recent.count === 0
                 icon: "clock"
                 title: qsTr("Nothing played yet")
                 subtitle: qsTr("Songs show up here once you have listened to them for a while.")
@@ -125,10 +126,10 @@ Rectangle {
                 anchors.fill: parent
                 property bool over: false
                 property bool dndFull: false
-                function dndAccepts(dnd) { return root.tab === 0 && player.queueLength === 0 }
+                function dndAccepts(dnd) { return root.tab === 0 && Player.queueLength === 0 }
                 function dndOver() { over = true }
                 function dndLeave() { over = false }
-                function dndDrop(dnd) { over = false; player.enqueueIds(dnd.ids) }
+                function dndDrop(dnd) { over = false; Player.enqueueIds(dnd.ids) }
                 Component.onCompleted: if (root.app && root.app.dnd) root.app.dnd.register(emptyDrop)
                 Component.onDestruction: if (root.app && root.app.dnd) root.app.dnd.unregister(emptyDrop)
                 Rectangle {
@@ -143,7 +144,7 @@ Rectangle {
             }
             EmptyState {
                 anchors.centerIn: parent
-                visible: root.tab === 0 && player.queueLength === 0
+                visible: root.tab === 0 && Player.queueLength === 0
                 icon: "queue"
                 title: qsTr("The queue is empty")
                 subtitle: qsTr("Play something, or use “Add to queue” on any song.")

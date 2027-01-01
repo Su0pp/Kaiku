@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Your year in music: how long you listened, what you played most, when, and a few highlights.
 // Built from the listens of one calendar year (library.yearInReview).
@@ -18,10 +19,10 @@ Item {
     readonly property bool phone: !!app && app.compact
 
     function refresh() {
-        info = library.yearInReview(year, month, day)
+        info = Library.yearInReview(year, month, day)
     }
     Connections {
-        target: library
+        target: Library
         function onStatsChanged() { if (root.visible) root.refresh() }
     }
     onVisibleChanged: if (visible) refresh()
@@ -580,7 +581,7 @@ Item {
                     shown: 5
                     showViewAll: false
                     rows: root.info.topSongs || []
-                    onRowClicked: (i) => player.playIds(rows.map(r => Number(r.key)), i)
+                    onRowClicked: (i) => Player.playIds(rows.map(r => Number(r.key)), i)
                 }
                 TopCard {
                     objectName: "yearTop_artists"

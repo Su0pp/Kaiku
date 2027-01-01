@@ -1,13 +1,14 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // One page for an album, an artist or a playlist: a header, then its songs.
 // What it shows comes from library.detail, which Main opens for the route.
 Item {
     id: root
     // the cover (or the fields) above the text: only where the window is narrow (a phone held upright)
-    readonly property bool narrow: platform.isMobile && Window.width < 600
+    readonly property bool narrow: Platform.isMobile && Window.width < 600
     // the room the header's text column has: all of the page's width on a phone held upright, else what the cover leaves
     readonly property real textWidth: Math.max(0, root.width - (narrow ? 0 : 200 + 12 + 24))
 
@@ -25,23 +26,23 @@ Item {
     // Re-read the header details when the library changes underneath us.
     property int rev: 0
     Connections {
-        target: library
+        target: Library
         function onPlaylistsChanged() { root.rev++ }
         function onSmartChanged() { root.rev++ }
         function onHealthChanged() { root.rev++ }
     }
     Connections {
-        target: library.detail
+        target: Library.detail
         function onCountChanged() { root.rev++ }
     }
     readonly property var info: {
         rev
-        if (isAlbum) return library.albumInfo(route.key)
-        if (isArtist) return library.artistInfo(route.key)
-        if (isPlaylist) return library.playlistInfo(route.key)
-        if (isSmart) return library.smartInfo(route.key)
-        if (isHealth) return library.healthInfo(route.key)
-        if (isFormat) return library.formatInfo(route.key)
+        if (isAlbum) return Library.albumInfo(route.key)
+        if (isArtist) return Library.artistInfo(route.key)
+        if (isPlaylist) return Library.playlistInfo(route.key)
+        if (isSmart) return Library.smartInfo(route.key)
+        if (isHealth) return Library.healthInfo(route.key)
+        if (isFormat) return Library.formatInfo(route.key)
         return {found: false}
     }
 
@@ -49,7 +50,7 @@ Item {
     // late), which would leave the view scrolled part-way down it.
     onRouteChanged: {
         list.positionViewAtBeginning()
-        if (isArtist) artistPictures.visit(route.key) // looks for a picture, if that is turned on
+        if (isArtist) ArtistPictures.visit(route.key) // looks for a picture, if that is turned on
     }
     Connections {
         target: list.headerItem
@@ -67,8 +68,8 @@ Item {
         kind: root.route.type
         numbered: root.isAlbum
         playlistId: root.isPlaylist ? Number(root.route.key) : 0
-        model: library.detail
-        onRowActivated: (row) => player.playModel(library.detail, row)
+        model: Library.detail
+        onRowActivated: (row) => Player.playModel(Library.detail, row)
 
         header: Column {
             width: list.width
@@ -129,7 +130,7 @@ Item {
                         Layout.fillWidth: true
                         text: (root.isArtist || root.isPlaylist || root.isSmart || root.isHealth || root.isFormat ? root.info.name : root.info.title) || ""
                         color: Theme.text
-                        font.pixelSize: platform.isMobile ? 26 : 34
+                        font.pixelSize: Platform.isMobile ? 26 : 34
                         font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
@@ -183,10 +184,10 @@ Item {
                     Label {
                         id: credit
                         objectName: "artistCredit"
-                        readonly property var picture: { artistPictures.revision; return root.isArtist ? artistPictures.info(root.route.key) : ({}) }
+                        readonly property var picture: { ArtistPictures.revision; return root.isArtist ? ArtistPictures.info(root.route.key) : ({}) }
                         visible: root.isArtist && text.length > 0
                         Layout.fillWidth: true
-                        text: artistPictures.current === root.route.key && root.isArtist ? qsTr("Looking for a picture…")
+                        text: ArtistPictures.current === root.route.key && root.isArtist ? qsTr("Looking for a picture…")
                               : (picture.credit || "").length > 0 ? qsTr("Picture: %1").arg(picture.credit) : ""
                         color: creditArea.containsMouse ? Theme.primary : Theme.textMuted
                         font.pixelSize: 12
@@ -225,7 +226,7 @@ Item {
 
                     RowLayout {
                         Layout.topMargin: 14
-                        Layout.fillWidth: platform.isMobile   // a phone: the buttons use the width
+                        Layout.fillWidth: Platform.isMobile   // a phone: the buttons use the width
                         Layout.minimumWidth: 0
                         Layout.preferredWidth: 0
                         Layout.maximumWidth: root.textWidth
@@ -233,22 +234,22 @@ Item {
 
                         PillButton {
                             objectName: "detailPlay"
-                            Layout.fillWidth: platform.isMobile
-                            Layout.preferredWidth: platform.isMobile ? 100 : -1
+                            Layout.fillWidth: Platform.isMobile
+                            Layout.preferredWidth: Platform.isMobile ? 100 : -1
                             icon: "play"
                             text: qsTr("Play")
-                            enabled: library.detail.count > 0
-                            onClicked: player.playModel(library.detail, 0)
+                            enabled: Library.detail.count > 0
+                            onClicked: Player.playModel(Library.detail, 0)
                         }
                         PillButton {
                             objectName: "detailShuffle"
-                            Layout.fillWidth: platform.isMobile
-                            Layout.preferredWidth: platform.isMobile ? 100 : -1
+                            Layout.fillWidth: Platform.isMobile
+                            Layout.preferredWidth: Platform.isMobile ? 100 : -1
                             icon: "shuffle"
                             text: qsTr("Shuffle")
                             filled: false
-                            enabled: library.detail.count > 0
-                            onClicked: player.shuffleModel(library.detail)
+                            enabled: Library.detail.count > 0
+                            onClicked: Player.shuffleModel(Library.detail)
                         }
                         IconButton {
                             id: moreButton
@@ -256,10 +257,10 @@ Item {
                             implicitWidth: 44
                             implicitHeight: 44
                             icon: "more"
-                            enabled: library.detail.count > 0
-                            onClicked: root.app.trackMenu.openFor({kind: "collection", model: library.detail,
+                            enabled: Library.detail.count > 0
+                            onClicked: root.app.trackMenu.openFor({kind: "collection", model: Library.detail,
                                                                                 // a phone: save / rename / edit / delete live in this menu
-                                                                                manage: !platform.isMobile ? ""
+                                                                                manage: !Platform.isMobile ? ""
                                                                                         : root.isPlaylist ? "playlist"
                                                                                         : root.isSmart && !root.info.builtin ? "smart" : "",
                                                                                 manageKey: root.route.key, manageName: root.info.name || "",
@@ -268,7 +269,7 @@ Item {
                         }
                         IconButton {
                             objectName: "smartEdit"
-                            visible: !platform.isMobile && root.isSmart && !root.info.builtin
+                            visible: !Platform.isMobile && root.isSmart && !root.info.builtin
                             implicitWidth: 44
                             implicitHeight: 44
                             icon: "edit"
@@ -276,7 +277,7 @@ Item {
                         }
                         IconButton {
                             objectName: "smartDelete"
-                            visible: !platform.isMobile && root.isSmart && !root.info.builtin
+                            visible: !Platform.isMobile && root.isSmart && !root.info.builtin
                             implicitWidth: 44
                             implicitHeight: 44
                             icon: "delete"
@@ -284,7 +285,7 @@ Item {
                         }
                         IconButton {
                             objectName: "playlistExport"
-                            visible: !platform.isMobile && root.isPlaylist
+                            visible: !Platform.isMobile && root.isPlaylist
                             implicitWidth: 44
                             implicitHeight: 44
                             icon: "download"
@@ -292,7 +293,7 @@ Item {
                         }
                         IconButton {
                             objectName: "playlistRename"
-                            visible: !platform.isMobile && root.isPlaylist
+                            visible: !Platform.isMobile && root.isPlaylist
                             implicitWidth: 44
                             implicitHeight: 44
                             icon: "edit"
@@ -300,7 +301,7 @@ Item {
                         }
                         IconButton {
                             objectName: "playlistDelete"
-                            visible: !platform.isMobile && root.isPlaylist
+                            visible: !Platform.isMobile && root.isPlaylist
                             implicitWidth: 44
                             implicitHeight: 44
                             icon: "delete"
@@ -333,7 +334,7 @@ Item {
                     Flow {
                         width: parent.width
                         Repeater {
-                            model: library.artistAlbums
+                            model: Library.artistAlbums
                             delegate: AlbumCard {
                                 visible: model.single === releases.modelData.singles
                                 side: Math.floor(list.width / Math.max(2, Math.floor(list.width / 190)))
@@ -362,7 +363,7 @@ Item {
     EmptyState {
         anchors.horizontalCenter: parent.horizontalCenter
         y: 330
-        visible: root.isPlaylist && library.detail.totalCount === 0
+        visible: root.isPlaylist && Library.detail.totalCount === 0
         icon: "playlist"
         title: qsTr("This playlist is empty")
         subtitle: qsTr("Choose “Add to playlist” on any song to put it here.")

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import Kaiku.Native
 
 Item {
     id: root
@@ -10,11 +11,11 @@ Item {
         objectName: "playlistGrid"
         anchors.fill: parent
         app: root.app
-        model: library.playlists
+        model: Library.playlists
         // the smart playlists, and then the ones you made (or a hint that there are none)
         header: Item {
             width: grid.width
-            height: smartRow.implicitHeight + (library.playlists.count > 0 ? 56 : 300) + (platform.isMobile ? 40 : 0)
+            height: smartRow.implicitHeight + (Library.playlists.count > 0 ? 56 : 300) + (Platform.isMobile ? 40 : 0)
 
             HomeRow {
                 id: smartRow
@@ -22,7 +23,7 @@ Item {
                 width: parent.width
                 title: qsTr("Smart playlists")
                 // the numbers depend on plays, hearts and the library
-                items: { library.statsRevision; library.favoritesRevision; library.smartRevision; return library.smartPlaylistCards() }
+                items: { Library.statsRevision; Library.favoritesRevision; Library.smartRevision; return Library.smartPlaylistCards() }
                 fallbackIcon: "playlist"
                 onItemClicked: (item) => root.app.showSmart(item.key)
                 onItemPlayClicked: (item) => root.app.playSmart(item.key)
@@ -41,7 +42,7 @@ Item {
                 onClicked: root.app.importPlaylist()
             }
             Label {
-                visible: library.playlists.count > 0
+                visible: Library.playlists.count > 0
                 anchors {
                     left: parent.left
                     leftMargin: 2
@@ -55,11 +56,11 @@ Item {
             }
             EmptyState {
                 objectName: "playlistsEmpty"
-                visible: library.playlists.count === 0
+                visible: Library.playlists.count === 0
                 anchors {
                     horizontalCenter: parent.horizontalCenter
                     top: smartRow.bottom
-                    topMargin: platform.isMobile ? 70 : 30
+                    topMargin: Platform.isMobile ? 70 : 30
                 }
                 icon: "playlist"
                 title: qsTr("No playlists yet")
@@ -75,7 +76,7 @@ Item {
             function dndAccepts(dnd) { return true }
             function dndOver() { dropActive = true }
             function dndLeave() { dropActive = false }
-            function dndDrop(dnd) { dropActive = false; library.addToPlaylist(model.playlistId, dnd.ids) }
+            function dndDrop(dnd) { dropActive = false; Library.addToPlaylist(model.playlistId, dnd.ids) }
             Component.onCompleted: if (root.app && root.app.dnd) root.app.dnd.register(card)
             Component.onDestruction: if (root.app && root.app.dnd) root.app.dnd.unregister(card)
             GridView.onPooled: dropActive = false

@@ -5,6 +5,7 @@
 #   tools/android-build.sh            # everything
 #   tools/android-build.sh --check    # only look at what is installed and say what is missing
 #   tools/android-build.sh --no-install   # build and sign, but do not install (CI)
+#   ANDROID_ABI=x86_64 tools/android-build.sh   # for the emulator (needs Qt's android_x86_64 kit)
 #
 # Paths can be overridden with environment variables: QT_ANDROID (the android_arm64_v8a kit), QT_HOST_PATH,
 # ANDROID_SDK_ROOT, ANDROID_NDK_VERSION, JAVA_HOME, BUILD_DIR.
@@ -16,7 +17,12 @@ check_only=0
 [ "${1:-}" = "--check" ] && check_only=1
 [ "${1:-}" = "--no-install" ] && export KAIKU_NO_INSTALL=1
 
-build="${BUILD_DIR:-build-android}"
+abi="${ANDROID_ABI:-arm64-v8a}"
+case "$abi" in
+    arm64-v8a) kit=android_arm64_v8a; build="${BUILD_DIR:-build-android}" ;;
+    x86_64) kit=android_x86_64; build="${BUILD_DIR:-build-android-x86_64}" ;;
+    *) echo "ANDROID_ABI is arm64-v8a (phones) or x86_64 (the emulator), not $abi" >&2; exit 1 ;;
+esac
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 ndk_version="${ANDROID_NDK_VERSION:-27.2.12479018}"
 missing=0
@@ -41,9 +47,9 @@ fi
 echo "== Qt for Android"
 qt="${QT_ANDROID:-}"
 if [ -z "$qt" ]; then
-    qt=$(ls -d "$HOME"/Qt/*/android_arm64_v8a 2>/dev/null | sort -V | tail -n 1 || true)
+    qt=$(ls -d "$HOME"/Qt/*/"$kit" 2>/dev/null | sort -V | tail -n 1 || true)
 fi
-if [ -x "$qt/bin/qt-cmake" ]; then echo "  using $qt"; else need "Qt for Android (arm64-v8a) in ~/Qt: Qt online installer, the same version as the desktop Qt"; fi
+if [ -x "$qt/bin/qt-cmake" ]; then echo "  using $qt"; else need "Qt for Android ($abi) in ~/Qt: Qt online installer, the same version as the desktop Qt"; fi
 
 # The desktop Qt: the system's, else the one Qt's installer puts beside the Android kit
 host_ok() { [ -f "$1/lib/cmake/Qt6/Qt6Config.cmake" ] || [ -f "$1/lib/x86_64-linux-gnu/cmake/Qt6/Qt6Config.cmake" ]; }
@@ -73,12 +79,12 @@ echo "Everything needed is there."
 
 echo "== libmpv (playback)"
 mpvdir="$here/libmpv-aar"
-if [ ! -f "$mpvdir/jni/arm64-v8a/libmpv.so" ]; then
+if [ ! -f "$mpvdir/jni/$abi/libmpv.so" ]; then
     mkdir -p "$here/.cache"
     curl -fL -o "$here/.cache/libmpv-1.0.0.aar" https://repo1.maven.org/maven2/dev/jdtech/mpv/libmpv/1.0.0/libmpv-1.0.0.aar
     mkdir -p "$mpvdir" && unzip -q -o "$here/.cache/libmpv-1.0.0.aar" -d "$mpvdir"
 fi
-echo "  $mpvdir/jni/arm64-v8a"
+echo "  $mpvdir/jni/$abi"
 
 echo "== yt-dlp libraries (Downloads page)"
 if ! ls android/libs/*.aar >/dev/null 2>&1; then
@@ -89,7 +95,7 @@ fi
 
 echo "== Configure and build"
 "$qt/bin/qt-cmake" -S . -B "$build" -G Ninja -DQT_HOST_PATH="$host" \
-    -DKAIKU_MPV_LIBS_DIR="$mpvdir/jni/arm64-v8a" \
+    -DKAIKU_MPV_LIBS_DIR="$mpvdir/jni/$abi" \
     -DANDROID_SDK_ROOT="$sdk" -DANDROID_NDK_ROOT="$ndk"
 pkill -f GradleDaemon 2>/dev/null || true  # one that started with another JDK would fail again
 cmake --build "$build" --target apk

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The choices for the spectrum: how it is drawn and in which colours. Used by the full-screen
 // player's menu and by Settings; both change the same two settings.
@@ -42,7 +43,7 @@ ColumnLayout {
             delegate: Rectangle {
                 id: chip
                 required property var modelData
-                readonly property bool selected: appSettings.visualizerStyle === modelData.key
+                readonly property bool selected: AppSettings.visualizerStyle === modelData.key
                 objectName: "visStyle_" + modelData.key
                 implicitWidth: chipLabel.implicitWidth + 28
                 implicitHeight: 34
@@ -59,7 +60,7 @@ ColumnLayout {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: appSettings.visualizerStyle = chip.modelData.key
+                    onClicked: AppSettings.visualizerStyle = chip.modelData.key
                 }
             }
         }
@@ -79,8 +80,8 @@ ColumnLayout {
             delegate: Rectangle {
                 id: pchip
                 required property var modelData
-                readonly property bool selected: appSettings.visualizerPalette === modelData.key
-                readonly property var swatch: appSettings.visualizerSwatch(modelData.key)
+                readonly property bool selected: AppSettings.visualizerPalette === modelData.key
+                readonly property var swatch: AppSettings.visualizerSwatch(modelData.key)
                 objectName: "visPalette_" + modelData.key
                 implicitWidth: row.implicitWidth + 24
                 implicitHeight: 34
@@ -112,7 +113,7 @@ ColumnLayout {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: appSettings.visualizerPalette = pchip.modelData.key
+                    onClicked: AppSettings.visualizerPalette = pchip.modelData.key
                 }
             }
         }

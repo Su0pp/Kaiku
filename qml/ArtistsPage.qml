@@ -1,4 +1,5 @@
 import QtQuick
+import Kaiku.Native
 
 Item {
     id: root
@@ -10,7 +11,7 @@ Item {
         anchors.fill: parent
         anchors.rightMargin: alpha.active ? alpha.width - 4 : 0 // room for the A-Z strip
         app: root.app
-        model: library.artists
+        model: Library.artists
         visible: count > 0
         delegate: AlbumCard {
             side: GridView.view.cellWidth
@@ -30,19 +31,19 @@ Item {
         objectName: "artistsAlpha"
         view: artistGrid
         bottomSpace: root.app ? root.app.barSpace : 0
-        function refresh() { runs = library.artists.letterIndex() }
+        function refresh() { runs = Library.artists.letterIndex() }
         Component.onCompleted: refresh()
         Connections {
-            target: library.artists
+            target: Library.artists
             function onModelReset() { alpha.refresh() }
         }
     }
     EmptyState {
         anchors.centerIn: parent
-        visible: library.artists.count === 0
-        icon: library.artists.totalCount === 0 ? "person" : "search"
-        title: library.artists.totalCount === 0 ? qsTr("No artists yet") : qsTr("No matches")
-        subtitle: library.artists.totalCount === 0 ? qsTr("Artists appear once your music folder is scanned.")
-                                                   : qsTr("No artist matches “%1”.").arg(library.artists.filter)
+        visible: Library.artists.count === 0
+        icon: Library.artists.totalCount === 0 ? "person" : "search"
+        title: Library.artists.totalCount === 0 ? qsTr("No artists yet") : qsTr("No matches")
+        subtitle: Library.artists.totalCount === 0 ? qsTr("Artists appear once your music folder is scanned.")
+                                                   : qsTr("No artist matches “%1”.").arg(Library.artists.filter)
     }
 }

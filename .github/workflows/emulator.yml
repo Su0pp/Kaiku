@@ -1,0 +1,111 @@
+# Builds the Android app for the emulator, starts it there and plays a song (tools/android-emulator-check.sh): the APK that
+# build.yml makes is only known to compile. On its own, so that an emulator that will not start never holds up a release.
+# The screenshots and the log of every run are in its "emulator" artifact.
+name: Android emulator
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: '6.12.1'      # the same as in build.yml
+  NDK_VERSION: '27.2.12479018'
+
+jobs:
+  emulator:
+    name: Start and play
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      # actions/checkout cannot fetch SHA-256 repositories yet, so check out with plain git (works for SHA-1 too)
+      - name: Check out
+        shell: bash
+        run: |
+          format=sha1
+          [ "${#GITHUB_SHA}" -eq 64 ] && format=sha256
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q --object-format="$format" "$GITHUB_WORKSPACE"
+          cd "$GITHUB_WORKSPACE"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)" \
+              fetch -q --depth=1 origin "$GITHUB_REF"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Qt for the desktop (host tools)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          dir: ${{ runner.temp }}
+          set-env: false
+          aqtversion: '>=3.2.1'
+
+      # Since Qt 6.7 the Android kits are not listed under a host system any more but under "all_os"
+      - name: Install Qt for Android
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: all_os
+          target: android
+          arch: android_x86_64
+          dir: ${{ runner.temp }}
+          set-env: false
+          aqtversion: '>=3.2.1'
+
+      - name: Install the NDK
+        run: yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+
+      - name: Install ffmpeg (for the test songs)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg ninja-build
+
+      - name: Build
+        run: |
+          export QT_ANDROID="$RUNNER_TEMP/Qt/$QT_VERSION/android_x86_64"
+          export QT_HOST_PATH="$RUNNER_TEMP/Qt/$QT_VERSION/gcc_64"
+          export ANDROID_NDK_VERSION="$NDK_VERSION"
+          ANDROID_ABI=x86_64 tools/android-build.sh --no-install
+
+      # the emulator is far too slow without the processor's help
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start and play
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          script: tools/android-emulator-check.sh build-android-x86_64/kaiku-signed.apk emulator-check
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: emulator
+          path: emulator-check
+          if-no-files-found: ignore
+          retention-days: 14

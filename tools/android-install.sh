@@ -45,10 +45,11 @@ patched="$build/kaiku-patched.apk"
 rm -f "$patched"
 if [ -n "$libs" ] && [ -f "$cxx" ]; then
     cp "$apk" "$patched"
+    abi=$(basename "$libs") # (the folders in the .aar and in the APK have the processor's name)
     tmp=$(mktemp -d)
-    mkdir -p "$tmp/lib/arm64-v8a"
-    cp "$cxx" "$tmp/lib/arm64-v8a/libc++_shared.so"
-    jar uf0 "$patched" -C "$tmp" lib/arm64-v8a/libc++_shared.so
+    mkdir -p "$tmp/lib/$abi"
+    cp "$cxx" "$tmp/lib/$abi/libc++_shared.so"
+    jar uf0 "$patched" -C "$tmp" "lib/$abi/libc++_shared.so"
     rm -rf "$tmp"
     apk="$patched"
     echo "using libmpv's libc++_shared.so from $libs"

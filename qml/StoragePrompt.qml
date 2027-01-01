@@ -1,13 +1,14 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Covers the app until the system lets it read the music folders (Android's "all files access").
 Rectangle {
     id: root
     objectName: "storagePrompt"
 
-    visible: platform.isAndroid && !platform.hasStorageAccess
+    visible: Platform.isAndroid && !Platform.hasStorageAccess
     color: Theme.bg
 
     // swallow touches so nothing underneath reacts
@@ -47,7 +48,7 @@ Rectangle {
             objectName: "storagePromptButton"
             Layout.alignment: Qt.AlignHCenter
             text: qsTr("Open settings")
-            onClicked: platform.requestStorageAccess()
+            onClicked: Platform.requestStorageAccess()
         }
     }
 }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Every keyboard shortcut in one list. Click the keys of an action, press the new ones
 // (Backspace takes them away, Esc keeps the old ones).
@@ -14,10 +15,10 @@ Item {
     property bool messageIsError: false
     // [{header: "Playback"}, {id, label, display, ...}, ...]
     readonly property var rows: {
-        shortcuts.revision
+        Shortcuts.revision
         const out = []
         let group = ""
-        for (const e of shortcuts.list()) {
+        for (const e of Shortcuts.list()) {
             if (e.group !== group) {
                 group = e.group
                 out.push({header: group})
@@ -26,7 +27,7 @@ Item {
         }
         return out
     }
-    readonly property bool anyChanged: { shortcuts.revision; return shortcuts.list().some(e => !e.isDefault) }
+    readonly property bool anyChanged: { Shortcuts.revision; return Shortcuts.list().some(e => !e.isDefault) }
 
     function startCapture(id) {
         message = ""
@@ -58,11 +59,11 @@ Item {
             if ((event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete) && event.modifiers === Qt.NoModifier)
                 seq = ""
             else {
-                seq = shortcuts.sequenceFromKey(event.key, event.modifiers)
+                seq = Shortcuts.sequenceFromKey(event.key, event.modifiers)
                 if (seq === "")
                     return // only a modifier so far
             }
-            const why = shortcuts.setSequence(root.capturing, seq)
+            const why = Shortcuts.setSequence(root.capturing, seq)
             root.messageIsError = why.length > 0
             root.message = why
             if (why.length === 0)
@@ -103,7 +104,7 @@ Item {
                     enabled: root.anyChanged
                     onClicked: {
                         root.message = ""
-                        shortcuts.resetAll()
+                        Shortcuts.resetAll()
                     }
                 }
             }
@@ -168,7 +169,7 @@ Item {
                                 iconSize: 18
                                 onClicked: {
                                     root.message = ""
-                                    shortcuts.reset(line.entry.id)
+                                    Shortcuts.reset(line.entry.id)
                                 }
                             }
                             Rectangle {

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Compares the tags of some songs with what MusicBrainz knows, and writes what you tick.
 //
@@ -20,8 +21,8 @@ Popup {
     property var rows: []                 // musicbrainz.pair(): your songs and the tracks they match
     property var sel: ({})                // the ticks: key -> bool
     property var found: []                // the releases of the last search (kept while you look at one)
-    readonly property var release: musicbrainz.release
-    readonly property bool ready: step === "compare" && musicbrainz.status === "release"
+    readonly property var release: MusicBrainz.release
+    readonly property bool ready: step === "compare" && MusicBrainz.status === "release"
     readonly property bool single: info.count === 1
     // a phone held upright: everything under each other
     readonly property bool narrow: !!app && app.compact && width < 600
@@ -45,12 +46,12 @@ Popup {
         border.color: Theme.outline
         border.width: 1
     }
-    onClosed: musicbrainz.reset()
+    onClosed: MusicBrainz.reset()
 
     // ---- state ------------------------------------------------------------------------------
     function openFor(ids, releaseId) {
         trackIds = ids
-        info = library.tagInfo(ids)
+        info = Library.tagInfo(ids)
         if (info.count === 0)
             return
         open()
@@ -59,8 +60,8 @@ Popup {
         rows = []
         sel = ({})
         found = []
-        musicbrainz.reset()
-        musicbrainz.recheckSound()
+        MusicBrainz.reset()
+        MusicBrainz.recheckSound()
         artistBox.text = info.albumArtist || info.artist || ""
         albumBox.text = info.album || ""
         titleBox.text = info.count === 1 ? (info.title || "") : ""
@@ -74,11 +75,11 @@ Popup {
     function find() {
         problem = ""
         found = []
-        musicbrainz.search({artist: artistBox.text, album: albumBox.text, title: titleBox.text, tracks: info.count})
+        MusicBrainz.search({artist: artistBox.text, album: albumBox.text, title: titleBox.text, tracks: info.count})
     }
     function choose(mbid) {
         step = "compare"
-        musicbrainz.openRelease(mbid)
+        MusicBrainz.openRelease(mbid)
     }
 
     function same(a, b) { return String(a === undefined || a === null ? "" : a).trim() === String(b === undefined || b === null ? "" : b).trim() }
@@ -103,7 +104,7 @@ Popup {
 
     // choose what to tick when a release has been opened (and again when its cover arrives)
     function prepare() {
-        rows = musicbrainz.pair(trackIds)
+        rows = MusicBrainz.pair(trackIds)
         const s = {}
         for (const line of albumLines)
             s[line.key] = line.key !== "genre" && albumDiffers(line)
@@ -118,17 +119,17 @@ Popup {
         }
         sel = s
     }
-    readonly property bool coverOffered: musicbrainz.coverStatus === "ready"
+    readonly property bool coverOffered: MusicBrainz.coverStatus === "ready"
     Connections {
-        target: musicbrainz
+        target: MusicBrainz
         function onChanged() {
-            if (musicbrainz.status === "results")
-                root.found = musicbrainz.candidates
-            if (root.step === "compare" && musicbrainz.status === "release")
+            if (MusicBrainz.status === "results")
+                root.found = MusicBrainz.candidates
+            if (root.step === "compare" && MusicBrainz.status === "release")
                 root.prepare()
         }
         function onCoverChanged() {
-            if (root.ready && musicbrainz.coverStatus === "ready" && !root.info.hasCover) {
+            if (root.ready && MusicBrainz.coverStatus === "ready" && !root.info.hasCover) {
                 const s = Object.assign({}, root.sel)
                 s.cover = true
                 root.sel = s
@@ -148,7 +149,7 @@ Popup {
             }
         }
         if (ticked("cover") && coverOffered) {
-            common.coverFile = musicbrainz.coverFile
+            common.coverFile = MusicBrainz.coverFile
             ++n
         }
         const withIds = ticked("ids") && !!release.mbid
@@ -193,7 +194,7 @@ Popup {
     }
 
     function apply() {
-        const r = library.saveTagsEach(plan.items, plan.common)
+        const r = Library.saveTagsEach(plan.items, plan.common)
         if (r.error && r.error.length > 0) {
             problem = r.error
             return
@@ -339,22 +340,22 @@ Popup {
                 }
                 PillButton {
                     objectName: "mbIdentify"
-                    visible: !platform.isAndroid // needs the program fpcalc
+                    visible: !Platform.isAndroid // needs the program fpcalc
                     Layout.fillWidth: root.narrow
                     icon: "note"
                     text: qsTr("Identify by sound")
                     filled: false
-                    enabled: musicbrainz.soundReady
+                    enabled: MusicBrainz.soundReady
                     onClicked: {
                         root.problem = ""
                         root.found = []
-                        musicbrainz.identify(root.trackIds)
+                        MusicBrainz.identify(root.trackIds)
                     }
                 }
                 PillButton {
                     objectName: "mbSearch"
                     Layout.fillWidth: root.narrow
-                    Layout.columnSpan: root.narrow && platform.isAndroid ? 2 : 1
+                    Layout.columnSpan: root.narrow && Platform.isAndroid ? 2 : 1
                     icon: "search"
                     text: qsTr("Search")
                     onClicked: root.find()
@@ -452,11 +453,11 @@ Popup {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        color: musicbrainz.status === "error" ? Theme.error : Theme.textDim
+                        color: MusicBrainz.status === "error" ? Theme.error : Theme.textDim
                         font.pixelSize: 15
-                        text: musicbrainz.status === "searching" ? qsTr("Searching MusicBrainz…")
-                              : musicbrainz.status === "error" ? musicbrainz.error
-                              : musicbrainz.status === "results" ? qsTr("Nothing found. Try the album name alone, or another spelling of the artist.")
+                        text: MusicBrainz.status === "searching" ? qsTr("Searching MusicBrainz…")
+                              : MusicBrainz.status === "error" ? MusicBrainz.error
+                              : MusicBrainz.status === "results" ? qsTr("Nothing found. Try the album name alone, or another spelling of the artist.")
                               : qsTr("Fill in what you know and press Search.")
                     }
                 }
@@ -479,9 +480,9 @@ Popup {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    color: musicbrainz.status === "error" ? Theme.error : Theme.textDim
+                    color: MusicBrainz.status === "error" ? Theme.error : Theme.textDim
                     font.pixelSize: 15
-                    text: musicbrainz.status === "error" ? musicbrainz.error : qsTr("Loading the release…")
+                    text: MusicBrainz.status === "error" ? MusicBrainz.error : qsTr("Loading the release…")
                 }
             }
 
@@ -637,7 +638,7 @@ Popup {
                                     width: 88
                                     height: 88
                                     visible: root.coverOffered
-                                    source: root.coverOffered ? "file://" + musicbrainz.coverFile : ""
+                                    source: root.coverOffered ? "file://" + MusicBrainz.coverFile : ""
                                     sourceSize: Qt.size(176, 176)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
@@ -647,7 +648,7 @@ Popup {
                                     width: parent.width
                                     wrapMode: Text.WordWrap
                                     visible: !root.coverOffered
-                                    text: musicbrainz.coverStatus === "loading" ? qsTr("Loading the cover…") : qsTr("(no cover on MusicBrainz)")
+                                    text: MusicBrainz.coverStatus === "loading" ? qsTr("Loading the cover…") : qsTr("(no cover on MusicBrainz)")
                                     color: Theme.textMuted
                                     font.pixelSize: 15
                                 }
@@ -875,8 +876,8 @@ Popup {
             text: root.problem.length > 0 ? root.problem
                   : root.ready ? (root.plan.changes === 0 ? qsTr("Nothing ticked yet.")
                                                           : qsTr("%1 changes in %2 files").arg(root.plan.changes).arg(root.plan.files))
-                  : root.step === "find" && platform.isAndroid ? qsTr("Data from musicbrainz.org. Only the artist, album and title above are sent.")
-                  : root.step === "find" ? (!musicbrainz.soundReady ? qsTr("Data from musicbrainz.org. Only the artist, album and title above are sent. %1").arg(musicbrainz.soundHint)
+                  : root.step === "find" && Platform.isAndroid ? qsTr("Data from musicbrainz.org. Only the artist, album and title above are sent.")
+                  : root.step === "find" ? (!MusicBrainz.soundReady ? qsTr("Data from musicbrainz.org. Only the artist, album and title above are sent. %1").arg(MusicBrainz.soundHint)
                                                                     : qsTr("Data from musicbrainz.org. Only the artist, album and title above are sent; “Identify by sound” sends fingerprints to acoustid.org."))
                   : ""
         }

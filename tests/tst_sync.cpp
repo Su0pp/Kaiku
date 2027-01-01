@@ -6,7 +6,7 @@
 #include "Player.h"
 #include "Library.h"
 #include "LibraryModels.h"
-#include "SyncChannel.h"
+#include "SyncKeys.h"
 #include "SyncMerge.h"
 #include "SyncService.h"
 #include "SyncTransfer.h"
@@ -24,6 +24,10 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QSslCipher>
+#include <QSslPreSharedKeyAuthenticator>
+#include <QSslSocket>
+#include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -545,9 +549,8 @@ private slots:
         const qint64 write = t.restart();
         const auto r = SyncMerge::merge(d.pc, d.phone, {});
         const qint64 merge = t.restart();
-        SyncChannel c(QByteArray(32, 'k'), "x", true);
-        const qsizetype size = c.seal(qCompress(json)).size();
-        qInfo("8000 songs, 40000 plays: state %lld ms (%lld KB, %lld KB sent), merge %lld ms, seal %lld ms", write, qint64(json.size() / 1024),
+        const qsizetype size = qCompress(json).size();
+        qInfo("8000 songs, 40000 plays: state %lld ms (%lld KB, %lld KB sent), merge %lld ms, compress %lld ms", write, qint64(json.size() / 1024),
               qint64(size / 1024), merge, t.elapsed());
         QCOMPARE(r.shared, 8000);
         QVERIFY(write + merge < 5000);
@@ -555,69 +558,86 @@ private slots:
 
     // ---- the sealed connection --------------------------------------------------
 
+    // What goes over the wire between two paired devices, and what does not.
     void channel_onlyTheOtherSideCanReadIt()
     {
-        const QByteArray key = SyncChannel::randomBytes(32);
-        SyncChannel a(key, "greetings", true), b(key, "greetings", false);
-        const QByteArray text = "every song I ever played " + QByteArray(500, 'z');
-        const QByteArray one = a.seal(text), two = a.seal(text);
-        QVERIFY(!one.contains("song"));
-        QVERIFY(one != two);
-        QVERIFY(b.open(two).isNull()); // not in this order
-        QCOMPARE(b.open(one), text);
-        QVERIFY(b.open(one).isNull()); // not twice
-        QByteArray bent = two;
-        bent[3] = char(bent.at(3) ^ 1);
-        QVERIFY(b.open(bent).isNull());
-        QCOMPARE(b.open(two), text);
-        QVERIFY(a.open(one).isNull()); // not back to the sender
-        QCOMPARE(a.open(b.seal("")), QByteArray(""));
-        QVERIFY(!SyncChannel(key, "greetings", false).open(one).isNull());
-        QVERIFY(SyncChannel(key, "other greetings", false).open(one).isNull());
-        QVERIFY(SyncChannel(QByteArray(32, 'x'), "greetings", false).open(one).isNull());
-        QVERIFY(SyncChannel().open(one).isNull());
-    }
+        QVERIFY(SyncKeys::usable());
+        const QByteArray key = SyncKeys::randomBytes(32);
+        QCOMPARE(SyncKeys::connectionKey(key, "greetings").size(), 32);
+        QVERIFY(SyncKeys::connectionKey(key, "greetings") != SyncKeys::connectionKey(key, "other greetings"));
+        QVERIFY(SyncKeys::connectionKey(key, "greetings") != key);
 
-    void channel_musicDataUsesChaCha20()
-    {
-        // the example of RFC 8439, 2.4.2
-        QByteArray key;
-        for (int i = 0; i < 32; ++i)
-            key.append(char(i));
-        const QByteArray nonce = QByteArray::fromHex("000000000000004a00000000");
-        const QByteArray plain = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
-        QCOMPARE(SyncChannel::chacha20(key, nonce, 1, plain).toHex(),
-                 QByteArray("6e2e359a2568f98041ba0728dd0d6981e97e7aec1d4360c20a27afccfd9fae0bf91b65c5524733ab8f593dabcd62b357"
-                            "1639d624e65152ab8f530c359f0861d807ca0dbf500d6a6156a38e088a22b65e52bc514d16ccf806818ce91ab7793736"
-                            "5af90bbf74a35be6b40b8eedf2785e42874d"));
-
-        const QByteArray k = SyncChannel::randomBytes(32);
-        SyncChannel a(k, "hello", true), b(k, "hello", false);
-        const QByteArray piece = SyncChannel::randomBytes(100001);
-        const QByteArray one = a.sealData(piece), two = a.sealData(piece), text = a.seal("text"), three = a.sealData("x");
-        QVERIFY(one != two && !one.contains(piece.left(20)));
-        QVERIFY(b.openData(two).isNull()); // not in this order
-        QVERIFY(b.open(one).isNull());     // not as the other kind
-        QCOMPARE(b.openData(one), piece);
-        QByteArray bent = two;
-        bent[500] = char(bent[500] ^ 1);
-        QVERIFY(b.openData(bent).isNull());
-        QCOMPARE(b.openData(two), piece);
-        QVERIFY(b.openData(text).isNull());
-        QCOMPARE(b.open(text), QByteArray("text")); // both kinds count together
-        QCOMPARE(b.openData(three), QByteArray("x"));
+        // one connection, seen from the middle
+        const auto talk = [](const QByteArray &mine, const QByteArray &theirs, const QSslConfiguration &caller, QByteArray *wire, QByteArray *got) {
+            struct Server : QTcpServer {
+                std::function<void(QSslSocket *)> come;
+                void incomingConnection(qintptr d) override
+                {
+                    auto *s = new QSslSocket(this);
+                    s->setSocketDescriptor(d);
+                    come(s);
+                }
+            } server;
+            bool ok = false;
+            server.come = [&](QSslSocket *s) {
+                s->setSslConfiguration(SyncKeys::tls());
+                connect(s, &QSslSocket::preSharedKeyAuthenticationRequired, s, [&](QSslPreSharedKeyAuthenticator *a) { a->setPreSharedKey(theirs); });
+                connect(s, &QSslSocket::readyRead, s, [s, got] { got->append(s->readAll()); });
+                connect(s, &QSslSocket::encrypted, s, [&ok, s] { ok = SyncKeys::proven(*s); });
+                s->startServerEncryption();
+            };
+            server.listen(QHostAddress::LocalHost);
+            QTcpServer middle;
+            middle.listen(QHostAddress::LocalHost);
+            QTcpSocket onward;
+            connect(&middle, &QTcpServer::newConnection, &middle, [&] {
+                QTcpSocket *in = middle.nextPendingConnection();
+                onward.connectToHost(QHostAddress::LocalHost, server.serverPort());
+                connect(in, &QTcpSocket::readyRead, &onward, [&, in] { const QByteArray b = in->readAll(); wire->append(b); onward.write(b); });
+                connect(&onward, &QTcpSocket::readyRead, in, [&, in] { const QByteArray b = onward.readAll(); wire->append(b); in->write(b); });
+            });
+            QSslSocket c;
+            c.setSslConfiguration(caller);
+            connect(&c, &QSslSocket::preSharedKeyAuthenticationRequired, &c, [&](QSslPreSharedKeyAuthenticator *a) { a->setIdentity("kaiku"); a->setPreSharedKey(mine); });
+            bool failed = false;
+            connect(&c, &QSslSocket::errorOccurred, &c, [&] { failed = true; });
+            connect(&c, &QSslSocket::encrypted, &c, [&] { c.write("every song I ever played"); });
+            c.connectToHost(QHostAddress::LocalHost, middle.serverPort());
+            connect(&c, &QTcpSocket::connected, &c, [&] { c.startClientEncryption(); });
+            QDeadlineTimer t(4000);
+            while (got->isEmpty() && !failed && !t.hasExpired())
+                QTest::qWait(5);
+            onward.disconnect();
+            return ok && SyncKeys::proven(c);
+        };
+        QByteArray wire, got;
+        QVERIFY(talk(key, key, SyncKeys::tls(), &wire, &got));
+        QCOMPARE(got, QByteArray("every song I ever played"));
+        QVERIFY(wire.size() > 200 && !wire.contains("song"));
+        // another key
+        wire.clear();
+        got.clear();
+        QVERIFY(!talk(SyncKeys::randomBytes(32), key, SyncKeys::tls(), &wire, &got));
+        QVERIFY(got.isEmpty());
+        // a caller that offers everything but this kind of connection, or the kind whose recordings can be read later
+        for (const char *other : {"ECDHE-RSA-AES128-GCM-SHA256", "PSK-CHACHA20-POLY1305"}) {
+            QSslConfiguration weak = SyncKeys::tls();
+            weak.setCiphers(QList<QSslCipher>{QSslCipher(QLatin1String(other))});
+            QVERIFY(!talk(key, key, weak, &wire, &got));
+            QVERIFY(got.isEmpty());
+        }
     }
 
     void channel_codesForgiveHowTheyAreTyped()
     {
-        const QString code = SyncChannel::newCode();
+        const QString code = SyncKeys::newCode();
         QCOMPARE(code.size(), 12);
-        QVERIFY(code != SyncChannel::newCode());
-        QCOMPARE(SyncChannel::cleanCode(SyncChannel::shownCode(code)), code);
-        QCOMPARE(SyncChannel::cleanCode(QStringLiteral(" abcd ol0i-9999")), QStringLiteral("ABCD01019999"));
-        QVERIFY(SyncChannel::cleanCode(QStringLiteral("ABCD-1234")).isEmpty());
-        QVERIFY(SyncChannel::cleanCode(QStringLiteral("ABCD-1234-12!4")).isEmpty());
-        QVERIFY(SyncChannel::keyFromCode(code, "a") != SyncChannel::keyFromCode(code, "b"));
+        QVERIFY(code != SyncKeys::newCode());
+        QCOMPARE(SyncKeys::cleanCode(SyncKeys::shownCode(code)), code);
+        QCOMPARE(SyncKeys::cleanCode(QStringLiteral(" abcd ol0i-9999")), QStringLiteral("ABCD01019999"));
+        QVERIFY(SyncKeys::cleanCode(QStringLiteral("ABCD-1234")).isEmpty());
+        QVERIFY(SyncKeys::cleanCode(QStringLiteral("ABCD-1234-12!4")).isEmpty());
+        QVERIFY(SyncKeys::keyFromCode(code, "a") != SyncKeys::keyFromCode(code, "b"));
     }
 
     // ---- two real libraries ----------------------------------------------------------
@@ -820,7 +840,7 @@ private slots:
         for (Library *l : {p.a.get(), p.b.get()}) { // names that do not compress
             SyncChanges c;
             for (int i = 0; i < 1500; ++i)
-                c.lists.append({0, QString::number(i), QString::fromLatin1(SyncChannel::randomBytes(60).toBase64()), {}});
+                c.lists.append({0, QString::number(i), QString::fromLatin1(SyncKeys::randomBytes(60).toBase64()), {}});
             SyncMerge::Made made;
             QVERIFY(l->applySync(c, &made));
         }
@@ -1058,7 +1078,7 @@ private slots:
             return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
         };
         QVERIFY(put(album + QStringLiteral("/01 - One.lrc"), "[00:00.10]la\n"));
-        const QByteArray cover = SyncChannel::randomBytes(700000); // several pieces
+        const QByteArray cover = SyncKeys::randomBytes(700000); // several pieces
         QVERIFY(put(album + QStringLiteral("/cover.jpg"), cover));
         // and new lyrics for a song that is on both
         const Track both = p.a->trackById([&] {
@@ -1599,18 +1619,29 @@ private slots:
         };
         QVERIFY(ask("GET / HTTP/1.1\r\nHost: x\r\n\r\n").size() < 40);
         QVERIFY(ask(frame('S', QByteArray(100, 'x'))).size() < 40);
+        QVERIFY(ask(frame('F', QByteArray(100, 'x'))).size() < 40);
         QVERIFY(ask(frame('H', "{}")).size() < 40);
-        const QByteArray hello = "{\"kaiku\":\"sync\",\"v\":1,\"mode\":\"%1\",\"id\":\"x\",\"name\":\"X\",\"nonce\":\"\"}";
+        const QByteArray hello = "{\"kaiku\":\"sync\",\"v\":2,\"mode\":\"%1\",\"id\":\"x\",\"name\":\"X\",\"nonce\":\"\"}";
         QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "sync"))).contains("unknown"));
         QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "send"))).contains("unknown"));
         QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "pair"))).contains("nocode"));
-        QVERIFY(ask(frame('H', QByteArray(hello).replace("\"v\":1", "\"v\":2"))).contains("version"));
+        QVERIFY(ask(frame('H', QByteArray(hello).replace("\"v\":2", "\"v\":1"))).contains("version"));
         // five wrong guesses use a code up
         p.pc->showCode();
         const QString code = p.pc->code();
         for (int i = 0; i < 5; ++i) {
             QCOMPARE(p.pc->code(), code);
-            QVERIFY(ask(frame('H', QByteArray(hello).replace("%1", "pair")) + frame('S', QByteArray(100, 'x'))).contains("code"));
+// (the handshake can only come after the answer to the greeting)
+            QSslSocket guess;
+            guess.setSslConfiguration(SyncKeys::tls());
+            connect(&guess, &QSslSocket::preSharedKeyAuthenticationRequired, &guess, [](QSslPreSharedKeyAuthenticator *a) { a->setIdentity("kaiku"); a->setPreSharedKey(QByteArray(32, 'x')); });
+            guess.connectToHost(QHostAddress::LocalHost, quint16(port));
+            guess.write(frame('H', QByteArray(hello).replace("%1", "pair")));
+            QTRY_VERIFY(guess.bytesAvailable() > 5);
+            guess.readAll();
+            guess.startClientEncryption();
+            QTRY_COMPARE(guess.state(), QAbstractSocket::UnconnectedState);
+            QVERIFY(!guess.isEncrypted());
         }
         QVERIFY(p.pc->code() != code && !p.pc->code().isEmpty());
         p.pc->hideCode();

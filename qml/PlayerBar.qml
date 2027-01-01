@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The now-playing bar, docked to the bottom edge of the window. Everything
 // else (sidebar, pages, queue panel) ends above it.
@@ -9,7 +10,7 @@ Rectangle {
 
     // phone: a one-line bar under the pages that opens the full player; absent when nothing plays
     property bool compact: false
-    implicitHeight: compact ? (player.hasCurrent ? 68 : 0) : 96
+    implicitHeight: compact ? (Player.hasCurrent ? 68 : 0) : 96
     color: Theme.card
 
     Rectangle { // hairline along the top edge
@@ -22,7 +23,7 @@ Rectangle {
         color: Theme.outline
     }
 
-    readonly property bool ready: player.hasCurrent
+    readonly property bool ready: Player.hasCurrent
 
     property bool queueOpen: false
     property var dnd                 // the drag and drop layer: songs dropped on the queue button are queued
@@ -59,7 +60,7 @@ Rectangle {
         Rectangle { // how far into the song
             anchors { left: parent.left; top: parent.top }
             height: 2
-            width: parent.width * Math.min(1, player.position / Math.max(1, player.duration))
+            width: parent.width * Math.min(1, Player.position / Math.max(1, Player.duration))
             color: Theme.primary
         }
         RowLayout {
@@ -84,7 +85,7 @@ Rectangle {
                 Image {
                     id: compactArt
                     anchors.fill: parent
-                    source: { library.coverRevision; return root.compact && player.currentHasCover ? "image://cover/" + player.currentId + "?r=0.29&v=" + library.coverVersion(player.currentId) : "" }
+                    source: { Library.coverRevision; return root.compact && Player.currentHasCover ? "image://cover/" + Player.currentId + "?r=0.29&v=" + Library.coverVersion(Player.currentId) : "" }
                     sourceSize: Qt.size(128, 128)
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
@@ -96,7 +97,7 @@ Rectangle {
                 Label {
                     objectName: "compactBarTitle"
                     Layout.fillWidth: true
-                    text: root.ready ? player.title : ""
+                    text: root.ready ? Player.title : ""
                     color: Theme.text
                     font.pixelSize: 15
                     font.weight: Font.Medium
@@ -104,7 +105,7 @@ Rectangle {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: root.ready ? player.artist : ""
+                    text: root.ready ? Player.artist : ""
                     color: Theme.textDim
                     font.pixelSize: 13
                     elide: Text.ElideRight
@@ -114,8 +115,8 @@ Rectangle {
                 objectName: "compactPlayButton"
                 implicitWidth: 48
                 implicitHeight: 48
-                playing: player.playing
-                onClicked: player.toggle()
+                playing: Player.playing
+                onClicked: Player.toggle()
             }
             IconButton {
                 objectName: "compactNextButton"
@@ -124,8 +125,8 @@ Rectangle {
                 icon: "next"
                 iconSize: 26
                 iconColor: Theme.text
-                enabled: player.queueLength > 1
-                onClicked: player.next()
+                enabled: Player.queueLength > 1
+                onClicked: Player.next()
             }
         }
     }
@@ -162,7 +163,7 @@ Rectangle {
                 Image {
                     id: art
                     anchors.fill: parent
-                    source: { library.coverRevision; return player.currentHasCover ? "image://cover/" + player.currentId + "?r=0.29&v=" + library.coverVersion(player.currentId) : "" }
+                    source: { Library.coverRevision; return Player.currentHasCover ? "image://cover/" + Player.currentId + "?r=0.29&v=" + Library.coverVersion(Player.currentId) : "" }
                     sourceSize: Qt.size(160, 160)
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
@@ -175,7 +176,7 @@ Rectangle {
 
                 Label {
                     Layout.fillWidth: true
-                    text: root.ready ? player.title : qsTr("Nothing playing")
+                    text: root.ready ? Player.title : qsTr("Nothing playing")
                     color: root.ready ? Theme.text : Theme.textMuted
                     font.pixelSize: 16
                     font.weight: Font.Medium
@@ -185,8 +186,8 @@ Rectangle {
                     objectName: "barArtist"
                     Layout.fillWidth: true
                     visible: root.ready
-                    names: { player.artist; return library.shownArtistsOf(player.currentId) }
-                    fallback: player.artist
+                    names: { Player.artist; return Library.shownArtistsOf(Player.currentId) }
+                    fallback: Player.artist
                     color: Theme.textDim
                     pixelSize: 13
                     onArtistClicked: (name) => root.artistClicked(name)
@@ -198,13 +199,13 @@ Rectangle {
                 objectName: "favoriteButton"
                 visible: root.ready
                 // re-evaluated whenever a favorite changes or another song starts
-                readonly property bool favorite: library.favoritesRevision >= 0 && player.currentId >= 0
-                                                 && library.isFavorite(player.currentId)
+                readonly property bool favorite: Library.favoritesRevision >= 0 && Player.currentId >= 0
+                                                 && Library.isFavorite(Player.currentId)
                 icon: favorite ? "heartFilled" : "heart"
                 iconColor: favorite ? Theme.error : Theme.textDim
                 implicitWidth: 40
                 implicitHeight: 40
-                onClicked: library.toggleFavorite(player.currentId)
+                onClicked: Library.toggleFavorite(Player.currentId)
             }
         }
 
@@ -222,38 +223,38 @@ Rectangle {
                 IconButton {
                     objectName: "shuffleButton"
                     icon: "shuffle"
-                    active: player.shuffle
-                    onClicked: player.shuffle = !player.shuffle
+                    active: Player.shuffle
+                    onClicked: Player.shuffle = !Player.shuffle
                 }
                 IconButton {
                     objectName: "previousButton"
                     icon: "previous"
                     iconSize: 26
                     iconColor: Theme.text
-                    enabled: player.queueLength > 0
-                    onClicked: player.previous()
+                    enabled: Player.queueLength > 0
+                    onClicked: Player.previous()
                 }
                 PlayButton {
                     objectName: "playButton"
                     implicitWidth: 56
                     implicitHeight: 56
-                    playing: player.playing
-                    enabled: player.queueLength > 0
-                    onClicked: player.toggle()
+                    playing: Player.playing
+                    enabled: Player.queueLength > 0
+                    onClicked: Player.toggle()
                 }
                 IconButton {
                     objectName: "nextButton"
                     icon: "next"
                     iconSize: 26
                     iconColor: Theme.text
-                    enabled: player.queueLength > 0
-                    onClicked: player.next()
+                    enabled: Player.queueLength > 0
+                    onClicked: Player.next()
                 }
                 IconButton {
                     objectName: "repeatButton"
-                    icon: player.repeatMode === 2 ? "repeatOne" : "repeat"
-                    active: player.repeatMode !== 0
-                    onClicked: player.cycleRepeat()
+                    icon: Player.repeatMode === 2 ? "repeatOne" : "repeat"
+                    active: Player.repeatMode !== 0
+                    onClicked: Player.cycleRepeat()
                 }
             }
 
@@ -264,7 +265,7 @@ Rectangle {
                 Label {
                     Layout.preferredWidth: 44
                     horizontalAlignment: Text.AlignRight
-                    text: Theme.fmt(seek.pressed ? seek.value : player.position)
+                    text: Theme.fmt(seek.pressed ? seek.value : Player.position)
                     color: Theme.textMuted
                     font.pixelSize: 12
                 }
@@ -273,19 +274,19 @@ Rectangle {
                     objectName: "seekSlider"
                     Layout.fillWidth: true
                     from: 0
-                    to: Math.max(1, player.duration)
+                    to: Math.max(1, Player.duration)
                     enabled: root.ready
 
                     Binding on value {
                         when: !seek.pressed
-                        value: player.position
+                        value: Player.position
                         restoreMode: Binding.RestoreNone
                     }
-                    onPressedChanged: if (!pressed) player.seek(value)
+                    onPressedChanged: if (!pressed) Player.seek(value)
                 }
                 Label {
                     Layout.preferredWidth: 44
-                    text: Theme.fmt(player.duration)
+                    text: Theme.fmt(Player.duration)
                     color: Theme.textMuted
                     font.pixelSize: 12
                 }
@@ -303,13 +304,13 @@ Rectangle {
                 implicitWidth: speedLabel.implicitWidth + 18
                 implicitHeight: 30
                 radius: 15
-                color: player.speed === 1 ? "transparent" : Theme.primaryContainer
-                border.color: player.speed === 1 ? Theme.outline : Theme.primary
+                color: Player.speed === 1 ? "transparent" : Theme.primaryContainer
+                border.color: Player.speed === 1 ? Theme.outline : Theme.primary
                 Label {
                     id: speedLabel
                     anchors.centerIn: parent
-                    text: Theme.speedText(player.speed)
-                    color: player.speed === 1 ? Theme.textMuted : Theme.text
+                    text: Theme.speedText(Player.speed)
+                    color: Player.speed === 1 ? Theme.textMuted : Theme.text
                     font.pixelSize: 12
                     font.weight: Font.Medium
                 }
@@ -335,7 +336,7 @@ Rectangle {
                 Component.onDestruction: if (root.dnd) root.dnd.unregister(queueButton)
                 function dndOver() { dropActive = true }
                 function dndLeave() { dropActive = false }
-                function dndDrop(dnd) { player.enqueueIds(dnd.ids) }
+                function dndDrop(dnd) { Player.enqueueIds(dnd.ids) }
                 onClicked: root.queueClicked()
             }
             IconButton {
@@ -343,8 +344,8 @@ Rectangle {
                 objectName: "volumeButton"
                 secondary: true // right click: where the sound goes
                 onRightClicked: root.outputClicked(volumeButton)
-                icon: player.muted || player.volume === 0 ? "mute" : (player.volume < 0.4 ? "volumeLow" : "volume")
-                onClicked: player.toggleMute()
+                icon: Player.muted || Player.volume === 0 ? "mute" : (Player.volume < 0.4 ? "volumeLow" : "volume")
+                onClicked: Player.toggleMute()
             }
             PillSlider {
                 Layout.preferredWidth: 96
@@ -355,18 +356,18 @@ Rectangle {
                 from: 0
                 to: 1
                 Binding on value {
-                    value: player.muted ? 0 : player.volume
+                    value: Player.muted ? 0 : Player.volume
                     restoreMode: Binding.RestoreNone
                 }
                 onMoved: {
-                    if (player.muted)
-                        player.muted = false
-                    player.volume = value
+                    if (Player.muted)
+                        Player.muted = false
+                    Player.volume = value
                 }
             }
             IconButton { // what the phone plays, and going on there
                 objectName: "devicesButton"
-                visible: deviceSync.hasPaired
+                visible: DeviceSync.hasPaired
                 icon: "devices"
                 onClicked: root.devicesClicked()
             }

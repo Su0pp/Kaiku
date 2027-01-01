@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // What is missing or doubtful in the library's tags. Each line opens the songs it is about.
 Item {
@@ -9,7 +10,7 @@ Item {
     property var app
     readonly property alias flick: flick
     // library.healthRevision: asked again whenever the library is reloaded (after every tag edit too)
-    readonly property var report: { library.healthRevision; return library.healthReport() }
+    readonly property var report: { Library.healthRevision; return Library.healthReport() }
     readonly property int problems: {
         let n = 0
         for (const c of report)
@@ -17,10 +18,10 @@ Item {
                 n += c.count
         return n
     }
-    readonly property int total: library.tracks.totalCount
+    readonly property int total: Library.tracks.totalCount
     // the lyrics check runs in the background each time the page is shown; the line says so until it has an answer
-    onVisibleChanged: if (visible) library.checkLyrics()
-    Component.onCompleted: if (visible) library.checkLyrics()
+    onVisibleChanged: if (visible) Library.checkLyrics()
+    Component.onCompleted: if (visible) Library.checkLyrics()
     readonly property bool allGood: report.every(c => c.severity !== "tags" || c.count === 0)
 
     Flickable {
@@ -55,22 +56,22 @@ Item {
                 objectName: "lyricsFetchMessage"
                 Layout.fillWidth: true
                 Layout.leftMargin: 4
-                visible: lyricsFetcher.status === "done" && lyricsFetcher.message.length > 0
+                visible: LyricsFetcher.status === "done" && LyricsFetcher.message.length > 0
                 wrapMode: Text.WordWrap
                 color: Theme.textDim
                 font.pixelSize: 14
-                text: lyricsFetcher.message
+                text: LyricsFetcher.message
             }
 
             Label {
                 objectName: "coverFetchMessage"
                 Layout.fillWidth: true
                 Layout.leftMargin: 4
-                visible: coverFetcher.status === "done" && coverFetcher.message.length > 0
+                visible: CoverFetcher.status === "done" && CoverFetcher.message.length > 0
                 wrapMode: Text.WordWrap
                 color: Theme.textDim
                 font.pixelSize: 14
-                text: coverFetcher.message
+                text: CoverFetcher.message
             }
 
             Column { // (not straight in the layout: rows that change while hidden can crash it, Qt 6.4)
@@ -86,9 +87,9 @@ Item {
                         readonly property bool pending: modelData.pending === true
                         readonly property bool clean: modelData.count === 0 && !pending
                         // is there a button (or a progress) for this line?
-                        readonly property bool hasActions: modelData.key === "no-lyrics" ? lyricsFetcher.status === "running" || (!clean && !pending)
-                                                           : modelData.key === "no-cover" ? coverFetcher.status === "running" || (!clean && !pending)
-                                                           : modelData.key === "unmatched" ? appSettings.musicBrainz && !clean
+                        readonly property bool hasActions: modelData.key === "no-lyrics" ? LyricsFetcher.status === "running" || (!clean && !pending)
+                                                           : modelData.key === "no-cover" ? CoverFetcher.status === "running" || (!clean && !pending)
+                                                           : modelData.key === "unmatched" ? AppSettings.musicBrainz && !clean
                                                            : modelData.key === "duplicates" && !clean
                         objectName: "healthRow_" + modelData.key
                         width: parent ? parent.width : 0
@@ -117,7 +118,7 @@ Item {
                                 Label {
                                     objectName: "healthTitle_" + row.modelData.key
                                     Layout.fillWidth: true
-                                    wrapMode: platform.isMobile ? Text.WordWrap : Text.NoWrap
+                                    wrapMode: Platform.isMobile ? Text.WordWrap : Text.NoWrap
                                     text: row.modelData.title
                                     color: Theme.text
                                     font.pixelSize: 16
@@ -136,12 +137,12 @@ Item {
                             RowLayout { // the actions: right of the line on a desktop, under its text on a phone
                                 id: actions
                                 visible: row.hasActions
-                                parent: platform.isMobile ? textCol : mainRow
-                                Layout.topMargin: platform.isMobile ? 6 : 0
+                                parent: Platform.isMobile ? textCol : mainRow
+                                Layout.topMargin: Platform.isMobile ? 6 : 0
                                 spacing: 16
                                 PillButton {
                                     objectName: "lyricsFetch"
-                                    visible: row.modelData.key === "no-lyrics" && !row.clean && !row.pending && lyricsFetcher.status !== "running"
+                                    visible: row.modelData.key === "no-lyrics" && !row.clean && !row.pending && LyricsFetcher.status !== "running"
                                     implicitHeight: 34
                                     text: qsTr("Fetch lyrics…")
                                     filled: false
@@ -149,22 +150,22 @@ Item {
                                 }
                                 Label {
                                     objectName: "lyricsFetchProgress"
-                                    visible: row.modelData.key === "no-lyrics" && lyricsFetcher.status === "running"
-                                    text: qsTr("Fetching %1 / %2").arg(lyricsFetcher.done).arg(lyricsFetcher.total)
+                                    visible: row.modelData.key === "no-lyrics" && LyricsFetcher.status === "running"
+                                    text: qsTr("Fetching %1 / %2").arg(LyricsFetcher.done).arg(LyricsFetcher.total)
                                     color: Theme.textDim
                                     font.pixelSize: 13
                                 }
                                 PillButton {
                                     objectName: "lyricsFetchStop"
-                                    visible: row.modelData.key === "no-lyrics" && lyricsFetcher.status === "running"
+                                    visible: row.modelData.key === "no-lyrics" && LyricsFetcher.status === "running"
                                     implicitHeight: 34
                                     text: qsTr("Stop")
                                     filled: false
-                                    onClicked: lyricsFetcher.cancel()
+                                    onClicked: LyricsFetcher.cancel()
                                 }
                                 PillButton {
                                     objectName: "coverFetch"
-                                    visible: row.modelData.key === "no-cover" && !row.clean && !row.pending && coverFetcher.status !== "running"
+                                    visible: row.modelData.key === "no-cover" && !row.clean && !row.pending && CoverFetcher.status !== "running"
                                     implicitHeight: 34
                                     text: qsTr("Find covers…")
                                     filled: false
@@ -172,24 +173,24 @@ Item {
                                 }
                                 Label {
                                     objectName: "coverFetchProgress"
-                                    visible: row.modelData.key === "no-cover" && coverFetcher.status === "running"
-                                    text: qsTr("Looking %1 / %2").arg(coverFetcher.done).arg(coverFetcher.total)
+                                    visible: row.modelData.key === "no-cover" && CoverFetcher.status === "running"
+                                    text: qsTr("Looking %1 / %2").arg(CoverFetcher.done).arg(CoverFetcher.total)
                                     color: Theme.textDim
                                     font.pixelSize: 13
                                 }
                                 PillButton {
                                     objectName: "coverFetchStop"
-                                    visible: row.modelData.key === "no-cover" && coverFetcher.status === "running"
+                                    visible: row.modelData.key === "no-cover" && CoverFetcher.status === "running"
                                     implicitHeight: 34
                                     text: qsTr("Stop")
                                     filled: false
-                                    onClicked: coverFetcher.cancel()
+                                    onClicked: CoverFetcher.cancel()
                                 }
                                 PillButton {
                                     objectName: row.modelData.key === "unmatched" ? "matchAll" : "" // (every line has one, hidden)
                                     visible: row.modelData.key === "unmatched" && row.hasActions
                                     implicitHeight: 34
-                                    text: bulkMatcher.running ? qsTr("Matching %1 / %2").arg(bulkMatcher.done).arg(bulkMatcher.total) : qsTr("Match all…")
+                                    text: BulkMatcher.running ? qsTr("Matching %1 / %2").arg(BulkMatcher.done).arg(BulkMatcher.total) : qsTr("Match all…")
                                     filled: false
                                     onClicked: root.app.goTo("match")
                                 }
@@ -204,7 +205,7 @@ Item {
                             }
                             Label {
                                 objectName: "healthCount_" + row.modelData.key
-                                text: row.pending ? qsTr("Checking… %1%").arg(library.lyricsCheckProgress)
+                                text: row.pending ? qsTr("Checking… %1%").arg(Library.lyricsCheckProgress)
                                       : row.clean ? qsTr("none") : Theme.songs(row.modelData.count)
                                 color: row.clean ? Theme.textMuted : Theme.text
                                 font.pixelSize: 14

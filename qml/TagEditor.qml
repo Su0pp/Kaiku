@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Edits the tags (and cover) of one song, or of several at once. With several,
 // fields that differ show "Mixed" and are only written if you type into them.
@@ -10,7 +11,7 @@ import QtQuick.Layouts
 Popup {
     id: root
     // the cover (or the fields) above the text: only where the window is narrow (a phone held upright)
-    readonly property bool narrow: platform.isMobile && (root.parent ? root.parent.width : 1000) < 600
+    readonly property bool narrow: Platform.isMobile && (root.parent ? root.parent.width : 1000) < 600
 
     property var app
     property var trackIds: []
@@ -28,14 +29,14 @@ Popup {
     dim: true
     // A fixed size: nothing in here may grow or shrink with what is typed.
     // (If the window is too small the fields scroll.)
-    width: Math.min(680, parent.width - (platform.isMobile ? 24 : 48))
+    width: Math.min(680, parent.width - (Platform.isMobile ? 24 : 48))
     height: Math.min(640, parent.height - 48)
-    padding: platform.isMobile ? 18 : 28
+    padding: Platform.isMobile ? 18 : 28
     closePolicy: Popup.CloseOnEscape
 
     function edit(ids) {
         trackIds = ids
-        info = library.tagInfo(ids)
+        info = Library.tagInfo(ids)
         if (info.count === 0)
             return
         coverFile = ""
@@ -61,7 +62,7 @@ Popup {
             close()
             return
         }
-        const r = library.saveTags(trackIds, e)
+        const r = Library.saveTags(trackIds, e)
         if (r.error && r.error.length > 0) {
             problem = r.error
             return

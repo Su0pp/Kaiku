@@ -47,11 +47,15 @@ class AppSettings : public QObject
     Q_PROPERTY(bool resumeOnHeadphones READ resumeOnHeadphones WRITE setResumeOnHeadphones NOTIFY changed)
     // the mini player stays above other windows (a compositor may ignore this)
     Q_PROPERTY(bool miniOnTop READ miniOnTop WRITE setMiniOnTop NOTIFY changed)
+    // print what the mouse wheel sends (--debug-wheel)
+    Q_PROPERTY(bool debugWheel READ debugWheel CONSTANT)
     Q_PROPERTY(bool trayAvailable READ trayAvailable WRITE setTrayAvailable NOTIFY changed)
 
 public:
     explicit AppSettings(QObject *parent = nullptr);
 
+    bool debugWheel() const { return m_debugWheel; }
+    void setDebugWheel(bool on) { m_debugWheel = on; } // (before the window is made)
     bool watchLibrary() const { return m_watchLibrary; }
     bool closeToTray() const { return m_closeToTray; }
     bool miniOnTop() const { return m_miniOnTop; }
@@ -105,6 +109,7 @@ signals:
     void changed();
 
 private:
+    bool m_debugWheel = false;
     void set(bool &member, bool on, const char *key);
 
     bool m_watchLibrary = true;

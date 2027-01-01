@@ -26,7 +26,7 @@ class SyncSession;
 //   finding    A device asks "who is there?" (UDP, a broadcast plus the addresses it knows) and the others answer
 //              with their name and a revision: a hash that changes when there is something new to sync.
 //   pairing    One device shows a code, it is typed on the other, and both keep a key made from it.
-//   syncing    Over TCP, sealed with that key (SyncChannel). Always the same one of the two merges and keeps the
+//   syncing    Over TCP, in TLS with that key (SyncKeys). Always the same one of the two merges and keeps the
 //              base (see SyncMerge): the computer if there is a phone, else the one with the smaller id.
 //              The base is only saved once the other side has said that it took its changes over, so a connection
 //              that breaks anywhere leaves both sides in a state the next sync can carry on from.

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Changes the tags of many songs at once, by a rule: find and replace in a field, number the songs in
 // the order of the list, or tidy up (extra spaces, capital letters). The list shows what would change,
@@ -39,7 +40,7 @@ Popup {
         "case": caseMode
     })
     // what would change (asked again whenever a setting changes)
-    readonly property var plan: library.bulkTagPlan(trackIds, op)
+    readonly property var plan: Library.bulkTagPlan(trackIds, op)
     readonly property var changes: plan.changes || []
     readonly property int songs: plan.songs || 0
 
@@ -70,7 +71,7 @@ Popup {
     }
 
     function apply() {
-        const r = library.bulkTagApply(trackIds, op)
+        const r = Library.bulkTagApply(trackIds, op)
         if (r.error && r.error.length > 0) {
             problem = r.error
             return

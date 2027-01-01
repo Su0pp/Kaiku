@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 Item {
     id: root
@@ -19,11 +20,11 @@ Item {
     readonly property real headingHeight: heading.length > 0 ? 40 : 0
     property bool showAlbum: true
     property bool numbered: false    // show the track number instead of the cover (album pages)
-    readonly property bool phone: platform.isMobile   // touch: no hover, no dragging, no album column
-    readonly property bool isCurrent: player.hasCurrent && player.currentId === trackId
+    readonly property bool phone: Platform.isMobile   // touch: no hover, no dragging, no album column
+    readonly property bool isCurrent: Player.hasCurrent && Player.currentId === trackId
     readonly property bool isSelected: ListView.isCurrentItem
     // the artists as separate links (re-asked when the tags change)
-    readonly property var artistNames: { artist; return library.shownArtistsOf(trackId) }
+    readonly property var artistNames: { artist; return Library.shownArtistsOf(trackId) }
 
     // phone: selecting several songs (see TrackList), and swiping a row for a quick action
     property bool selecting: false
@@ -284,11 +285,11 @@ Item {
             const say = text => { if (win) win.notify(text) }
             if (dx >= root.swipeGo) {
                 const title = root.title
-                player.enqueueIds([root.trackId])
+                Player.enqueueIds([root.trackId])
                 say(qsTr("Added “%1” to the queue").arg(title))
             } else if (dx <= -root.swipeGo) {
-                const was = library.isFavorite(root.trackId)
-                library.toggleFavorite(root.trackId)
+                const was = Library.isFavorite(root.trackId)
+                Library.toggleFavorite(root.trackId)
                 say(was ? qsTr("Removed from favorites") : qsTr("Added to favorites"))
             }
         }

@@ -126,6 +126,3 @@ private:
     qint64 m_basePos = -1;
     QElapsedTimer m_sinceBase;
 };
-
-// Makes the item available as `import Kaiku.Native` -> Visualizer {}.
-void registerNativeTypes();

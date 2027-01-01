@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import Kaiku.Native
 
 // The picture that SharePopup makes: a stretch of listening, or some lines of a song. 360 wide; it is drawn three
 // times as large into the file, so nothing in here may be a picture made for 1x (no layers, no Icon).
@@ -29,7 +30,7 @@ Rectangle {
     Image {
         anchors.fill: parent
         visible: root.backdrop > 0
-        source: root.backdrop > 0 ? "image://cover/" + root.backdrop + "?blur=1&v=" + library.coverVersion(root.backdrop) : ""
+        source: root.backdrop > 0 ? "image://cover/" + root.backdrop + "?blur=1&v=" + Library.coverVersion(root.backdrop) : ""
         fillMode: Image.PreserveAspectCrop
         smooth: true
     }

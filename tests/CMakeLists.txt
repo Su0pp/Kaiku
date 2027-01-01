@@ -9,7 +9,8 @@ set_tests_properties(core PROPERTIES
     TIMEOUT 120)
 
 # UI tests: the real Main.qml driven by synthetic mouse / wheel events.
-qt_add_executable(tst_ui tst_ui.cpp)
+qt_add_executable(tst_ui tst_ui.h tst_ui.cpp tst_ui_player.cpp tst_ui_lyrics.cpp tst_ui_tags.cpp tst_ui_pages.cpp tst_ui_devices.cpp
+    tst_ui_phone.cpp)
 target_compile_definitions(tst_ui PRIVATE FAKE_FPCALC="${CMAKE_CURRENT_SOURCE_DIR}/fake-fpcalc.sh")
 target_link_libraries(tst_ui PRIVATE kaiku_core Qt6::Test Qt6::QuickControls2)
 target_compile_definitions(tst_ui PRIVATE QML_SOURCE_DIR="${CMAKE_SOURCE_DIR}/qml" FAKE_YTDLP="${CMAKE_CURRENT_SOURCE_DIR}/fake-yt-dlp.sh")
@@ -97,3 +98,15 @@ add_test(NAME artists COMMAND tst_artists)
 set_tests_properties(artists PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     TIMEOUT 120)
+
+# The interface against the C++ types it uses (see check-qml.py).
+find_program(KAIKU_QMLLINT NAMES qmllint6 qmllint HINTS "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}" "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_LIBEXECS}" NO_DEFAULT_PATH)
+if(NOT KAIKU_QMLLINT)
+    find_program(KAIKU_QMLLINT NAMES qmllint6 qmllint)
+endif()
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(KAIKU_QMLLINT AND Python3_Interpreter_FOUND)
+    add_test(NAME qml COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check-qml.py
+             ${KAIKU_QMLLINT} ${KAIKU_QML_IMPORTS} ${CMAKE_BINARY_DIR}/Kaiku)
+    set_tests_properties(qml PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+endif()

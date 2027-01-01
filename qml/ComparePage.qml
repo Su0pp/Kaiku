@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // What this device and a paired one lack of each other (libraryCompare = LibraryCompare). Opened with app.compareLibraries(id).
 Item {
@@ -8,14 +9,14 @@ Item {
 
     property var app
     readonly property bool phone: !!app && app.compact
-    readonly property string side: libraryCompare.side
+    readonly property string side: LibraryCompare.side
     readonly property bool lyrics: side === "lyrics"
-    readonly property string other: libraryCompare.deviceName
-    readonly property bool copying: deviceSync.transfer.active === true
+    readonly property string other: LibraryCompare.deviceName
+    readonly property bool copying: DeviceSync.transfer.active === true
 
     Connections { // (not when the page is merely covered: the full-screen player would throw the result away)
         target: root.app
-        function onSectionChanged() { if (root.app.section !== "compare") libraryCompare.close() }
+        function onSectionChanged() { if (root.app.section !== "compare") LibraryCompare.close() }
     }
 
     function sizeText(bytes) {
@@ -34,16 +35,16 @@ Item {
             wrapMode: Text.WordWrap
             color: Theme.textDim
             font.pixelSize: 14
-            text: libraryCompare.message.length > 0 ? libraryCompare.message
-                  : libraryCompare.busy && !libraryCompare.ready ? qsTr("Comparing with %1…").arg(root.other)
-                  : !libraryCompare.ready ? ""
-                  : (libraryCompare.shared === 1 ? qsTr("1 song is on both.") : qsTr("%1 songs are on both.").arg(libraryCompare.shared))
-                    + (libraryCompare.busy ? " " + qsTr("Looking again…") : "")
+            text: LibraryCompare.message.length > 0 ? LibraryCompare.message
+                  : LibraryCompare.busy && !LibraryCompare.ready ? qsTr("Comparing with %1…").arg(root.other)
+                  : !LibraryCompare.ready ? ""
+                  : (LibraryCompare.shared === 1 ? qsTr("1 song is on both.") : qsTr("%1 songs are on both.").arg(LibraryCompare.shared))
+                    + (LibraryCompare.busy ? " " + qsTr("Looking again…") : "")
         }
         // the sides
         Flow {
             width: parent.width
-            visible: libraryCompare.ready
+            visible: LibraryCompare.ready
             spacing: 6
             Repeater {
                 model: ["there", "here", "lyrics"]
@@ -51,8 +52,8 @@ Item {
                     id: seg
                     required property string modelData
                     readonly property bool selected: root.side === modelData
-                    readonly property int n: modelData === "there" ? libraryCompare.thereSongs : modelData === "here" ? libraryCompare.hereSongs
-                                             : libraryCompare.lyricsThere + libraryCompare.lyricsHere
+                    readonly property int n: modelData === "there" ? LibraryCompare.thereSongs : modelData === "here" ? LibraryCompare.hereSongs
+                                             : LibraryCompare.lyricsThere + LibraryCompare.lyricsHere
                     objectName: "compareSide_" + modelData
                     width: Math.min(segLabel.implicitWidth + 26, head.width)
                     height: 36
@@ -75,7 +76,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             filterBox.text = ""
-                            libraryCompare.side = seg.modelData
+                            LibraryCompare.side = seg.modelData
                             list.positionViewAtBeginning()
                         }
                     }
@@ -84,7 +85,7 @@ Item {
         }
         Label {
             width: parent.width
-            visible: libraryCompare.ready && root.lyrics && list.count > 0
+            visible: LibraryCompare.ready && root.lyrics && list.count > 0
             wrapMode: Text.WordWrap
             color: Theme.textMuted
             font.pixelSize: 13
@@ -95,7 +96,7 @@ Item {
             objectName: "compareFilter"
             width: parent.width
             height: 40
-            visible: libraryCompare.ready && !root.lyrics && (list.count > 0 || text.length > 0)
+            visible: LibraryCompare.ready && !root.lyrics && (list.count > 0 || text.length > 0)
             placeholderText: qsTr("Search")
             color: Theme.text
             placeholderTextColor: Theme.textMuted
@@ -103,7 +104,7 @@ Item {
             leftPadding: 16
             selectByMouse: true
             inputMethodHints: Qt.ImhNoPredictiveText
-            onTextChanged: libraryCompare.filter = text
+            onTextChanged: LibraryCompare.filter = text
             background: Rectangle {
                 radius: 20
                 color: Theme.cardHigh
@@ -116,44 +117,44 @@ Item {
             spacing: 8
             PillButton {
                 objectName: "compareAgain"
-                visible: !libraryCompare.busy
+                visible: !LibraryCompare.busy
                 filled: false
                 icon: "refresh"
-                text: libraryCompare.ready ? qsTr("Look again") : qsTr("Try again")
-                onClicked: libraryCompare.refresh()
+                text: LibraryCompare.ready ? qsTr("Look again") : qsTr("Try again")
+                onClicked: LibraryCompare.refresh()
             }
             PillButton {
                 objectName: "compareAll"
-                visible: libraryCompare.ready && !root.lyrics && !libraryCompare.showHidden && list.count > 0
+                visible: LibraryCompare.ready && !root.lyrics && !LibraryCompare.showHidden && list.count > 0
                 filled: false
-                text: libraryCompare.allPicked ? qsTr("Pick none") : qsTr("Pick all")
-                onClicked: libraryCompare.pickAll(!libraryCompare.allPicked)
+                text: LibraryCompare.allPicked ? qsTr("Pick none") : qsTr("Pick all")
+                onClicked: LibraryCompare.pickAll(!LibraryCompare.allPicked)
             }
             PillButton {
                 objectName: "compareConvert"
-                visible: libraryCompare.ready && !root.lyrics && !libraryCompare.showHidden && list.count > 0
+                visible: LibraryCompare.ready && !root.lyrics && !LibraryCompare.showHidden && list.count > 0
                 filled: false
-                icon: converter.whenSending ? "check" : ""
-                text: converter.whenSending ? qsTr("Convert: %1").arg(converter.summary) : qsTr("Convert")
+                icon: Converter.whenSending ? "check" : ""
+                text: Converter.whenSending ? qsTr("Convert: %1").arg(Converter.summary) : qsTr("Convert")
                 onClicked: {
-                    converter.whenSending = !converter.whenSending
-                    if (converter.whenSending) converter.check(true)
+                    Converter.whenSending = !Converter.whenSending
+                    if (Converter.whenSending) Converter.check(true)
                 }
             }
             PillButton {
                 objectName: "compareHidden"
-                visible: libraryCompare.ready && (libraryCompare.hiddenAlbums > 0 || libraryCompare.showHidden)
+                visible: LibraryCompare.ready && (LibraryCompare.hiddenAlbums > 0 || LibraryCompare.showHidden)
                 filled: false
-                text: libraryCompare.showHidden ? qsTr("Back to the others") : qsTr("Hidden (%1)").arg(libraryCompare.hiddenAlbums)
-                onClicked: libraryCompare.showHidden = !libraryCompare.showHidden
+                text: LibraryCompare.showHidden ? qsTr("Back to the others") : qsTr("Hidden (%1)").arg(LibraryCompare.hiddenAlbums)
+                onClicked: LibraryCompare.showHidden = !LibraryCompare.showHidden
             }
             PillButton {
                 objectName: "compareFill"
-                visible: libraryCompare.ready && root.lyrics && list.count > 0
+                visible: LibraryCompare.ready && root.lyrics && list.count > 0
                 enabled: !root.copying
                 icon: "refresh"
                 text: qsTr("Copy the missing lyrics")
-                onClicked: libraryCompare.fillLyrics()
+                onClicked: LibraryCompare.fillLyrics()
             }
         }
     }
@@ -168,12 +169,12 @@ Item {
             bottom: parent.bottom
         }
         width: Math.min(parent.width - (root.phone ? 0 : 12), 832)
-        visible: libraryCompare.ready
+        visible: LibraryCompare.ready
         clip: true
         spacing: 4
         boundsBehavior: Flickable.StopAtBounds
         bottomMargin: (root.app ? root.app.barSpace : 12) + (copyBar.visible ? copyBar.height + 12 : 0)
-        model: root.visible ? libraryCompare : null
+        model: root.visible ? LibraryCompare : null
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         WheelScroll { view: list }
 
@@ -188,7 +189,7 @@ Item {
             required property bool open
             required property var coverTrackId
             readonly property bool song: kind === "song"
-            readonly property bool tickable: !root.lyrics && !libraryCompare.showHidden
+            readonly property bool tickable: !root.lyrics && !LibraryCompare.showHidden
             objectName: "compareRow_" + title
             width: list.width - (root.phone ? 0 : 10)
             height: Math.max(song ? 52 : 64, texts.implicitHeight + 16)
@@ -201,8 +202,8 @@ Item {
                 hoverEnabled: true
                 cursorShape: row.song && !row.tickable ? Qt.ArrowCursor : Qt.PointingHandCursor
                 onClicked: {
-                    if (!row.song) libraryCompare.toggleOpen(row.index)
-                    else if (row.tickable) libraryCompare.togglePicked(row.index)
+                    if (!row.song) LibraryCompare.toggleOpen(row.index)
+                    else if (row.tickable) LibraryCompare.togglePicked(row.index)
                 }
             }
             RowLayout {
@@ -238,7 +239,7 @@ Item {
                         anchors.fill: parent
                         anchors.margins: -12
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: libraryCompare.togglePicked(row.index)
+                        onClicked: LibraryCompare.togglePicked(row.index)
                     }
                 }
                 CoverImage {
@@ -284,9 +285,9 @@ Item {
                     visible: row.kind === "album"
                     implicitWidth: 36
                     implicitHeight: 36
-                    icon: libraryCompare.showHidden ? "eye" : "eyeOff"
+                    icon: LibraryCompare.showHidden ? "eye" : "eyeOff"
                     iconSize: 20
-                    onClicked: libraryCompare.toggleHidden(row.index)
+                    onClicked: LibraryCompare.toggleHidden(row.index)
                 }
                 Icon {
                     visible: !row.song
@@ -309,7 +310,7 @@ Item {
         visible: list.visible && list.count === 0
         text: filterBox.text.length > 0 ? qsTr("Nothing here.")
               : root.lyrics ? qsTr("Every lyrics file is on both devices.")
-              : libraryCompare.hiddenAlbums > 0 ? qsTr("Only hidden albums are missing.")
+              : LibraryCompare.hiddenAlbums > 0 ? qsTr("Only hidden albums are missing.")
               : root.side === "here" ? qsTr("Everything on %1 is here too.").arg(root.other) : qsTr("%1 has every song.").arg(root.other)
         color: Theme.textMuted
         font.pixelSize: 15
@@ -319,7 +320,7 @@ Item {
     Rectangle {
         id: copyBar
         objectName: "compareBar"
-        visible: libraryCompare.ready && (libraryCompare.picked > 0 || root.copying)
+        visible: LibraryCompare.ready && (LibraryCompare.picked > 0 || root.copying)
         anchors {
             left: list.left
             right: list.right
@@ -341,8 +342,8 @@ Item {
             Label {
                 objectName: "comparePicked"
                 Layout.fillWidth: true
-                text: root.copying ? (deviceSync.transfer.started ? qsTr("%1 of %2 songs").arg(deviceSync.transfer.songsDone).arg(deviceSync.transfer.songs) : qsTr("Asking %1…").arg(root.other))
-                                   : Theme.songs(libraryCompare.picked) + " · " + root.sizeText(converter.whenSending || converter.summary.length > 0 ? libraryCompare.pickedBytes : 0)
+                text: root.copying ? (DeviceSync.transfer.started ? qsTr("%1 of %2 songs").arg(DeviceSync.transfer.songsDone).arg(DeviceSync.transfer.songs) : qsTr("Asking %1…").arg(root.other))
+                                   : Theme.songs(LibraryCompare.picked) + " · " + root.sizeText(Converter.whenSending || Converter.summary.length > 0 ? LibraryCompare.pickedBytes : 0)
                 color: Theme.text
                 font.pixelSize: 14
                 elide: Text.ElideRight
@@ -352,14 +353,14 @@ Item {
                 visible: root.copying
                 filled: false
                 text: qsTr("Stop")
-                onClicked: deviceSync.stopTransfer()
+                onClicked: DeviceSync.stopTransfer()
             }
             PillButton {
                 objectName: "compareCopy"
                 visible: !root.copying
                 icon: root.side === "here" ? "download" : "send"
                 text: root.side === "here" ? qsTr("Get") : qsTr("Send")
-                onClicked: libraryCompare.copyPicked()
+                onClicked: LibraryCompare.copyPicked()
             }
         }
     }

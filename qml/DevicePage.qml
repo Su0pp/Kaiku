@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The player of a paired device (deviceRemote = DeviceRemote): its song, its controls, its queue. Opened with
 // app.openDevice(id). It is connected for as long as this page is the one shown.
@@ -9,12 +10,12 @@ Item {
 
     property var app
     readonly property bool wide: width > 720
-    readonly property var paired: deviceSync.devices.filter(d => d.paired)
-    readonly property int current: deviceRemote.there.index ?? -1
+    readonly property var paired: DeviceSync.devices.filter(d => d.paired)
+    readonly property int current: DeviceRemote.there.index ?? -1
 
     Connections {
         target: root.app
-        function onSectionChanged() { if (root.app.section !== "device") deviceRemote.close() }
+        function onSectionChanged() { if (root.app.section !== "device") DeviceRemote.close() }
     }
 
     Column {
@@ -32,9 +33,9 @@ Item {
                     required property int index
                     objectName: "device_" + index
                     implicitHeight: 38
-                    filled: modelData.id === deviceRemote.deviceId
+                    filled: modelData.id === DeviceRemote.deviceId
                     text: modelData.name
-                    onClicked: deviceRemote.open(modelData.id)
+                    onClicked: DeviceRemote.open(modelData.id)
                 }
             }
         }
@@ -42,9 +43,9 @@ Item {
             objectName: "deviceProblem"
             x: 4
             width: parent.width - 8
-            visible: !deviceRemote.connected
-            text: deviceRemote.deviceId.length === 0 ? qsTr("Pair a device in Settings, Sync")
-                  : deviceRemote.problem.length > 0 ? deviceRemote.problem + ". " + qsTr("Trying again…") : qsTr("Connecting…")
+            visible: !DeviceRemote.connected
+            text: DeviceRemote.deviceId.length === 0 ? qsTr("Pair a device in Settings, Sync")
+                  : DeviceRemote.problem.length > 0 ? DeviceRemote.problem + ". " + qsTr("Trying again…") : qsTr("Connecting…")
             color: Theme.textDim
             font.pixelSize: 14
             wrapMode: Text.Wrap
@@ -69,7 +70,7 @@ Item {
 
     Flickable { // beside the list
         id: side
-        visible: root.wide && deviceRemote.connected
+        visible: root.wide && DeviceRemote.connected
         anchors { left: parent.left; top: head.bottom; topMargin: 12; bottom: parent.bottom }
         width: Math.min(460, parent.width * 0.48)
         contentWidth: width
@@ -87,7 +88,7 @@ Item {
     ListView {
         id: list
         objectName: "deviceQueue"
-        visible: deviceRemote.connected
+        visible: DeviceRemote.connected
         anchors {
             left: root.wide ? side.right : parent.left
             leftMargin: root.wide ? 16 : 0
@@ -111,11 +112,11 @@ Item {
             onHeightChanged: if (list.fromTop) Qt.callLater(list.positionViewAtBeginning)
             sourceComponent: controls
         }
-        model: deviceRemote.queue
+        model: DeviceRemote.queue
         // beside the controls the list starts at the song that plays; below them it starts with the controls
         onModelChanged: Qt.callLater(place)
         function place() {
-            const first = count > 0 ? deviceRemote.queue[0].index : 0
+            const first = count > 0 ? DeviceRemote.queue[0].index : 0
             if (root.wide && root.current > first) positionViewAtIndex(Math.min(count - 1, root.current - first), ListView.Center)
         }
         delegate: Rectangle {
@@ -161,7 +162,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: deviceRemote.press("jump", row.modelData.index)
+                onClicked: DeviceRemote.press("jump", row.modelData.index)
             }
         }
     }

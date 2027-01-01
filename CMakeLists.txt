@@ -20,8 +20,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(KAIKU_STUB_MPV "Build without libmpv: the app runs but cannot play (the first Android builds)" OFF)
 option(KAIKU_BUNDLED_TAGLIB "Build TagLib from source instead of using the system one (always so on Android)" OFF)
-set(KAIKU_MPV_LIBRARY "" CACHE FILEPATH "libmpv for this platform (Android: the arm64 libmpv.so); empty = the system one, or the stub on Android")
-set(KAIKU_MPV_LIBS_DIR "" CACHE PATH "Android: the folder that holds libmpv.so and the ffmpeg libraries beside it (jni/arm64-v8a in libmpv's .aar)")
+set(KAIKU_MPV_LIBRARY "" CACHE FILEPATH "libmpv for this platform (Android: the one for the same processor); empty = the system one, or the stub on Android")
+set(KAIKU_MPV_LIBS_DIR "" CACHE PATH "Android: the folder that holds libmpv.so and the ffmpeg libraries beside it (jni/<processor> in libmpv's .aar)")
 set(KAIKU_ANDROID_LIBS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android/libs" CACHE PATH "Android: .aar / .jar files that go into the APK (the youtubedl-android library for yt-dlp; see tools/android-fetch-ytdlp.sh)")
 set(KAIKU_MPV_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mpv" CACHE PATH "Folder that holds mpv/client.h, for builds without a system libmpv")
 
@@ -140,12 +140,13 @@ add_library(kaiku_core STATIC
     src/LibraryFolders.cpp
     src/PlayTracker.cpp
     src/Autoplay.cpp
+    src/QmlTypes.h src/QmlTypes.cpp
     src/Player.cpp
     src/Lyrics.cpp
     src/Romanizer.cpp
     src/WordSync.cpp
     src/SyncMerge.cpp
-    src/SyncChannel.cpp
+    src/SyncKeys.cpp
     src/SyncService.cpp
     src/SyncTransfer.cpp
     src/DeviceRemote.cpp
@@ -190,6 +191,15 @@ if(NOT ANDROID)
     set_property(SOURCE src/DiscordPresence.cpp APPEND PROPERTY COMPILE_DEFINITIONS "KAIKU_DISCORD_APP_ID=\"${KAIKU_DISCORD_APP_ID}\"")
 endif()
 target_include_directories(kaiku_core PUBLIC src)
+# What QML sees of it (src/QmlTypes.h). Its description goes where qmllint and the QML compiler look for "Kaiku.Native".
+set(KAIKU_QML_IMPORTS "${CMAKE_CURRENT_BINARY_DIR}/qmlimports")
+qt_add_qml_module(kaiku_core
+    URI Kaiku.Native
+    VERSION 1.0
+    NO_PLUGIN
+    DEPENDENCIES QtQuick QtQml.Models
+    OUTPUT_DIRECTORY "${KAIKU_QML_IMPORTS}/Kaiku/Native"
+)
 target_link_libraries(kaiku_core PUBLIC
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Sql Qt6::Network Qt6::Concurrent
     kaiku_taglib kaiku_mpv)
@@ -224,7 +234,7 @@ endif()
 set(KAIKU_QML
     GlobalSearch.qml RenamePopup.qml Toast.qml AppShortcut.qml ShortcutsPage.qml DuplicatesPopup.qml LyricsEditor.qml RomanEditor.qml WaveSlider.qml OutputPopup.qml BulkTagsPopup.qml EqualizerPopup.qml VisualizerChoices.qml MiniPlayer.qml SpeedPopup.qml
     StoragePrompt.qml
-    SyncSettings.qml SendPopup.qml ConvertPopup.qml ConvertChoices.qml ComparePage.qml DevicePage.qml DeviceControls.qml FilePicker.qml BottomNav.qml Main.qml Theme.qml Icon.qml IconButton.qml PlayButton.qml PillButton.qml
+    SyncSettings.qml SendPopup.qml ConvertPopup.qml ConvertChoices.qml ComparePage.qml DevicePage.qml DeviceControls.qml FilePicker.qml BottomNav.qml Main.qml HeaderBar.qml PageStack.qml AppWindows.qml AppShortcuts.qml DataFiles.qml FileDropArea.qml Notices.qml Theme.qml Icon.qml IconButton.qml PlayButton.qml PillButton.qml
     Sidebar.qml TrackRow.qml PlayerBar.qml EmptyState.qml
     WheelScroll.qml CoverImage.qml MenuEntry.qml AppDialog.qml SheetPopup.qml YearPage.qml AlphaScroller.qml AppLogo.qml AppToolTip.qml SelectionBar.qml TrackMenu.qml PlaylistPicker.qml TagEditor.qml
     TrackList.qml AlbumCard.qml CardGrid.qml
@@ -264,6 +274,7 @@ qt_add_qml_module(kaiku
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
     ${KAIKU_QML_CACHEGEN_ARG}
+    IMPORT_PATH "${KAIKU_QML_IMPORTS}"
     QML_FILES ${KAIKU_QML_PATHS}
 )
 target_link_libraries(kaiku PRIVATE kaiku_core Qt6::QuickControls2)
@@ -276,22 +287,29 @@ foreach(_target kaiku kaiku_core)
 endforeach()
 
 # ---------------------------------------------------------------------------
-# Android (Qt for Android kit, arm64): see the README for the exact commands
+# Android (Qt for Android kit: arm64 for phones, x86_64 for the emulator): see the README for the exact commands
 # ---------------------------------------------------------------------------
 if(ANDROID)
-    set_property(TARGET kaiku PROPERTY QT_ANDROID_ABIS arm64-v8a)
+    set_property(TARGET kaiku PROPERTY QT_ANDROID_ABIS ${CMAKE_ANDROID_ARCH_ABI})
     set_property(TARGET kaiku PROPERTY QT_ANDROID_MIN_SDK_VERSION 30) # Environment.isExternalStorageManager()
     set_property(TARGET kaiku PROPERTY QT_ANDROID_VERSION_NAME ${KAIKU_VERSION})
     set_property(TARGET kaiku PROPERTY QT_ANDROID_VERSION_CODE 1)
     # Qt for Android has no OpenSSL of its own, and without it nothing can be fetched over https (lyrics, MusicBrainz,
     # covers, the update check). These are the prebuilt libraries Qt's documentation points to, fixed to one version.
-    set(KAIKU_ANDROID_OPENSSL_DIR "" CACHE PATH "Folder with your own libcrypto_3.so and libssl_3.so (arm64-v8a) instead of the downloaded ones")
+    set(KAIKU_ANDROID_OPENSSL_DIR "" CACHE PATH "Folder with your own libcrypto_3.so and libssl_3.so (for the same processor) instead of the downloaded ones")
     set(_ssl_dir "${KAIKU_ANDROID_OPENSSL_DIR}")
     if(NOT _ssl_dir)
         set(_ssl_dir "${CMAKE_CURRENT_BINARY_DIR}/openssl")
-        set(_ssl_url "https://raw.githubusercontent.com/KDAB/android_openssl/b71f1470962019bd89534a2919f5925f93bc5779/ssl_3/arm64-v8a")
-        set(_ssl_crypto_hash 1e6c12ae0c2dadfe9d178d7f80f0ab248a1877a234066098bf5594e5205e5740)
-        set(_ssl_ssl_hash 01d2bd0baac626efd3309f35f99c4b826dd9b885a7e4d14d5b12b3603d3a407f)
+        set(_ssl_url "https://raw.githubusercontent.com/KDAB/android_openssl/b71f1470962019bd89534a2919f5925f93bc5779/ssl_3/${CMAKE_ANDROID_ARCH_ABI}")
+        if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+            set(_ssl_crypto_hash 1e6c12ae0c2dadfe9d178d7f80f0ab248a1877a234066098bf5594e5205e5740)
+            set(_ssl_ssl_hash 01d2bd0baac626efd3309f35f99c4b826dd9b885a7e4d14d5b12b3603d3a407f)
+        elseif(CMAKE_ANDROID_ARCH_ABI STREQUAL "x86_64")
+            set(_ssl_crypto_hash bc4bdd31835659e639c2dc8f0a722342f51230074c23ee3dd6d1fa2353d72db1)
+            set(_ssl_ssl_hash 2af32571317adf90fb7a007756a17dd15cd2469da9ebbd4e973883f8753369c1)
+        else()
+            message(FATAL_ERROR "Kaiku: no OpenSSL known for ${CMAKE_ANDROID_ARCH_ABI}; give your own with -DKAIKU_ANDROID_OPENSSL_DIR")
+        endif()
         foreach(_l crypto ssl)
             file(DOWNLOAD "${_ssl_url}/lib${_l}_3.so" "${_ssl_dir}/lib${_l}_3.so"
                  EXPECTED_HASH SHA256=${_ssl_${_l}_hash} TLS_VERIFY ON) # (skipped when it is already there)

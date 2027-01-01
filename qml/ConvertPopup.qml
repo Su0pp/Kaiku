@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
+import Kaiku.Native
 
 // Converts songs into smaller files (converter = Converter): as copies in another folder, or in place of the originals.
 // Shows how far it is while it runs; closing the window does not stop it.
@@ -13,9 +14,9 @@ Popup {
     property string about: ""
     property bool replace: false
     readonly property bool phone: !!app && app.compact
-    readonly property bool busy: converter.running
+    readonly property bool busy: Converter.running
     // (asks again when the settings change)
-    readonly property var plan: converter.summary.length > 0 && (converter.lossy || true) ? converter.plan(ids) : ({})
+    readonly property var plan: Converter.summary.length > 0 && (Converter.lossy || true) ? Converter.plan(ids) : ({})
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -41,7 +42,7 @@ Popup {
         ids = trackIds
         about = title || ""
         replace = false
-        converter.check(converter.checked && !converter.available) // it may have been installed since
+        Converter.check(Converter.checked && !Converter.available) // it may have been installed since
         open()
     }
     function sizeText(bytes) {
@@ -49,7 +50,7 @@ Popup {
     }
     function go() {
         if (!replace) {
-            converter.start(ids, false)
+            Converter.start(ids, false)
             return
         }
         const n = plan.convert
@@ -58,7 +59,7 @@ Popup {
         app.dialog.confirm(qsTr("Replace the originals?"),
                            (n === 1 ? qsTr("1 file goes to the trash, and the smaller one takes its place.") : qsTr("%1 files go to the trash, and the smaller ones take their place.").arg(n))
                            + " " + qsTr("The quality that is lost does not come back once the trash is emptied."),
-                           qsTr("Replace"), true, () => converter.start(list, true))
+                           qsTr("Replace"), true, () => Converter.start(list, true))
     }
     onClosed: if (!busy) ids = []
 
@@ -66,8 +67,8 @@ Popup {
         id: folderDialog
         kind: "folder"
         title: qsTr("Choose where the copies go")
-        folder: "file://" + encodeURI(converter.folder)
-        onAccepted: converter.setFolderUrl(selected)
+        folder: "file://" + encodeURI(Converter.folder)
+        onAccepted: Converter.setFolderUrl(selected)
     }
 
     contentItem: Item {
@@ -103,7 +104,7 @@ Popup {
             Label {
                 objectName: "convertProgress"
                 width: parent.width
-                text: qsTr("%1 of %2 songs").arg(converter.done).arg(converter.total)
+                text: qsTr("%1 of %2 songs").arg(Converter.done).arg(Converter.total)
                 color: Theme.text
                 font.pixelSize: 15
             }
@@ -115,13 +116,13 @@ Popup {
                 Rectangle {
                     height: parent.height
                     radius: 4
-                    width: converter.total > 0 ? Math.max(8, parent.width * converter.done / converter.total) : 0
+                    width: Converter.total > 0 ? Math.max(8, parent.width * Converter.done / Converter.total) : 0
                     color: Theme.primary
                 }
             }
             Label {
                 width: parent.width
-                text: converter.current
+                text: Converter.current
                 color: Theme.textMuted
                 font.pixelSize: 13
                 elide: Text.ElideRight
@@ -164,7 +165,7 @@ Popup {
                     }
                     PillButton {
                         objectName: "convertReplace"
-                        visible: !platform.isAndroid // (there is no trash to get them back from)
+                        visible: !Platform.isAndroid // (there is no trash to get them back from)
                         text: qsTr("Replace the originals")
                         filled: root.replace
                         onClicked: root.replace = true
@@ -180,7 +181,7 @@ Popup {
                         anchors.right: folderButton.left
                         anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        text: library.shownPath(converter.folder)
+                        text: Library.shownPath(Converter.folder)
                         color: Theme.textDim
                         font.pixelSize: 14
                         elide: Text.ElideMiddle
@@ -196,7 +197,7 @@ Popup {
                 Label {
                     width: parent.width
                     text: root.replace ? qsTr("Favorites, plays and playlists stay with the songs. The old files go to the trash")
-                          : library.folders.length > 0 && library.coversFolder(converter.folder) ? qsTr("This folder is in your library: the songs will be there twice")
+                          : Library.folders.length > 0 && Library.coversFolder(Converter.folder) ? qsTr("This folder is in your library: the songs will be there twice")
                           : qsTr("The originals are not touched. Lyrics files and covers go along")
                     color: Theme.textMuted
                     font.pixelSize: 13
@@ -205,8 +206,8 @@ Popup {
                 Label {
                     objectName: "convertSummary"
                     width: parent.width
-                    text: converter.checked && !converter.available ? converter.hint
-                          : !converter.checked ? qsTr("Looking for the converter…")
+                    text: Converter.checked && !Converter.available ? Converter.hint
+                          : !Converter.checked ? qsTr("Looking for the converter…")
                           : !root.plan.convert && root.plan.compressed > 0
                             ? (root.ids.length === 1 ? qsTr("This song is compressed already, so it is left out. Turn on the switch above to convert it anyway")
                                                      : qsTr("These songs are compressed already, so they are left out. Turn on the switch above to convert them anyway"))
@@ -232,7 +233,7 @@ Popup {
                 visible: root.busy
                 text: qsTr("Stop")
                 filled: false
-                onClicked: { converter.stop(); root.close() }
+                onClicked: { Converter.stop(); root.close() }
             }
             PillButton {
                 objectName: "convertClose"
@@ -243,7 +244,7 @@ Popup {
             PillButton {
                 objectName: "convertGo"
                 visible: !root.busy
-                enabled: converter.available && root.plan.convert > 0
+                enabled: Converter.available && root.plan.convert > 0
                 text: qsTr("Convert")
                 onClicked: root.go()
             }

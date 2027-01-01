@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Names the files of some songs from a pattern, and moves them into folders to match.
 //
@@ -55,17 +56,17 @@ Popup {
     function openFor(ids) {
         trackIds = ids
         outcome = ""
-        patternBox.text = library.renamePattern()
+        patternBox.text = Library.renamePattern()
         refresh()
         open()
         patternBox.forceActiveFocus()
     }
     function refresh() {
-        plan = library.renamePlan(trackIds, patternBox.text)
+        plan = Library.renamePlan(trackIds, patternBox.text)
     }
     function apply() {
-        const r = library.renameApply(trackIds, patternBox.text)
-        library.setRenamePattern(patternBox.text)
+        const r = Library.renameApply(trackIds, patternBox.text)
+        Library.setRenamePattern(patternBox.text)
         if (r.error) {
             outcome = r.error
             return

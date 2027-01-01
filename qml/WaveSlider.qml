@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import Kaiku.Native
 
 // A seek bar in the shape of the song: one small bar per moment, as tall as the music is loud there. The part that was
 // played is bright. Until a part has been analysed its bars are dots, then they grow.
@@ -14,7 +15,7 @@ Slider {
     property real barGap: 2
     readonly property int bars: Math.max(1, Math.floor((availableWidth + barGap) / (barWidth + barGap)))
     readonly property real step: (availableWidth + barGap) / bars
-    readonly property var levels: { spectrum.waveRevision; return visible ? spectrum.waveform(bars) : [] }
+    readonly property var levels: { Spectrum.waveRevision; return visible ? Spectrum.waveform(bars) : [] }
 
     implicitHeight: 44
     leftPadding: 0

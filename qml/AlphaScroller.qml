@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import Kaiku.Native
 
 // The A-Z strip on the right edge of a long list (phone): drag a finger along it to jump to the songs, albums or
 // artists that start with that letter; a big letter shows where you are. `runs` is [{letter, row}] from the model's
@@ -11,7 +12,7 @@ Item {
     property var runs: []
     property int bottomSpace: 0        // room kept free at the bottom (the player bar)
 
-    readonly property bool active: platform.isMobile && runs.length > 2 && !!view && view.visible
+    readonly property bool active: Platform.isMobile && runs.length > 2 && !!view && view.visible
     readonly property alias dragging: touch.pressed
     // the stretch that is at the top of the list now
     property int current: 0

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The bar across the top while several songs are being selected (a phone: a long press on a song starts it,
 // a tap on a song adds it or takes it out). It replaces the page's header and works on the selected songs.
@@ -53,7 +54,7 @@ Rectangle {
             enabled: root.count > 0
             icon: "play"
             onClicked: {
-                player.playNextIds(root.ids)
+                Player.playNextIds(root.ids)
                 root.app.notify(root.count === 1 ? qsTr("Playing next") : qsTr("%1 songs play next").arg(root.count))
                 root.app.endSelection()
             }
@@ -63,7 +64,7 @@ Rectangle {
             enabled: root.count > 0
             icon: "addQueue"
             onClicked: {
-                player.enqueueIds(root.ids)
+                Player.enqueueIds(root.ids)
                 root.app.notify(root.count === 1 ? qsTr("Added to the queue") : qsTr("%1 songs added to the queue").arg(root.count))
                 root.app.endSelection()
             }
@@ -75,7 +76,7 @@ Rectangle {
             onClicked: {
                 const ids = root.ids
                 root.app.picker.choose(width / 2, 0, (id) => {
-                    library.addToPlaylist(id, ids)
+                    Library.addToPlaylist(id, ids)
                     root.app.notify(ids.length === 1 ? qsTr("Added to the playlist") : qsTr("%1 songs added to the playlist").arg(ids.length))
                     root.app.endSelection()
                 }, ids.length === 1 ? "" : qsTr("%1 songs").arg(ids.length))
@@ -83,7 +84,7 @@ Rectangle {
         }
         IconButton {
             objectName: "selectionConvert"
-            visible: !platform.canShare
+            visible: !Platform.canShare
             enabled: root.count > 0
             icon: "convert"
             onClicked: {
@@ -93,7 +94,7 @@ Rectangle {
         }
         IconButton {
             objectName: "selectionSend"
-            visible: deviceSync.hasPaired && !platform.canShare // (a phone has no room for both)
+            visible: DeviceSync.hasPaired && !Platform.canShare // (a phone has no room for both)
             enabled: root.count > 0
             icon: "send"
             onClicked: {
@@ -103,11 +104,11 @@ Rectangle {
         }
         IconButton {
             objectName: "selectionShare"
-            visible: platform.canShare
+            visible: Platform.canShare
             enabled: root.count > 0
             icon: "share"
             onClicked: {
-                platform.shareFiles(library.pathsForIds(root.ids))
+                Platform.shareFiles(Library.pathsForIds(root.ids))
                 root.app.endSelection()
             }
         }
@@ -115,13 +116,13 @@ Rectangle {
             objectName: "selectionHeart"
             enabled: root.count > 0
             // library.favoritesRevision: re-ask when the favorites change
-            readonly property bool all: library.favoritesRevision >= 0 && root.ids.length > 0 && root.ids.every(id => library.isFavorite(id))
+            readonly property bool all: Library.favoritesRevision >= 0 && root.ids.length > 0 && root.ids.every(id => Library.isFavorite(id))
             icon: all ? "heartFilled" : "heart"
             onClicked: {
                 const ids = root.ids
                 const on = !all
                 for (const id of ids)
-                    library.setFavorite(id, on)
+                    Library.setFavorite(id, on)
                 root.app.notify(on ? qsTr("Added to favorites") : qsTr("Removed from favorites"))
             }
         }

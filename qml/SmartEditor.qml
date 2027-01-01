@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Makes or edits one of your smart playlists: a name, rules, an order and a limit.
 Popup {
@@ -13,8 +14,8 @@ Popup {
     property bool matchAll: true
     property string sortKey: "default"
     readonly property var preview: {
-        library.statsRevision; library.favoritesRevision
-        return library.previewSmartPlaylist(definition())
+        Library.statsRevision; Library.favoritesRevision
+        return Library.previewSmartPlaylist(definition())
     }
     readonly property bool canSave: nameField.text.trim().length > 0 && preview.valid
 
@@ -86,7 +87,7 @@ Popup {
         nameField.forceActiveFocus()
     }
     function openFor(id) {
-        const info = library.smartInfo(id)
+        const info = Library.smartInfo(id)
         if (!info.found || info.builtin)
             return
         editId = id
@@ -98,7 +99,7 @@ Popup {
         open()
     }
     function save() {
-        const id = library.saveSmartPlaylist(definition())
+        const id = Library.saveSmartPlaylist(definition())
         if (id.length === 0)
             return
         close()

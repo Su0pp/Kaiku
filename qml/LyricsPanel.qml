@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Lyrics of the playing song, on the right of the window. For synced lyrics
 // the current line is highlighted and kept in the middle; clicking a line
@@ -15,7 +16,7 @@ Rectangle {
     signal romanRequested(int line)
 
     readonly property alias list: lyricList.list
-    readonly property bool synced: lyrics.synced
+    readonly property bool synced: Lyrics.synced
     property string notice: ""   // result of the save button
 
     color: Theme.surface
@@ -23,7 +24,7 @@ Rectangle {
     clip: true
 
     Connections {
-        target: lyrics
+        target: Lyrics
         function onChanged() { root.notice = "" }
     }
 
@@ -49,10 +50,10 @@ Rectangle {
                 objectName: "saveLrc"
                 implicitHeight: 38
                 filled: false
-                visible: lyrics.canSave
-                text: lyrics.saveFormat === "lyricsfile" ? qsTr("Save as Lyricsfile") : qsTr("Save as .lrc")
+                visible: Lyrics.canSave
+                text: Lyrics.saveFormat === "lyricsfile" ? qsTr("Save as Lyricsfile") : qsTr("Save as .lrc")
                 onClicked: {
-                    const err = lyrics.saveToFile()
+                    const err = Lyrics.saveToFile()
                     root.notice = err.length > 0 ? err : qsTr("Saved next to the song.")
                 }
             }
@@ -61,7 +62,7 @@ Rectangle {
                 implicitWidth: 40
                 implicitHeight: 40
                 icon: "image"
-                visible: lyrics.status === "ready"
+                visible: Lyrics.status === "ready"
                 onClicked: root.pictureRequested()
             }
             IconButton {
@@ -69,7 +70,7 @@ Rectangle {
                 implicitWidth: 40
                 implicitHeight: 40
                 icon: "edit"
-                enabled: lyrics.canEdit
+                enabled: Lyrics.canEdit
                 onClicked: root.editRequested()
             }
             IconButton {
@@ -84,8 +85,8 @@ Rectangle {
         Label {
             Layout.fillWidth: true
             Layout.leftMargin: 8
-            visible: player.hasCurrent
-            text: player.title
+            visible: Player.hasCurrent
+            text: Player.title
             color: Theme.textDim
             font.pixelSize: 14
             elide: Text.ElideRight
@@ -95,24 +96,24 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 8
-            visible: lyrics.canPublish || lyrics.publishState !== "idle"
+            visible: Lyrics.canPublish || Lyrics.publishState !== "idle"
             spacing: 10
 
             PillButton {
                 objectName: "lyricsPublish"
                 implicitHeight: 34
                 filled: false
-                visible: lyrics.canPublish
-                enabled: lyrics.publishState !== "working"
-                text: lyrics.publishState === "working" ? qsTr("Submitting…") : qsTr("Submit to LRCLIB")
+                visible: Lyrics.canPublish
+                enabled: Lyrics.publishState !== "working"
+                text: Lyrics.publishState === "working" ? qsTr("Submitting…") : qsTr("Submit to LRCLIB")
                 onClicked: root.publishRequested()
             }
             Label {
                 objectName: "lyricsPublishMessage"
                 Layout.fillWidth: true
-                visible: lyrics.publishState !== "idle"
-                text: lyrics.publishMessage
-                color: lyrics.publishState === "failed" ? Theme.error : Theme.textDim
+                visible: Lyrics.publishState !== "idle"
+                text: Lyrics.publishMessage
+                color: Lyrics.publishState === "failed" ? Theme.error : Theme.textDim
                 font.pixelSize: 13
                 wrapMode: Text.Wrap
             }
@@ -128,10 +129,10 @@ Rectangle {
         Label {
             Layout.fillWidth: true
             Layout.leftMargin: 8
-            visible: lyrics.status === "ready" || root.notice.length > 0
+            visible: Lyrics.status === "ready" || root.notice.length > 0
             text: root.notice.length > 0 ? root.notice
-                : (lyrics.source === "lrclib" ? qsTr("From LRCLIB") : lyrics.source === "lyricsfile" ? qsTr("From a Lyricsfile") : lyrics.source === "lrc" ? qsTr("From a .lrc file") : qsTr("From the song's tags"))
-                  + (lyrics.synced ? "" : qsTr(" · not synced"))
+                : (Lyrics.source === "lrclib" ? qsTr("From LRCLIB") : Lyrics.source === "lyricsfile" ? qsTr("From a Lyricsfile") : Lyrics.source === "lrc" ? qsTr("From a .lrc file") : qsTr("From the song's tags"))
+                  + (Lyrics.synced ? "" : qsTr(" · not synced"))
             color: Theme.textMuted
             font.pixelSize: 12
             elide: Text.ElideRight
@@ -152,8 +153,8 @@ Rectangle {
             Switch {
                 id: onlineSwitch
                 objectName: "lyricsOnline"
-                checked: lyrics.onlineEnabled
-                onToggled: lyrics.onlineEnabled = checked
+                checked: Lyrics.onlineEnabled
+                onToggled: Lyrics.onlineEnabled = checked
                 implicitWidth: 52
                 implicitHeight: 32
                 indicator: Rectangle {
@@ -185,7 +186,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: 8
             spacing: 10
-            visible: lyrics.hasRomanization && lyrics.status === "ready"
+            visible: Lyrics.hasRomanization && Lyrics.status === "ready"
 
             Label {
                 Layout.fillWidth: true
@@ -199,13 +200,13 @@ Rectangle {
                 implicitWidth: 36
                 implicitHeight: 36
                 icon: "edit"
-                visible: lyrics.romanize
-                onClicked: root.romanRequested(lyrics.currentLine)
+                visible: Lyrics.romanize
+                onClicked: root.romanRequested(Lyrics.currentLine)
             }
             ToggleSwitch {
                 objectName: "lyricsRomanize"
-                checked: lyrics.romanize
-                onToggled: lyrics.romanize = checked
+                checked: Lyrics.romanize
+                onToggled: Lyrics.romanize = checked
             }
         }
     }

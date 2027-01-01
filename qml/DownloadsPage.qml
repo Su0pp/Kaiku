@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Paste a link, and yt-dlp saves its audio. The list shows what was downloaded.
 Item {
@@ -10,16 +11,16 @@ Item {
     readonly property alias list: list
     property bool badLink: false
     // is the download folder one of the library's folders (or inside one)?
-    readonly property bool inLibrary: { library.folders; return library.coversFolder(downloader.outputDir) }
+    readonly property bool inLibrary: { Library.folders; return Library.coversFolder(Downloader.outputDir) }
 
     function submit() {
-        const n = downloader.add(linkField.text)
+        const n = Downloader.add(linkField.text)
         badLink = n === 0 && linkField.text.trim().length > 0
         if (n > 0)
             linkField.text = ""
     }
-    onVisibleChanged: if (visible) downloader.check()
-    Component.onCompleted: if (visible) downloader.check()
+    onVisibleChanged: if (visible) Downloader.check()
+    Component.onCompleted: if (visible) Downloader.check()
 
     ColumnLayout {
         anchors.fill: parent
@@ -55,8 +56,8 @@ Item {
                         objectName: "linkField"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        enabled: downloader.available
-                        placeholderText: downloader.available ? (platform.isMobile ? qsTr("Paste a link") : qsTr("Paste a link to a song or video, then press Enter"))
+                        enabled: Downloader.available
+                        placeholderText: Downloader.available ? (Platform.isMobile ? qsTr("Paste a link") : qsTr("Paste a link to a song or video, then press Enter"))
                                                               : qsTr("yt-dlp is not installed")
                         placeholderTextColor: Theme.textMuted
                         color: Theme.text
@@ -81,8 +82,8 @@ Item {
                 objectName: "downloadButton"
                 implicitHeight: 56
                 icon: "download"
-                text: platform.isMobile ? "" : qsTr("Download")
-                enabled: downloader.available && linkField.text.trim().length > 0
+                text: Platform.isMobile ? "" : qsTr("Download")
+                enabled: Downloader.available && linkField.text.trim().length > 0
                 onClicked: root.submit()
             }
         }
@@ -98,7 +99,7 @@ Item {
         // ---- notices ------------------------------------------------------------------
         Rectangle {
             objectName: "noYtDlp"
-            visible: !downloader.available
+            visible: !Downloader.available
             Layout.fillWidth: true
             implicitHeight: noToolRow.implicitHeight + 28
             radius: Theme.radiusM
@@ -117,8 +118,8 @@ Item {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: downloader.toolProblem.length > 0
-                          ? qsTr("yt-dlp is not part of this build of Kaiku: %1").arg(downloader.toolProblem)
+                    text: Downloader.toolProblem.length > 0
+                          ? qsTr("yt-dlp is not part of this build of Kaiku: %1").arg(Downloader.toolProblem)
                           : qsTr("yt-dlp was not found. Install it (for example with your package manager, or “pip install yt-dlp”) and Kaiku will pick it up.")
                     color: Theme.text
                     font.pixelSize: 14
@@ -128,13 +129,13 @@ Item {
                     objectName: "checkAgain"
                     text: qsTr("Check again")
                     filled: false
-                    onClicked: downloader.check()
+                    onClicked: Downloader.check()
                 }
             }
         }
         Rectangle {
             objectName: "noFfmpeg"
-            visible: downloader.available && !downloader.ffmpegAvailable
+            visible: Downloader.available && !Downloader.ffmpegAvailable
             Layout.fillWidth: true
             implicitHeight: noFfmpegRow.implicitHeight + 28
             radius: Theme.radiusM
@@ -163,7 +164,7 @@ Item {
         // Android and Flatpak: yt-dlp comes with Kaiku; sites change, so the newest release can be fetched
         Rectangle {
             objectName: "ytdlpUpdate"
-            visible: downloader.available && downloader.canUpdate
+            visible: Downloader.available && Downloader.canUpdate
             Layout.fillWidth: true
             implicitHeight: updateRow.implicitHeight + 20
             radius: Theme.radiusM
@@ -185,15 +186,15 @@ Item {
                 }
                 PillButton {
                     objectName: "updateYtDlp"
-                    text: downloader.updating ? qsTr("Updating…") : qsTr("Update yt-dlp")
+                    text: Downloader.updating ? qsTr("Updating…") : qsTr("Update yt-dlp")
                     filled: false
-                    enabled: !downloader.updating
-                    onClicked: downloader.updateTool()
+                    enabled: !Downloader.updating
+                    onClicked: Downloader.updateTool()
                 }
             }
         }
         Connections {
-            target: downloader
+            target: Downloader
             function onUpdateFinished(ok, message) {
                 if (root.app)
                     root.app.notify(ok ? message : qsTr("Could not update yt-dlp: %1").arg(message))
@@ -201,7 +202,7 @@ Item {
         }
         Rectangle {
             objectName: "notInLibrary"
-            visible: downloader.available && !root.inLibrary
+            visible: Downloader.available && !root.inLibrary
             Layout.fillWidth: true
             implicitHeight: notInLibraryRow.implicitHeight + 28
             radius: Theme.radiusM
@@ -220,7 +221,7 @@ Item {
                 }
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("Downloads are saved to %1, which is not one of your library folders, so they will not show up in Kaiku.").arg(library.shownPath(downloader.outputDir))
+                    text: qsTr("Downloads are saved to %1, which is not one of your library folders, so they will not show up in Kaiku.").arg(Library.shownPath(Downloader.outputDir))
                     color: Theme.textDim
                     font.pixelSize: 14
                     wrapMode: Text.Wrap
@@ -230,19 +231,19 @@ Item {
                     icon: "add"
                     text: qsTr("Add to library")
                     filled: false
-                    onClicked: library.addFolderPath(downloader.outputDir)
+                    onClicked: Library.addFolderPath(Downloader.outputDir)
                 }
             }
         }
 
         // ---- the list -----------------------------------------------------------------
         RowLayout {
-            visible: downloader.count > 0
+            visible: Downloader.count > 0
             Layout.fillWidth: true
             Layout.leftMargin: 12
             Label {
                 Layout.fillWidth: true
-                text: downloader.activeCount > 0 ? qsTr("%1 in progress").arg(downloader.activeCount) : qsTr("Downloads")
+                text: Downloader.activeCount > 0 ? qsTr("%1 in progress").arg(Downloader.activeCount) : qsTr("Downloads")
                 color: Theme.textDim
                 font.pixelSize: 14
                 font.weight: Font.Medium
@@ -252,8 +253,8 @@ Item {
                 implicitHeight: 36
                 text: qsTr("Clear finished")
                 filled: false
-                enabled: downloader.finishedCount > 0
-                onClicked: downloader.clearFinished()
+                enabled: Downloader.finishedCount > 0
+                onClicked: Downloader.clearFinished()
             }
         }
 
@@ -267,7 +268,7 @@ Item {
                 anchors.fill: parent
                 visible: count > 0
                 clip: true
-                model: downloader
+                model: Downloader
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 WheelScroll { view: list }

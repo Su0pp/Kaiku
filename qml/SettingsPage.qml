@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Everything you can change in one place.
 Item {
@@ -44,7 +45,7 @@ Item {
                         spacing: 6
                         Repeater {
                             id: folderRows
-                            model: library.folders
+                            model: Library.folders
                             delegate: RowLayout {
                                 id: folderRow
                                 required property int index
@@ -59,7 +60,7 @@ Item {
                                 Label {
                                     objectName: "settingsFolder"
                                     Layout.fillWidth: true
-                                    text: library.shownPath(folderRow.modelData)
+                                    text: Library.shownPath(folderRow.modelData)
                                     color: Theme.textDim
                                     font.pixelSize: 13
                                     elide: Text.ElideMiddle
@@ -70,13 +71,13 @@ Item {
                                     implicitHeight: 36
                                     icon: "close"
                                     iconSize: 18
-                                    onClicked: library.removeFolder(folderRow.modelData)
+                                    onClicked: Library.removeFolder(folderRow.modelData)
                                 }
                             }
                         }
                     }
                     Label {
-                        visible: library.folders.length === 0
+                        visible: Library.folders.length === 0
                         text: qsTr("No folders yet.")
                         color: Theme.textMuted
                         font.pixelSize: 13
@@ -96,14 +97,14 @@ Item {
                             icon: "refresh"
                             text: qsTr("Scan now")
                             filled: false
-                            enabled: !library.scanning && library.folders.length > 0
-                            onClicked: library.rescan()
+                            enabled: !Library.scanning && Library.folders.length > 0
+                            onClicked: Library.rescan()
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: library.scanning ? (library.scanTotal > 0 ? qsTr("Scanning… %1 / %2").arg(library.scanDone).arg(library.scanTotal)
+                            text: Library.scanning ? (Library.scanTotal > 0 ? qsTr("Scanning… %1 / %2").arg(Library.scanDone).arg(Library.scanTotal)
                                                                            : qsTr("Looking for music…"))
-                                                   : library.lastScanSummary
+                                                   : Library.lastScanSummary
                             color: Theme.textMuted
                             font.pixelSize: 12
                             elide: Text.ElideRight
@@ -111,7 +112,7 @@ Item {
                     }
                 }
                 SettingsRow {
-                    visible: !platform.isMobile // a phone has no keyboard to speak of
+                    visible: !Platform.isMobile // a phone has no keyboard to speak of
                     text: qsTr("Keyboard shortcuts")
                     hint: qsTr("See every shortcut and change the keys (Ctrl+/ opens this list anywhere)")
                     PillButton {
@@ -127,20 +128,20 @@ Item {
                     hint: qsTr("Adds “Match on MusicBrainz…” to the song menu. Only the artist, album and title you search for are sent, and only when you search")
                     ToggleSwitch {
                         objectName: "setting_musicBrainz"
-                        checked: appSettings.musicBrainz
-                        onToggled: appSettings.musicBrainz = checked
+                        checked: AppSettings.musicBrainz
+                        onToggled: AppSettings.musicBrainz = checked
                     }
                 }
                 SettingsRow {
                     text: qsTr("AcoustID key")
-                    hint: musicbrainz.soundHint.length > 0 ? musicbrainz.soundHint
+                    hint: MusicBrainz.soundHint.length > 0 ? MusicBrainz.soundHint
                           : qsTr("Songs can be identified by their sound in the MusicBrainz window. Free keys: acoustid.org/new-application")
                     TextField {
                         id: keyBox
                         objectName: "setting_acoustidKey"
                         Layout.preferredWidth: 240
                         implicitHeight: 40
-                        text: appSettings.acoustidKey
+                        text: AppSettings.acoustidKey
                         placeholderText: qsTr("application key")
                         placeholderTextColor: Theme.textMuted
                         color: Theme.text
@@ -153,37 +154,37 @@ Item {
                             border.width: 2
                             border.color: keyBox.activeFocus ? Theme.primary : "transparent"
                         }
-                        onEditingFinished: appSettings.acoustidKey = text
+                        onEditingFinished: AppSettings.acoustidKey = text
                     }
                 }
                 SettingsRow {
-                    visible: platform.isAndroid
+                    visible: Platform.isAndroid
                     text: qsTr("Show lyrics on the widget")
                     hint: qsTr("The line being sung shows on the home-screen widget, for songs with synced lyrics")
                     ToggleSwitch {
                         objectName: "setting_widgetLyrics"
-                        checked: appSettings.widgetLyrics
-                        onToggled: appSettings.widgetLyrics = checked
+                        checked: AppSettings.widgetLyrics
+                        onToggled: AppSettings.widgetLyrics = checked
                     }
                 }
                 SettingsRow {
-                    visible: platform.isAndroid
+                    visible: Platform.isAndroid
                     text: qsTr("Resume when headphones connect")
                     hint: qsTr("Music that stopped because the headphones or Bluetooth speaker were unplugged or went out of range carries on when they are connected again (within 10 minutes)")
                     ToggleSwitch {
                         objectName: "setting_resumeOnHeadphones"
-                        checked: appSettings.resumeOnHeadphones
-                        onToggled: appSettings.resumeOnHeadphones = checked
+                        checked: AppSettings.resumeOnHeadphones
+                        onToggled: AppSettings.resumeOnHeadphones = checked
                     }
                 }
                 SettingsRow {
                     text: qsTr("Watch folders for changes")
-                    hint: platform.isMobile ? qsTr("New, changed and removed music files are picked up when you come back to Kaiku, and every few minutes while it is open")
+                    hint: Platform.isMobile ? qsTr("New, changed and removed music files are picked up when you come back to Kaiku, and every few minutes while it is open")
                                             : qsTr("New, changed and removed music files are picked up by themselves, a moment after they appear")
                     ToggleSwitch {
                         objectName: "setting_watchLibrary"
-                        checked: appSettings.watchLibrary
-                        onToggled: appSettings.watchLibrary = checked
+                        checked: AppSettings.watchLibrary
+                        onToggled: AppSettings.watchLibrary = checked
                     }
                 }
             }
@@ -198,8 +199,8 @@ Item {
                     hint: qsTr("Bring back the last queue and song, paused at the point you reached, when Kaiku starts")
                     ToggleSwitch {
                         objectName: "setting_resumeSession"
-                        checked: appSettings.resumeSession
-                        onToggled: appSettings.resumeSession = checked
+                        checked: AppSettings.resumeSession
+                        onToggled: AppSettings.resumeSession = checked
                     }
                 }
                 SettingsRow {
@@ -210,7 +211,7 @@ Item {
                         delegate: Rectangle {
                             id: gainChip
                             required property var modelData
-                            readonly property bool selected: player.replayGain === modelData.key
+                            readonly property bool selected: Player.replayGain === modelData.key
                             objectName: "replayGain_" + modelData.key
                             implicitWidth: gainLabel.implicitWidth + 28
                             implicitHeight: 36
@@ -227,25 +228,25 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: player.replayGain = gainChip.modelData.key
+                                onClicked: Player.replayGain = gainChip.modelData.key
                             }
                         }
                     }
                 }
                 SettingsRow {
-                    visible: !platform.isMobile // Android decides by itself
+                    visible: !Platform.isMobile // Android decides by itself
                     text: qsTr("Audio output")
                     hint: qsTr("Also opens with a right click on the volume button. An output that is not connected is used again when it is back")
-                    onVisibleChanged: if (visible) player.refreshAudioDevices()
-                    Component.onCompleted: if (visible) player.refreshAudioDevices()
+                    onVisibleChanged: if (visible) Player.refreshAudioDevices()
+                    Component.onCompleted: if (visible) Player.refreshAudioDevices()
                     PillButton {
                         id: outputButton
                         objectName: "setting_output"
                         Layout.maximumWidth: 260
                         filled: false
                         text: {
-                            for (const d of player.audioDevices)
-                                if (d.name === player.audioDevice)
+                            for (const d of Player.audioDevices)
+                                if (d.name === Player.audioDevice)
                                     return d.missing ? qsTr("%1 (not connected)").arg(d.label) : d.label
                             return qsTr("System default")
                         }
@@ -257,8 +258,8 @@ Item {
                     hint: qsTr("Goes on with songs from your library that fit: the same artists and genres, and songs you often play together")
                     ToggleSwitch {
                         objectName: "setting_autoplay"
-                        checked: appSettings.autoplay
-                        onToggled: appSettings.autoplay = checked
+                        checked: AppSettings.autoplay
+                        onToggled: AppSettings.autoplay = checked
                     }
                 }
                 SettingsRow {
@@ -269,7 +270,7 @@ Item {
                         delegate: Rectangle {
                             id: fadeChip
                             required property int modelData
-                            readonly property bool selected: player.crossfadeSeconds === modelData
+                            readonly property bool selected: Player.crossfadeSeconds === modelData
                             objectName: "crossfade_" + modelData
                             implicitWidth: fadeLabel.implicitWidth + 28
                             implicitHeight: 36
@@ -286,40 +287,40 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: player.crossfadeSeconds = fadeChip.modelData
+                                onClicked: Player.crossfadeSeconds = fadeChip.modelData
                             }
                         }
                     }
                 }
                 SettingsRow {
-                    enabled: player.crossfadeSeconds > 0
+                    enabled: Player.crossfadeSeconds > 0
                     text: qsTr("Keep albums gapless")
                     hint: qsTr("No fade between songs that follow each other on the same album (live albums, concept albums)")
                     ToggleSwitch {
                         objectName: "setting_crossfadeKeepAlbums"
-                        checked: player.crossfadeKeepAlbums
-                        onToggled: player.crossfadeKeepAlbums = checked
+                        checked: Player.crossfadeKeepAlbums
+                        onToggled: Player.crossfadeKeepAlbums = checked
                     }
                 }
                 SettingsRow {
                     text: qsTr("Measure loudness")
-                    hint: gainScanner.status === "running" ? qsTr("Measuring… %1 / %2").arg(gainScanner.done).arg(gainScanner.total)
-                          : gainScanner.message.length > 0 ? gainScanner.message
-                          : !gainScanner.available ? gainScanner.hint
+                    hint: GainScanner.status === "running" ? qsTr("Measuring… %1 / %2").arg(GainScanner.done).arg(GainScanner.total)
+                          : GainScanner.message.length > 0 ? GainScanner.message
+                          : !GainScanner.available ? GainScanner.hint
                           : qsTr("Writes ReplayGain tags into songs that have none, so volume levelling works. The songs' files are changed (tags only)")
                     PillButton {
                         objectName: "gainMissing"
                         text: qsTr("Songs without tags")
                         filled: false
-                        enabled: gainScanner.available && gainScanner.status !== "running" && library.tracks.totalCount > 0
-                        onClicked: gainScanner.startAll(true)
+                        enabled: GainScanner.available && GainScanner.status !== "running" && Library.tracks.totalCount > 0
+                        onClicked: GainScanner.startAll(true)
                     }
                     PillButton {
                         objectName: "gainStop"
-                        visible: gainScanner.status === "running"
+                        visible: GainScanner.status === "running"
                         text: qsTr("Stop")
                         filled: false
-                        onClicked: gainScanner.cancel()
+                        onClicked: GainScanner.cancel()
                     }
                 }
                 SettingsRow {
@@ -327,8 +328,8 @@ Item {
                     hint: qsTr("Songs without lyrics of their own are looked up on LRCLIB")
                     ToggleSwitch {
                         objectName: "setting_onlineLyrics"
-                        checked: lyrics.onlineEnabled
-                        onToggled: lyrics.onlineEnabled = checked
+                        checked: Lyrics.onlineEnabled
+                        onToggled: Lyrics.onlineEnabled = checked
                     }
                 }
                 SettingsRow {
@@ -336,8 +337,8 @@ Item {
                     hint: qsTr("Japanese, Chinese, Korean and Cyrillic lyrics get their romanization under each line")
                     ToggleSwitch {
                         objectName: "setting_romanize"
-                        checked: lyrics.romanize
-                        onToggled: lyrics.romanize = checked
+                        checked: Lyrics.romanize
+                        onToggled: Lyrics.romanize = checked
                     }
                 }
             }
@@ -352,8 +353,8 @@ Item {
                     hint: qsTr("Ten bands and a preamp, with presets of your own. The same as the button beside the volume.")
                     ToggleSwitch {
                         objectName: "setting_equalizer"
-                        checked: equalizer.enabled
-                        onToggled: equalizer.enabled = checked
+                        checked: Equalizer.enabled
+                        onToggled: Equalizer.enabled = checked
                     }
                     PillButton {
                         objectName: "settingsEqualizer"
@@ -368,7 +369,7 @@ Item {
             // ---- mini player -------------------------------------------------------
             SettingsSection {
                 Layout.fillWidth: true
-                visible: !platform.isMobile
+                visible: !Platform.isMobile
                 title: qsTr("Mini player")
 
                 SettingsRow {
@@ -376,8 +377,8 @@ Item {
                     hint: qsTr("The small player stays on top. Some Wayland compositors ignore this: with Hyprland, add a window rule for the title \"Kaiku Mini\" instead.")
                     ToggleSwitch {
                         objectName: "setting_miniOnTop"
-                        checked: appSettings.miniOnTop
-                        onToggled: appSettings.miniOnTop = checked
+                        checked: AppSettings.miniOnTop
+                        onToggled: AppSettings.miniOnTop = checked
                     }
                 }
             }
@@ -392,8 +393,8 @@ Item {
                     hint: qsTr("The accent colours (buttons, highlights, the playing song) take their tone from the cover of the song that plays. The dark Tokyo Night surfaces stay. Covers without colour keep the standard blue and purple.")
                     ToggleSwitch {
                         objectName: "setting_coverTheme"
-                        checked: appSettings.coverTheme
-                        onToggled: appSettings.coverTheme = checked
+                        checked: AppSettings.coverTheme
+                        onToggled: AppSettings.coverTheme = checked
                     }
                 }
             }
@@ -408,8 +409,8 @@ Item {
                     hint: qsTr("The full-screen player shows how loud the song is over its length, instead of a plain line")
                     ToggleSwitch {
                         objectName: "setting_waveform"
-                        checked: appSettings.waveformSeek
-                        onToggled: appSettings.waveformSeek = checked
+                        checked: AppSettings.waveformSeek
+                        onToggled: AppSettings.waveformSeek = checked
                     }
                 }
                 SettingsRow {
@@ -457,22 +458,22 @@ Item {
                     hint: qsTr("When you open an artist. The name goes to MusicBrainz, which leads to a photo on Wikimedia Commons. Without a picture there is an album cover, as always")
                     ToggleSwitch {
                         objectName: "setting_artistPictures"
-                        checked: artistPictures.online
-                        onToggled: artistPictures.online = checked
+                        checked: ArtistPictures.online
+                        onToggled: ArtistPictures.online = checked
                     }
                 }
                 SettingsRow {
-                    visible: artistPictures.online
+                    visible: ArtistPictures.online
                     text: qsTr("fanart.tv key")
-                    hint: artistPictures.keyProblem.length > 0 ? artistPictures.keyProblem
+                    hint: ArtistPictures.keyProblem.length > 0 ? ArtistPictures.keyProblem
                           : qsTr("Optional: finds more artists. Make an account on fanart.tv and ask for a project key at fanart.tv/get-an-api-key (a personal key does not work by itself)")
                     TextField {
                         id: fanartKey
                         objectName: "setting_fanartKey"
                         Layout.preferredWidth: 240
-                        Layout.fillWidth: platform.isMobile
+                        Layout.fillWidth: Platform.isMobile
                         implicitHeight: 40
-                        text: artistPictures.fanartKey
+                        text: ArtistPictures.fanartKey
                         placeholderText: qsTr("Project key")
                         color: Theme.text
                         placeholderTextColor: Theme.textMuted
@@ -480,7 +481,7 @@ Item {
                         leftPadding: 14
                         selectByMouse: true
                         inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-                        onEditingFinished: artistPictures.fanartKey = text
+                        onEditingFinished: ArtistPictures.fanartKey = text
                         background: Rectangle {
                             radius: 20
                             color: Theme.cardHigh
@@ -490,16 +491,16 @@ Item {
                     }
                 }
                 SettingsRow {
-                    visible: artistPictures.online
+                    visible: ArtistPictures.online
                     text: qsTr("All artists")
-                    hint: artistPictures.running ? qsTr("%1 of %2 looked up, %3 found: %4").arg(artistPictures.done).arg(artistPictures.total).arg(artistPictures.found).arg(artistPictures.current)
-                          : artistPictures.message.length > 0 ? artistPictures.message
+                    hint: ArtistPictures.running ? qsTr("%1 of %2 looked up, %3 found: %4").arg(ArtistPictures.done).arg(ArtistPictures.total).arg(ArtistPictures.found).arg(ArtistPictures.current)
+                          : ArtistPictures.message.length > 0 ? ArtistPictures.message
                           : qsTr("Looks up everyone without a picture, a few seconds each. You can go on using Kaiku meanwhile")
                     PillButton {
                         objectName: "artistsFetchAll"
                         filled: false
-                        text: artistPictures.running ? qsTr("Stop") : qsTr("Find pictures")
-                        onClicked: artistPictures.running ? artistPictures.stop() : artistPictures.fetchAll()
+                        text: ArtistPictures.running ? qsTr("Stop") : qsTr("Find pictures")
+                        onClicked: ArtistPictures.running ? ArtistPictures.stop() : ArtistPictures.fetchAll()
                     }
                 }
                 SettingsRow {
@@ -518,17 +519,17 @@ Item {
             // ---- discord -----------------------------------------------------------
             SettingsSection {
                 Layout.fillWidth: true
-                visible: !platform.isMobile
+                visible: !Platform.isMobile
                 title: qsTr("Discord")
 
                 SettingsRow {
                     text: qsTr("Show what I'm listening to")
-                    hint: appSettings.discordPresence && appSettings.discordStatus.length > 0 ? appSettings.discordStatus
+                    hint: AppSettings.discordPresence && AppSettings.discordStatus.length > 0 ? AppSettings.discordStatus
                           : qsTr("“Listening to Kaiku” with the song, the artist and a progress bar on your Discord profile. Shows on every Discord client that is running (the official one, Vesktop, Legcord)")
                     ToggleSwitch {
                         objectName: "setting_discordPresence"
-                        checked: appSettings.discordPresence
-                        onToggled: appSettings.discordPresence = checked
+                        checked: AppSettings.discordPresence
+                        onToggled: AppSettings.discordPresence = checked
                     }
                 }
                 SettingsRow {
@@ -539,7 +540,7 @@ Item {
                         objectName: "setting_discordClientId"
                         Layout.preferredWidth: 240
                         implicitHeight: 40
-                        text: appSettings.discordClientId
+                        text: AppSettings.discordClientId
                         placeholderText: qsTr("Kaiku's own")
                         placeholderTextColor: Theme.textMuted
                         color: Theme.text
@@ -553,17 +554,17 @@ Item {
                             border.width: 2
                             border.color: discordBox.activeFocus ? Theme.primary : "transparent"
                         }
-                        onEditingFinished: appSettings.discordClientId = text
+                        onEditingFinished: AppSettings.discordClientId = text
                     }
                 }
                 SettingsRow {
-                    enabled: appSettings.discordPresence
+                    enabled: AppSettings.discordPresence
                     text: qsTr("Show the album cover")
                     hint: qsTr("For songs tagged with their MusicBrainz release, Discord fetches the cover from the Cover Art Archive. Other songs show the Kaiku picture")
                     ToggleSwitch {
                         objectName: "setting_discordCover"
-                        checked: appSettings.discordCover
-                        onToggled: appSettings.discordCover = checked
+                        checked: AppSettings.discordCover
+                        onToggled: AppSettings.discordCover = checked
                     }
                 }
             }
@@ -571,28 +572,28 @@ Item {
             // ---- window ------------------------------------------------------------
             SettingsSection {
                 Layout.fillWidth: true
-                visible: !platform.isMobile // the tray, window closing and the mouse wheel are desktop things
+                visible: !Platform.isMobile // the tray, window closing and the mouse wheel are desktop things
                 title: qsTr("Window")
 
                 SettingsRow {
-                    enabled: appSettings.trayAvailable
+                    enabled: AppSettings.trayAvailable
                     text: qsTr("Close to the system tray")
-                    hint: appSettings.trayAvailable ? qsTr("The close button hides Kaiku and the music keeps playing. Quit from the tray icon's menu.")
+                    hint: AppSettings.trayAvailable ? qsTr("The close button hides Kaiku and the music keeps playing. Quit from the tray icon's menu.")
                                                     : qsTr("No system tray was found on this desktop, so closing the window quits.")
                     ToggleSwitch {
                         objectName: "setting_closeToTray"
-                        checked: appSettings.closeToTray
-                        onToggled: appSettings.closeToTray = checked
+                        checked: AppSettings.closeToTray
+                        onToggled: AppSettings.closeToTray = checked
                     }
                 }
                 SettingsRow {
-                    enabled: appSettings.trayAvailable
+                    enabled: AppSettings.trayAvailable
                     text: qsTr("Start in the tray")
                     hint: qsTr("Open without showing the window; click the tray icon to show it")
                     ToggleSwitch {
                         objectName: "setting_startMinimized"
-                        checked: appSettings.startMinimized
-                        onToggled: appSettings.startMinimized = checked
+                        checked: AppSettings.startMinimized
+                        onToggled: AppSettings.startMinimized = checked
                     }
                 }
                 SettingsRow {
@@ -600,18 +601,18 @@ Item {
                     hint: qsTr("A desktop notification with the cover, title and artist when a song starts")
                     ToggleSwitch {
                         objectName: "setting_nowPlayingNotice"
-                        checked: appSettings.nowPlayingNotice
-                        onToggled: appSettings.nowPlayingNotice = checked
+                        checked: AppSettings.nowPlayingNotice
+                        onToggled: AppSettings.nowPlayingNotice = checked
                     }
                 }
                 SettingsRow {
-                    enabled: appSettings.nowPlayingNotice
+                    enabled: AppSettings.nowPlayingNotice
                     text: qsTr("Only when Kaiku is not in front")
                     hint: qsTr("No notification while the window is the one you are looking at")
                     ToggleSwitch {
                         objectName: "setting_nowPlayingNoticeBackgroundOnly"
-                        checked: appSettings.nowPlayingNoticeBackgroundOnly
-                        onToggled: appSettings.nowPlayingNoticeBackgroundOnly = checked
+                        checked: AppSettings.nowPlayingNoticeBackgroundOnly
+                        onToggled: AppSettings.nowPlayingNoticeBackgroundOnly = checked
                     }
                 }
                 SettingsRow {
@@ -619,8 +620,8 @@ Item {
                     hint: qsTr("The mouse wheel glides to its place instead of jumping")
                     ToggleSwitch {
                         objectName: "setting_smoothScrolling"
-                        checked: appSettings.smoothScrolling
-                        onToggled: appSettings.smoothScrolling = checked
+                        checked: AppSettings.smoothScrolling
+                        onToggled: AppSettings.smoothScrolling = checked
                     }
                 }
             }
@@ -632,14 +633,14 @@ Item {
 
                 SettingsRow {
                     text: qsTr("Check for new versions")
-                    hint: updates.enabled ? qsTr("Asks GitHub every time Kaiku starts, and once a day while it stays open. Nothing is downloaded or installed by itself")
+                    hint: Updates.enabled ? qsTr("Asks GitHub every time Kaiku starts, and once a day while it stays open. Nothing is downloaded or installed by itself")
                                           : qsTr("Only when you press “Check now”")
                     Repeater {
                         model: [{on: true, label: qsTr("Automatic")}, {on: false, label: qsTr("Manual")}]
                         delegate: Rectangle {
                             id: updatesChip
                             required property var modelData
-                            readonly property bool selected: updates.enabled === modelData.on
+                            readonly property bool selected: Updates.enabled === modelData.on
                             objectName: modelData.on ? "updatesAutomatic" : "updatesManual"
                             implicitWidth: updatesLabel.implicitWidth + 28
                             implicitHeight: 36
@@ -656,26 +657,26 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: updates.enabled = updatesChip.modelData.on
+                                onClicked: Updates.enabled = updatesChip.modelData.on
                             }
                         }
                     }
                 }
                 SettingsRow {
-                    text: qsTr("Kaiku %1").arg(updates.current)
-                    hint: updates.checking ? qsTr("Checking…") : updates.page.toString().length > 0 ? (updates.message + " " + updates.hint).trim() : updates.message
+                    text: qsTr("Kaiku %1").arg(Updates.current)
+                    hint: Updates.checking ? qsTr("Checking…") : Updates.page.toString().length > 0 ? (Updates.message + " " + Updates.hint).trim() : Updates.message
                     PillButton {
                         objectName: "updatesShow"
-                        visible: updates.page.toString().length > 0
+                        visible: Updates.page.toString().length > 0
                         text: qsTr("Show")
-                        onClicked: Qt.openUrlExternally(updates.page)
+                        onClicked: Qt.openUrlExternally(Updates.page)
                     }
                     PillButton {
                         objectName: "updatesCheck"
                         filled: false
-                        enabled: !updates.checking
+                        enabled: !Updates.checking
                         text: qsTr("Check now")
-                        onClicked: updates.checkNow()
+                        onClicked: Updates.checkNow()
                     }
                 }
             }

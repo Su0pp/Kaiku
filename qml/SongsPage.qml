@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The Library page: every song as a list, or the folders on disk. Both can be
 // sorted. A search always shows the flat list, whatever view is chosen.
@@ -8,11 +9,11 @@ Item {
     id: root
 
     property var app
-    readonly property var tracks: library.tracks
+    readonly property var tracks: Library.tracks
     readonly property alias list: list          // the flat list
     readonly property alias folderList: folderList
     readonly property bool hasMusic: root.tracks.totalCount > 0
-    readonly property bool showFolders: library.libraryView === "folders" && root.tracks.filter.length === 0
+    readonly property bool showFolders: Library.libraryView === "folders" && root.tracks.filter.length === 0
     // on the desktop the folders are a tree on the left with the songs of the chosen folder (and the folders
     // inside it) on the right; a phone drills down folder by folder
     readonly property bool treeMode: showFolders && !(app && app.compact)
@@ -20,19 +21,19 @@ Item {
     // --- folder view state ------------------------------------------------------
     // "" = the top: the library folders (or straight into it when there is only one)
     property string folderPath: ""
-    readonly property string shownFolder: folderPath === "" && library.folders.length === 1 ? library.folders[0] : folderPath
+    readonly property string shownFolder: folderPath === "" && Library.folders.length === 1 ? Library.folders[0] : folderPath
     property var subfolders: []
-    readonly property var crumbs: (library.folders.length > 1 ? [{name: qsTr("Library"), path: ""}] : [])
-                                  .concat(library.folderCrumbs(shownFolder))
+    readonly property var crumbs: (Library.folders.length > 1 ? [{name: qsTr("Library"), path: ""}] : [])
+                                  .concat(Library.folderCrumbs(shownFolder))
     function openFolder(path) { folderPath = path }
     function refreshFolders() {
         if (!showFolders) return // (it goes through the whole library: only for the view that needs it)
-        if (treeMode && shownFolder === "" && library.folders.length > 1) {
-            openFolder(library.folderEntries("")[0].path) // the tree always has a folder chosen
+        if (treeMode && shownFolder === "" && Library.folders.length > 1) {
+            openFolder(Library.folderEntries("")[0].path) // the tree always has a folder chosen
             return
         }
-        library.openFolder(shownFolder, treeMode)
-        subfolders = library.folderEntries(shownFolder)
+        Library.openFolder(shownFolder, treeMode)
+        subfolders = Library.folderEntries(shownFolder)
     }
     onShownFolderChanged: refreshFolders()
     onShowFoldersChanged: refreshFolders()
@@ -43,12 +44,12 @@ Item {
     }
     Component.onCompleted: refreshFolders()
     Connections {
-        target: library
+        target: Library
         function onScanFinished() { root.refreshFolders() }
         function onFoldersChanged() { root.refreshFolders() }
     }
     Connections {
-        target: library.tracks
+        target: Library.tracks
         function onCountChanged() { root.refreshFolders() }
     }
 
@@ -93,7 +94,7 @@ Item {
                         delegate: Rectangle {
                             id: seg
                             required property var modelData
-                            readonly property bool selected: library.libraryView === modelData.id
+                            readonly property bool selected: Library.libraryView === modelData.id
                             objectName: "view_" + modelData.id
                             width: segRow.implicitWidth + 28
                             height: 32
@@ -122,7 +123,7 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: library.libraryView = seg.modelData.id
+                                onClicked: Library.libraryView = seg.modelData.id
                             }
                         }
                     }
@@ -164,15 +165,15 @@ Item {
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
                         objectName: "sortLabel"
-                        text: qsTr("Sort: %1").arg(root.sortNames[library.sortKey])
+                        text: qsTr("Sort: %1").arg(root.sortNames[Library.sortKey])
                         color: Theme.text
                         font.pixelSize: 13
                         font.weight: Font.Medium
                     }
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: library.sortKey !== "default"
-                        name: library.sortDescending ? "arrowDown" : "arrowUp"
+                        visible: Library.sortKey !== "default"
+                        name: Library.sortDescending ? "arrowDown" : "arrowUp"
                         size: 16
                         color: Theme.primary
                     }
@@ -260,7 +261,7 @@ Item {
                 model: root.tracks
                 visible: count > 0 && !root.showFolders
                 focus: true
-                onRowActivated: (row) => player.playModel(root.tracks, row)
+                onRowActivated: (row) => Player.playModel(root.tracks, row)
             }
             // the phone's A-Z strip (the letters follow the sort: title, artist or album)
             AlphaScroller {
@@ -268,10 +269,10 @@ Item {
                 objectName: "songsAlpha"
                 view: list
                 bottomSpace: root.app ? root.app.barSpace : 0
-                function refresh() { runs = root.hasMusic && !root.showFolders ? library.tracks.letterIndex() : [] }
+                function refresh() { runs = root.hasMusic && !root.showFolders ? Library.tracks.letterIndex() : [] }
                 Component.onCompleted: refresh()
                 Connections {
-                    target: library.tracks
+                    target: Library.tracks
                     function onModelReset() { alpha.refresh() }
                 }
                 Connections {
@@ -319,16 +320,16 @@ Item {
                         objectName: "treePlay"
                         icon: "play"
                         text: qsTr("Play all")
-                        enabled: library.folderTracks.count > 0
-                        onClicked: player.playModel(library.folderTracks, 0)
+                        enabled: Library.folderTracks.count > 0
+                        onClicked: Player.playModel(Library.folderTracks, 0)
                     }
                     PillButton {
                         objectName: "treeShuffle"
                         icon: "shuffle"
                         text: qsTr("Shuffle")
                         filled: false
-                        enabled: library.folderTracks.count > 0
-                        onClicked: player.shuffleModel(library.folderTracks)
+                        enabled: Library.folderTracks.count > 0
+                        onClicked: Player.shuffleModel(Library.folderTracks)
                     }
                     IconButton {
                         id: treeMore
@@ -336,8 +337,8 @@ Item {
                         implicitWidth: 44
                         implicitHeight: 44
                         icon: "more"
-                        enabled: library.folderTracks.count > 0
-                        onClicked: root.app.trackMenu.openFor({kind: "collection", model: library.folderTracks, title: treeHead.here.name},
+                        enabled: Library.folderTracks.count > 0
+                        onClicked: root.app.trackMenu.openFor({kind: "collection", model: Library.folderTracks, title: treeHead.here.name},
                                                               treeMore, width / 2, height)
                     }
                     ColumnLayout {
@@ -363,7 +364,7 @@ Item {
                     }
                     Label {
                         objectName: "treeCount"
-                        text: Theme.songs(library.folderTracks.count)
+                        text: Theme.songs(Library.folderTracks.count)
                         color: Theme.textMuted
                         font.pixelSize: 13
                     }
@@ -379,9 +380,9 @@ Item {
                 anchors.topMargin: root.treeMode ? treeHead.height + 8 : 0
                 app: root.app
                 kind: "songs"
-                model: library.folderTracks
+                model: Library.folderTracks
                 visible: root.showFolders && root.hasMusic
-                onRowActivated: (row) => player.playModel(library.folderTracks, row)
+                onRowActivated: (row) => Player.playModel(Library.folderTracks, row)
 
                 header: Column {
                     width: folderList.width
@@ -400,7 +401,7 @@ Item {
             }
             EmptyState {
                 anchors.centerIn: parent
-                visible: root.showFolders && root.hasMusic && (root.treeMode || root.subfolders.length === 0) && library.folderTracks.count === 0
+                visible: root.showFolders && root.hasMusic && (root.treeMode || root.subfolders.length === 0) && Library.folderTracks.count === 0
                 icon: "folder"
                 title: qsTr("This folder is empty")
                 subtitle: qsTr("There are no songs in it.")
@@ -408,7 +409,7 @@ Item {
 
             EmptyState {
                 anchors.centerIn: parent
-                visible: library.folders.length === 0 && !library.scanning
+                visible: Library.folders.length === 0 && !Library.scanning
                 icon: "folder"
                 title: qsTr("Add your music folder")
                 subtitle: qsTr("Kaiku indexes the folder and keeps the library in sync with what is on disk.")
@@ -417,10 +418,10 @@ Item {
             }
             EmptyState {
                 anchors.centerIn: parent
-                visible: library.folders.length > 0 && root.tracks.totalCount === 0
+                visible: Library.folders.length > 0 && root.tracks.totalCount === 0
                 icon: "note"
-                title: library.scanning ? qsTr("Scanning your library…") : qsTr("No music found")
-                subtitle: library.scanning ? "" : qsTr("There are no supported audio files in your folders yet.")
+                title: Library.scanning ? qsTr("Scanning your library…") : qsTr("No music found")
+                subtitle: Library.scanning ? "" : qsTr("There are no supported audio files in your folders yet.")
             }
             EmptyState {
                 anchors.centerIn: parent

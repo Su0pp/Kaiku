@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // One search box for everything (Ctrl+K): songs, albums, artists and playlists.
 // Up / Down choose, Enter opens (a song starts playing), Escape closes.
@@ -38,16 +39,16 @@ Popup {
     function openIt() {
         box.text = ""
         refresh()
-        lyricsIndex.refresh() // reads new and changed lyrics in the background
+        LyricsIndex.refresh() // reads new and changed lyrics in the background
         open()
         box.forceActiveFocus()
     }
 
     // lyrics that were just read may have what was typed
     Connections {
-        target: lyricsIndex
+        target: LyricsIndex
         function onChanged() {
-            if (root.opened && !lyricsIndex.building && box.text.trim().length > 0)
+            if (root.opened && !LyricsIndex.building && box.text.trim().length > 0)
                 root.refresh(true)
         }
     }
@@ -56,7 +57,7 @@ Popup {
     function refresh(keep) {
         const chosen = keep && entries[cur] ? JSON.stringify(entries[cur]) : ""
         const q = box.text.trim()
-        results = q.length > 0 ? library.globalSearch(q, 5) : ({count: 0})
+        results = q.length > 0 ? Library.globalSearch(q, 5) : ({count: 0})
         const out = []
         const add = (kind, title, list) => {
             if (!list || list.length === 0)
@@ -69,7 +70,7 @@ Popup {
         add("album", qsTr("Albums"), results.albums)
         add("artist", qsTr("Artists"), results.artists)
         add("playlist", qsTr("Playlists"), results.playlists)
-        add("lyric", qsTr("Lyrics"), q.length > 0 ? lyricsIndex.search(q, 5) : [])
+        add("lyric", qsTr("Lyrics"), q.length > 0 ? LyricsIndex.search(q, 5) : [])
         entries = out
         cur = chosen.length > 0 ? out.findIndex(e => JSON.stringify(e) === chosen) : -1
         if (cur < 0)
@@ -103,7 +104,7 @@ Popup {
             return
         close()
         if (e.kind === "song" || e.kind === "lyric")
-            player.playIds([e.id], 0)
+            Player.playIds([e.id], 0)
         else if (e.kind === "album")
             app.showAlbum(e.key)
         else if (e.kind === "artist")
@@ -279,11 +280,11 @@ Popup {
         Label {
             objectName: "gsReading"
             Layout.fillWidth: true
-            visible: lyricsIndex.building && box.text.trim().length > 0 && lyricsIndex.progress > 0 && lyricsIndex.progress < 100
+            visible: LyricsIndex.building && box.text.trim().length > 0 && LyricsIndex.progress > 0 && LyricsIndex.progress < 100
             horizontalAlignment: Text.AlignHCenter
             color: Theme.textMuted
             font.pixelSize: 12
-            text: qsTr("Reading your lyrics to search them… %1%").arg(lyricsIndex.progress)
+            text: qsTr("Reading your lyrics to search them… %1%").arg(LyricsIndex.progress)
         }
     }
 }

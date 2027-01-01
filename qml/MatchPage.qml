@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The whole library on MusicBrainz, album by album (bulkMatcher = BulkMatcher). Tapping an album opens the usual
 // comparison (MatchPopup) with the release that was found.
@@ -9,20 +10,20 @@ Item {
 
     property var app
     readonly property bool phone: !!app && app.compact
-    readonly property bool started: bulkMatcher.done > 0 || bulkMatcher.running
+    readonly property bool started: BulkMatcher.done > 0 || BulkMatcher.running
 
-    onVisibleChanged: if (visible && !bulkMatcher.running) bulkMatcher.refresh()
-    Component.onCompleted: if (visible) bulkMatcher.refresh()
+    onVisibleChanged: if (visible && !BulkMatcher.running) BulkMatcher.refresh()
+    Component.onCompleted: if (visible) BulkMatcher.refresh()
 
     function search() {
         if (started) { // was asked before
-            bulkMatcher.start()
+            BulkMatcher.start()
             return
         }
-        const min = Math.max(1, Math.round(bulkMatcher.total * 2.4 / 60))
-        app.dialog.confirm(qsTr("Look up %1 albums on MusicBrainz?").arg(bulkMatcher.total),
+        const min = Math.max(1, Math.round(BulkMatcher.total * 2.4 / 60))
+        app.dialog.confirm(qsTr("Look up %1 albums on MusicBrainz?").arg(BulkMatcher.total),
                            qsTr("The artist, album and song titles of your unmatched songs are sent to musicbrainz.org, one album at a time. It allows one question a second, so this takes about %1 minutes; you can go on using Kaiku, and stop and continue whenever you like. Nothing is written into your files until you press “Write tags”.").arg(min),
-                           qsTr("Start"), false, () => bulkMatcher.start())
+                           qsTr("Start"), false, () => BulkMatcher.start())
     }
 
     ColumnLayout {
@@ -37,21 +38,21 @@ Item {
             wrapMode: Text.WordWrap
             color: Theme.textDim
             font.pixelSize: 14
-            text: bulkMatcher.total === 0 ? qsTr("Every song remembers its MusicBrainz release.")
-                  : bulkMatcher.writing ? qsTr("Writing tags…")
-                  : bulkMatcher.running ? qsTr("%1 of %2 albums, about %3 min left").arg(bulkMatcher.done).arg(bulkMatcher.total).arg(bulkMatcher.minutesLeft)
-                  : bulkMatcher.message.length > 0 ? bulkMatcher.message
-                  : root.started ? qsTr("%1 of %2 albums have an answer.").arg(bulkMatcher.done).arg(bulkMatcher.total)
-                  : qsTr("%1 albums and single songs are not matched yet. Clear matches get a tick by themselves, doubtful ones are for you to look at.").arg(bulkMatcher.total)
+            text: BulkMatcher.total === 0 ? qsTr("Every song remembers its MusicBrainz release.")
+                  : BulkMatcher.writing ? qsTr("Writing tags…")
+                  : BulkMatcher.running ? qsTr("%1 of %2 albums, about %3 min left").arg(BulkMatcher.done).arg(BulkMatcher.total).arg(BulkMatcher.minutesLeft)
+                  : BulkMatcher.message.length > 0 ? BulkMatcher.message
+                  : root.started ? qsTr("%1 of %2 albums have an answer.").arg(BulkMatcher.done).arg(BulkMatcher.total)
+                  : qsTr("%1 albums and single songs are not matched yet. Clear matches get a tick by themselves, doubtful ones are for you to look at.").arg(BulkMatcher.total)
         }
         Rectangle { // how far the search is
             Layout.fillWidth: true
-            visible: root.started && bulkMatcher.total > 0 && bulkMatcher.done < bulkMatcher.total
+            visible: root.started && BulkMatcher.total > 0 && BulkMatcher.done < BulkMatcher.total
             implicitHeight: 6
             radius: 3
             color: Theme.cardHigh
             Rectangle {
-                width: parent.width * (bulkMatcher.total > 0 ? bulkMatcher.done / bulkMatcher.total : 0)
+                width: parent.width * (BulkMatcher.total > 0 ? BulkMatcher.done / BulkMatcher.total : 0)
                 height: parent.height
                 radius: 3
                 color: Theme.primary
@@ -63,8 +64,8 @@ Item {
             PillButton {
                 objectName: "matchStart"
                 implicitHeight: 40
-                visible: !bulkMatcher.running && bulkMatcher.done < bulkMatcher.total
-                enabled: !bulkMatcher.writing
+                visible: !BulkMatcher.running && BulkMatcher.done < BulkMatcher.total
+                enabled: !BulkMatcher.writing
                 icon: "search"
                 text: root.started ? qsTr("Continue") : qsTr("Start")
                 onClicked: root.search()
@@ -72,33 +73,33 @@ Item {
             PillButton {
                 objectName: "matchStop"
                 implicitHeight: 40
-                visible: bulkMatcher.running
+                visible: BulkMatcher.running
                 filled: false
                 text: qsTr("Stop")
-                onClicked: bulkMatcher.stop()
+                onClicked: BulkMatcher.stop()
             }
             PillButton {
                 objectName: "matchAgain"
                 implicitHeight: 40
-                visible: !bulkMatcher.running && bulkMatcher.filter === "none" && bulkMatcher.none > 0
+                visible: !BulkMatcher.running && BulkMatcher.filter === "none" && BulkMatcher.none > 0
                 filled: false
                 icon: "refresh"
                 text: qsTr("Look for these again")
-                onClicked: bulkMatcher.searchAgain()
+                onClicked: BulkMatcher.searchAgain()
             }
             PillButton {
                 objectName: "matchUndo"
                 implicitHeight: 40
-                visible: bulkMatcher.canUndo
+                visible: BulkMatcher.canUndo
                 filled: false
                 text: qsTr("Undo last write")
                 onClicked: root.app.dialog.confirm(qsTr("Put the old tags back?"), qsTr("The songs of the last “Write tags” get the tags they had before."),
-                                                   qsTr("Undo"), false, () => bulkMatcher.undo())
+                                                   qsTr("Undo"), false, () => BulkMatcher.undo())
             }
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: root.started && bulkMatcher.total > 0
+            visible: root.started && BulkMatcher.total > 0
             spacing: 12
             Label {
                 Layout.fillWidth: true
@@ -110,23 +111,23 @@ Item {
             }
             ToggleSwitch {
                 objectName: "matchReplace"
-                checked: bulkMatcher.replaceNames
-                onToggled: bulkMatcher.replaceNames = checked
+                checked: BulkMatcher.replaceNames
+                onToggled: BulkMatcher.replaceNames = checked
             }
         }
         // which ones
         Flow {
             Layout.fillWidth: true
-            visible: root.started && bulkMatcher.total > 0
+            visible: root.started && BulkMatcher.total > 0
             spacing: 6
             Repeater {
                 model: [{id: "all", label: qsTr("All")}, {id: "sure", label: qsTr("Clear")}, {id: "check", label: qsTr("To check")}, {id: "none", label: qsTr("Not found")}]
                 delegate: Rectangle {
                     id: seg
                     required property var modelData
-                    readonly property bool selected: bulkMatcher.filter === modelData.id
-                    readonly property int n: modelData.id === "all" ? bulkMatcher.total : modelData.id === "sure" ? bulkMatcher.sure
-                                             : modelData.id === "check" ? bulkMatcher.check : bulkMatcher.none
+                    readonly property bool selected: BulkMatcher.filter === modelData.id
+                    readonly property int n: modelData.id === "all" ? BulkMatcher.total : modelData.id === "sure" ? BulkMatcher.sure
+                                             : modelData.id === "check" ? BulkMatcher.check : BulkMatcher.none
                     objectName: "matchFilter_" + modelData.id
                     width: segLabel.implicitWidth + 26
                     height: 34
@@ -146,7 +147,7 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            bulkMatcher.filter = seg.modelData.id
+                            BulkMatcher.filter = seg.modelData.id
                             list.positionViewAtBeginning()
                         }
                     }
@@ -170,7 +171,7 @@ Item {
         spacing: 6
         boundsBehavior: Flickable.StopAtBounds
         bottomMargin: (root.app ? root.app.barSpace : 12) + (writeBar.visible ? writeBar.height + 12 : 0)
-        model: root.visible ? bulkMatcher.rows : null // no covers are loaded for a page nobody sees
+        model: root.visible ? BulkMatcher.rows : null // no covers are loaded for a page nobody sees
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         WheelScroll { view: list }
 
@@ -231,7 +232,7 @@ Item {
                         anchors.margins: -12
                         enabled: row.found
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: bulkMatcher.setTicked(row.key, !row.ticked)
+                        onClicked: BulkMatcher.setTicked(row.key, !row.ticked)
                     }
                 }
                 CoverImage {
@@ -296,7 +297,7 @@ Item {
     }
     Label {
         anchors.centerIn: list
-        visible: list.visible && list.count === 0 && bulkMatcher.total > 0
+        visible: list.visible && list.count === 0 && BulkMatcher.total > 0
         text: qsTr("Nothing here.")
         color: Theme.textMuted
         font.pixelSize: 15
@@ -305,7 +306,7 @@ Item {
     // what is ticked, and the button that writes it
     Rectangle {
         id: writeBar
-        visible: root.started && (bulkMatcher.ticked > 0 || bulkMatcher.writing)
+        visible: root.started && (BulkMatcher.ticked > 0 || BulkMatcher.writing)
         anchors {
             left: list.left
             right: list.right
@@ -327,20 +328,20 @@ Item {
             Label {
                 objectName: "matchTicked"
                 Layout.fillWidth: true
-                text: (bulkMatcher.ticked === 1 ? qsTr("1 album") : qsTr("%1 albums").arg(bulkMatcher.ticked)) + " · " + Theme.songs(bulkMatcher.tickedSongs)
+                text: (BulkMatcher.ticked === 1 ? qsTr("1 album") : qsTr("%1 albums").arg(BulkMatcher.ticked)) + " · " + Theme.songs(BulkMatcher.tickedSongs)
                 color: Theme.text
                 font.pixelSize: 14
                 elide: Text.ElideRight
             }
             PillButton {
                 objectName: "matchWrite"
-                enabled: !bulkMatcher.writing && bulkMatcher.ticked > 0
-                text: bulkMatcher.writing ? qsTr("Writing…") : qsTr("Write tags")
-                onClicked: root.app.dialog.confirm(qsTr("Write tags into %1 songs?").arg(bulkMatcher.tickedSongs),
-                                                   (bulkMatcher.replaceNames ? qsTr("Track numbers are corrected, missing tags filled in, and titles, album names and years replaced with the ones from MusicBrainz.")
+                enabled: !BulkMatcher.writing && BulkMatcher.ticked > 0
+                text: BulkMatcher.writing ? qsTr("Writing…") : qsTr("Write tags")
+                onClicked: root.app.dialog.confirm(qsTr("Write tags into %1 songs?").arg(BulkMatcher.tickedSongs),
+                                                   (BulkMatcher.replaceNames ? qsTr("Track numbers are corrected, missing tags filled in, and titles, album names and years replaced with the ones from MusicBrainz.")
                                                                              : qsTr("Track numbers are corrected and missing tags filled in. Names and years you have stay as they are."))
                                                    + " " + qsTr("“Undo last write” puts the old tags back."),
-                                                   qsTr("Write tags"), false, () => bulkMatcher.write())
+                                                   qsTr("Write tags"), false, () => BulkMatcher.write())
             }
         }
     }

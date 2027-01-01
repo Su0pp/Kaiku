@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Window
+import Kaiku.Native
 
 // A small window for the song that is playing: cover, name, the line being sung, a seek bar and the
 // transport. It stays above other windows (a compositor may ignore that), and is moved by dragging
@@ -18,9 +19,9 @@ Window {
     minimumHeight: 150
     maximumHeight: 220
     color: "transparent"
-    flags: Qt.Window | Qt.FramelessWindowHint | ((typeof appSettings === "undefined" || appSettings.miniOnTop) ? Qt.WindowStaysOnTopHint : 0)
+    flags: Qt.Window | Qt.FramelessWindowHint | ((AppSettings.miniOnTop) ? Qt.WindowStaysOnTopHint : 0)
 
-    readonly property string sung: lyrics.status === "ready" && lyrics.synced && lyrics.currentLine >= 0 ? lyrics.lineText(lyrics.currentLine) : ""
+    readonly property string sung: Lyrics.status === "ready" && Lyrics.synced && Lyrics.currentLine >= 0 ? Lyrics.lineText(Lyrics.currentLine) : ""
 
     // the window has no frame of its own, so the edges resize it
     Rectangle {
@@ -48,7 +49,7 @@ Window {
                 Layout.preferredWidth: 112
                 Layout.preferredHeight: 112
                 Layout.alignment: Qt.AlignVCenter
-                trackId: player.hasCurrent ? player.currentId : 0
+                trackId: Player.hasCurrent ? Player.currentId : 0
                 rounding: 0.14
                 pixels: 256
             }
@@ -64,7 +65,7 @@ Window {
                     Label {
                         objectName: "miniTitle"
                         Layout.fillWidth: true
-                        text: player.hasCurrent ? player.title : qsTr("Nothing playing")
+                        text: Player.hasCurrent ? Player.title : qsTr("Nothing playing")
                         color: Theme.text
                         font.pixelSize: 16
                         font.weight: Font.Medium
@@ -76,8 +77,8 @@ Window {
                         implicitHeight: 28
                         iconSize: 15
                         icon: "pin"
-                        active: appSettings.miniOnTop
-                        onClicked: appSettings.miniOnTop = !appSettings.miniOnTop
+                        active: AppSettings.miniOnTop
+                        onClicked: AppSettings.miniOnTop = !AppSettings.miniOnTop
                     }
                     IconButton {
                         objectName: "miniExpand"
@@ -91,7 +92,7 @@ Window {
                 Label {
                     objectName: "miniArtist"
                     Layout.fillWidth: true
-                    text: player.hasCurrent ? player.artist : ""
+                    text: Player.hasCurrent ? Player.artist : ""
                     color: Theme.textDim
                     font.pixelSize: 13
                     elide: Text.ElideRight
@@ -125,7 +126,7 @@ Window {
                         color: Theme.cardHigh
                         Rectangle {
                             objectName: "miniProgress"
-                            width: player.duration > 0 ? parent.width * Math.min(1, (seekArea.pressed ? seekArea.pos : player.position) / player.duration) : 0
+                            width: Player.duration > 0 ? parent.width * Math.min(1, (seekArea.pressed ? seekArea.pos : Player.position) / Player.duration) : 0
                             height: parent.height
                             radius: 2
                             color: Theme.primary
@@ -135,12 +136,12 @@ Window {
                         id: seekArea
                         objectName: "miniSeek"
                         anchors.fill: parent
-                        enabled: player.hasCurrent && player.duration > 0
+                        enabled: Player.hasCurrent && Player.duration > 0
                         property real pos: 0
-                        function at(x) { return Math.max(0, Math.min(1, x / width)) * player.duration }
+                        function at(x) { return Math.max(0, Math.min(1, x / width)) * Player.duration }
                         onPressed: (m) => pos = at(m.x)
                         onPositionChanged: (m) => pos = at(m.x)
-                        onReleased: player.seek(pos)
+                        onReleased: Player.seek(pos)
                     }
                 }
 
@@ -153,15 +154,15 @@ Window {
                         implicitHeight: 36
                         icon: "previous"
                         iconColor: Theme.text
-                        onClicked: player.previous()
+                        onClicked: Player.previous()
                     }
                     PlayButton {
                         objectName: "miniPlay"
                         implicitWidth: 44
                         implicitHeight: 44
-                        playing: player.playing
-                        enabled: player.hasCurrent
-                        onClicked: player.toggle()
+                        playing: Player.playing
+                        enabled: Player.hasCurrent
+                        onClicked: Player.toggle()
                     }
                     IconButton {
                         objectName: "miniNext"
@@ -169,13 +170,13 @@ Window {
                         implicitHeight: 36
                         icon: "next"
                         iconColor: Theme.text
-                        onClicked: player.next()
+                        onClicked: Player.next()
                     }
                     Item {
                         Layout.fillWidth: true
                     }
                     Label {
-                        text: Theme.fmt(player.position) + " / " + Theme.fmt(player.duration)
+                        text: Theme.fmt(Player.position) + " / " + Theme.fmt(Player.duration)
                         color: Theme.textMuted
                         font.pixelSize: 12
                     }
@@ -206,7 +207,7 @@ Window {
 
     AppShortcut {
         action: "playPause"
-        onActivated: player.toggle()
+        onActivated: Player.toggle()
     }
     Shortcut {
         sequence: "Escape"

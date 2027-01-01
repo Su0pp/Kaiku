@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import Kaiku.Native
 
 Item {
     id: root
@@ -9,7 +10,7 @@ Item {
     Rectangle {
         id: kinds
         objectName: "albumKinds"
-        visible: library.albums.totalCount > 0
+        visible: Library.albums.totalCount > 0
         x: 4
         width: kindRow.implicitWidth + 8
         height: 40
@@ -24,7 +25,7 @@ Item {
                 delegate: Rectangle {
                     id: seg
                     required property var modelData
-                    readonly property bool selected: library.albums.kind === modelData.id
+                    readonly property bool selected: Library.albums.kind === modelData.id
                     objectName: "albumKind_" + modelData.id
                     width: segLabel.implicitWidth + 32
                     height: 32
@@ -44,7 +45,7 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            library.albums.kind = seg.modelData.id
+                            Library.albums.kind = seg.modelData.id
                             albumGrid.positionViewAtBeginning()
                         }
                     }
@@ -60,7 +61,7 @@ Item {
         anchors.topMargin: kinds.visible ? kinds.height + 8 : 0
         anchors.rightMargin: alpha.active ? alpha.width - 4 : 0 // room for the A-Z strip
         app: root.app
-        model: library.albums
+        model: Library.albums
         visible: count > 0
         delegate: AlbumCard {
             side: GridView.view.cellWidth
@@ -77,23 +78,23 @@ Item {
         objectName: "albumsAlpha"
         view: albumGrid
         bottomSpace: root.app ? root.app.barSpace : 0
-        function refresh() { runs = library.albums.letterIndex() }
+        function refresh() { runs = Library.albums.letterIndex() }
         Component.onCompleted: refresh()
         Connections {
-            target: library.albums
+            target: Library.albums
             function onModelReset() { alpha.refresh() }
         }
     }
     EmptyState {
         anchors.centerIn: parent
-        visible: library.albums.count === 0
-        readonly property bool searching: library.albums.filter.length > 0
+        visible: Library.albums.count === 0
+        readonly property bool searching: Library.albums.filter.length > 0
         icon: searching ? "search" : "album"
         title: searching ? qsTr("No matches")
-               : library.albums.totalCount === 0 ? qsTr("No albums yet")
-               : library.albums.kind === "singles" ? qsTr("No singles") : qsTr("No albums")
-        subtitle: searching ? qsTr("Nothing here matches “%1”.").arg(library.albums.filter)
-                  : library.albums.totalCount === 0 ? qsTr("Albums appear once your music folder is scanned.")
-                  : library.albums.kind === "singles" ? qsTr("A release with one song is a single.") : qsTr("A release with two songs or more is an album.")
+               : Library.albums.totalCount === 0 ? qsTr("No albums yet")
+               : Library.albums.kind === "singles" ? qsTr("No singles") : qsTr("No albums")
+        subtitle: searching ? qsTr("Nothing here matches “%1”.").arg(Library.albums.filter)
+                  : Library.albums.totalCount === 0 ? qsTr("Albums appear once your music folder is scanned.")
+                  : Library.albums.kind === "singles" ? qsTr("A release with one song is a single.") : qsTr("A release with two songs or more is an album.")
     }
 }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // One setting: a name, a line of explanation, and the control on the right
 // (under the text on a phone, where there is no room beside it).
@@ -8,7 +9,7 @@ GridLayout {
     id: root
 
     // the control under the text: only where the window is narrow (a phone held upright)
-    readonly property bool narrow: platform.isMobile && Window.width < 600
+    readonly property bool narrow: Platform.isMobile && Window.width < 600
 
     property string text
     property string hint

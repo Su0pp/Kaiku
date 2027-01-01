@@ -1,7 +1,7 @@
 #include "SyncService.h"
 
 #include "Library.h"
-#include "SyncChannel.h"
+#include "SyncKeys.h"
 #include "SyncTransfer.h"
 #include "TrackModel.h"
 
@@ -15,7 +15,8 @@
 #include <QNetworkInterface>
 #include <QSaveFile>
 #include <QSysInfo>
-#include <QTcpSocket>
+#include <QSslPreSharedKeyAuthenticator>
+#include <QSslSocket>
 #include <QUuid>
 #include <QFutureWatcher>
 #include <QtConcurrent>
@@ -28,7 +29,7 @@
 
 namespace {
 
-constexpr int kVersion = 1;
+constexpr int kVersion = 2; // 2: TLS
 constexpr int kBeatMs = 60000;
 constexpr qint64 kOnlineMs = 150000;     // two missed answers and a bit
 constexpr int kSettleMs = 8000;          // after the last change here, before telling the others
@@ -126,6 +127,23 @@ QString summaryText(const QJsonObject &got, const QJsonObject &sent, int shared)
     return s;
 }
 
+// Hands out sockets that can switch to TLS.
+class SyncServer : public QTcpServer
+{
+public:
+    using QTcpServer::QTcpServer;
+
+protected:
+    void incomingConnection(qintptr descriptor) override
+    {
+        auto *socket = new QSslSocket(this);
+        if (socket->setSocketDescriptor(descriptor))
+            addPendingConnection(socket);
+        else
+            delete socket;
+    }
+};
+
 QByteArray json(const QJsonObject &o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
 
 } // namespace
@@ -136,22 +154,32 @@ class SyncSession : public QObject
 public:
     enum class End { Ok, Failed, Retry }; // Retry = nothing wrong, try again soon
 
-    SyncSession(SyncService *service, QTcpSocket *socket, bool outgoing)
+    SyncSession(SyncService *service, QSslSocket *socket, bool outgoing)
         : QObject(service), m_outgoing(outgoing), m_s(service), m_socket(socket)
     {
         socket->setParent(this);
         m_silence.setSingleShot(true);
         m_silence.setInterval(kSilenceMs);
         connect(&m_silence, &QTimer::timeout, this, [this] { fail(SyncService::tr("The other device does not answer")); });
-        connect(socket, &QTcpSocket::readyRead, this, [this] { read(); });
-        connect(socket, &QTcpSocket::connected, this, [this] { greet(); });
-        connect(socket, &QTcpSocket::bytesWritten, this, [this] {
+        connect(socket, &QSslSocket::readyRead, this, [this] { read(); });
+        connect(socket, &QSslSocket::connected, this, [this] { greet(); });
+        connect(socket, &QSslSocket::encryptedBytesWritten, this, [this] {
             if (!m_transfer || !sends())
                 return;
             m_silence.start(); // (the other side takes it, if only silently)
             m_transfer->more();
         });
-        connect(socket, &QTcpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError e) {
+        socket->setSslConfiguration(SyncKeys::tls());
+        connect(socket, &QSslSocket::preSharedKeyAuthenticationRequired, this, [this](QSslPreSharedKeyAuthenticator *a) {
+            a->setIdentity("kaiku"); // (who it is has been said in the greeting)
+            a->setPreSharedKey(m_key);
+        });
+        connect(socket, &QSslSocket::encrypted, this, [this] { secured(); });
+        connect(socket, &QSslSocket::errorOccurred, this, [this](QAbstractSocket::SocketError e) {
+            if (e == QAbstractSocket::SslHandshakeFailedError) {
+                QTimer::singleShot(0, this, [this] { wrongKey(); }); // (TLS still has to tell the other side)
+                return;
+            }
             read(); // what came before it closed
             fail(e == QAbstractSocket::ConnectionRefusedError || e == QAbstractSocket::HostNotFoundError || e == QAbstractSocket::NetworkError
                      ? SyncService::tr("The other device cannot be reached")
@@ -215,7 +243,7 @@ private:
                       {QStringLiteral("id"), m_s->m_id},
                       {QStringLiteral("name"), m_s->m_name},
                       {QStringLiteral("mobile"), m_s->m_mobile},
-                      {QStringLiteral("nonce"), QString::fromLatin1(SyncChannel::randomBytes(SyncChannel::kNonceSize).toBase64())}};
+                      {QStringLiteral("nonce"), QString::fromLatin1(SyncKeys::randomBytes(SyncKeys::kNonceSize).toBase64())}};
         const QByteArray mine = json(o);
         m_greetings += mine;
         write('H', mine);
@@ -233,7 +261,7 @@ private:
     void say(QJsonObject o, const char *what)
     {
         o.insert(QStringLiteral("t"), QLatin1String(what));
-        write('S', m_channel.seal(qCompress(json(o))));
+        write('S', qCompress(json(o)));
     }
 
     void read()
@@ -267,25 +295,13 @@ private:
             refused(QString::fromLatin1(payload));
         } else if (type == 'H' && !m_greeted) {
             greeting(payload);
-        } else if (type == 'F' && m_transfer) {
-            const QByteArray plain = m_channel.openData(payload);
-            if (plain.isEmpty())
+        } else if (type == 'F' && m_trusted && m_transfer) {
+            if (payload.isEmpty())
                 fail(SyncService::tr("The other device sent something unexpected"));
             else
-                m_transfer->data(plain);
-        } else if (type == 'S' && m_greeted) {
-            const QByteArray plain = m_channel.open(payload);
-            if (plain.isNull()) {
-                if (!m_outgoing && m_mode == QLatin1String("pair")) {
-                    wrongCode();
-                } else {
-                    refuse("key");
-                    fail(SyncService::tr("The other device could not prove that it is paired. Forget it and pair again"));
-                }
-                return;
-            }
-            m_trusted = true;
-            const QJsonObject o = QJsonDocument::fromJson(qUncompress(plain)).object();
+                m_transfer->data(payload);
+        } else if (type == 'S' && m_trusted) {
+            const QJsonObject o = QJsonDocument::fromJson(qUncompress(payload)).object();
             if (m_mode == QLatin1String("pair"))
                 pairing(o);
             else if (moves())
@@ -382,13 +398,36 @@ private:
         }
         m_greeted = true;
         if (m_mode == QLatin1String("pair")) {
-            key = SyncChannel::keyFromCode(m_outgoing ? m_codeTyped : m_s->m_code, m_greetings);
-            m_longTerm = SyncChannel::longTermKey(key);
+            key = SyncKeys::keyFromCode(m_outgoing ? m_codeTyped : m_s->m_code, m_greetings);
+            m_longTerm = SyncKeys::longTermKey(key);
         } else if (const SyncService::Peer *p = m_s->peer(id)) {
             key = p->key;
         }
-        m_channel = SyncChannel(key, m_greetings, m_outgoing);
+        if (key.size() != SyncKeys::kKeySize) { // (forgotten while it was calling)
+            fail(SyncService::tr("The other device could not prove that it is paired. Forget it and pair again"));
+            return;
+        }
+        m_key = SyncKeys::connectionKey(key, m_greetings);
         m_merging = m_s->mergesHere(id, mobile);
+        if (m_socket->bytesAvailable() > 0) { // the greeting is all that may come in the open
+            fail(SyncService::tr("The other device sent something unexpected"));
+            return;
+        }
+        if (m_outgoing)
+            m_socket->startClientEncryption();
+        else
+            m_socket->startServerEncryption();
+    }
+
+    // The handshake is done: the other side has the key, and from here on nobody else can read or change anything.
+    void secured()
+    {
+        if (!SyncKeys::proven(*m_socket)) {
+            fail(SyncService::tr("The other device sent something unexpected"));
+            return;
+        }
+        m_trusted = true;
+        m_silence.start();
         if (m_outgoing) {
             say({}, "hi");
             if (m_mode == QLatin1String("sync") && !m_merging)
@@ -396,14 +435,24 @@ private:
         }
     }
 
+    void wrongKey()
+    {
+        const bool pairing = m_mode == QLatin1String("pair");
+        if (m_outgoing)
+            refused(pairing ? QStringLiteral("code") : QStringLiteral("key"));
+        else if (pairing)
+            wrongCode();
+        else
+            fail(SyncService::tr("The other device could not prove that it is paired. Forget it and pair again"));
+    }
+
     // ---- pairing -----------------------------------------------------------
 
     void wrongCode()
     {
-        refuse("code");
         if (++m_s->m_codeTries >= kCodeTries) { // somebody is guessing: a new one
             m_s->m_codeTries = 0;
-            m_s->m_code = SyncChannel::newCode();
+            m_s->m_code = SyncKeys::newCode();
         }
         end(End::Retry, QString());
     }
@@ -455,8 +504,9 @@ private:
                 return;
             m_transfer = new SyncTransfer(m_s->m_library,
                                           {[this](const QJsonObject &x, const char *what) { say(x, what); },
-                                           [this](const QByteArray &bytes) { write('F', m_channel.sealData(bytes)); },
-                                           [this] { return m_socket->bytesToWrite(); }},
+                                           [this](const QByteArray &bytes) { write('F', bytes); },
+                                           // (not encrypted yet, and encrypted but not sent yet)
+                                           [this] { return m_socket->bytesToWrite() + m_socket->encryptedBytesToWrite(); }},
                                           sends(), this);
             connect(m_transfer, &SyncTransfer::progressed, this, [this] { m_s->transferMoved(false); });
             connect(m_transfer, &SyncTransfer::finished, this, [this](bool ok, const QString &message) {
@@ -690,11 +740,10 @@ private:
     }
 
     SyncService *m_s;
-    QTcpSocket *m_socket;
+    QSslSocket *m_socket;
     QTimer m_silence, m_ping;
-    QByteArray m_greetings, m_longTerm;
-    SyncChannel m_channel;
-    bool m_trusted = false; // something sealed with the right key has arrived
+    QByteArray m_greetings, m_longTerm, m_key;
+    bool m_trusted = false; // it has shown that it has the key
     bool m_merging = false;
     bool m_over = false;
     bool m_listing = false, m_listed = false, m_gotList = false; // comparing
@@ -781,7 +830,7 @@ void SyncService::load()
         p.lastMine = d.value(QStringLiteral("lastMine")).toString();
         p.lastTheirs = d.value(QStringLiteral("lastTheirs")).toString();
         p.summary = d.value(QStringLiteral("summary")).toString();
-        if (!p.id.isEmpty() && p.key.size() == SyncChannel::kKeySize)
+        if (!p.id.isEmpty() && p.key.size() == SyncKeys::kKeySize)
             m_peers.append(p);
     }
 }
@@ -850,7 +899,11 @@ void SyncService::setDeviceName(const QString &name)
 void SyncService::start()
 {
     m_problem.clear();
-    m_server = new QTcpServer(this);
+    if (!SyncKeys::usable()) {
+        m_problem = tr("Syncing needs OpenSSL with support for shared keys (PSK), which was not found on this system");
+        return;
+    }
+    m_server = new SyncServer(this);
     // the well-known port, so that it can be allowed in a firewall; any other if it is taken
     if (!m_server->listen(QHostAddress::AnyIPv4, m_port) && !m_server->listen(QHostAddress::AnyIPv4, 0))
         m_problem = tr("Other devices cannot connect to this one: %1").arg(m_server->errorString());
@@ -1080,7 +1133,7 @@ void SyncService::maybeSync(const QString &id)
 void SyncService::connectTo(const QString &id, const QString &mode, bool asked)
 {
     const Seen s = m_seen.value(id);
-    m_session = new SyncSession(this, new QTcpSocket, true);
+    m_session = new SyncSession(this, new QSslSocket, true);
     m_session->m_asked = asked;
     m_session->m_codeTyped = m_codeTyped;
     if ((mode == QLatin1String("send") || mode == QLatin1String("get")) && !m_jobs.isEmpty())
@@ -1093,7 +1146,7 @@ void SyncService::connectTo(const QString &id, const QString &mode, bool asked)
 void SyncService::accept()
 {
     while (QTcpSocket *socket = m_server->nextPendingConnection()) {
-        auto *s = new SyncSession(this, socket, false);
+        auto *s = new SyncSession(this, static_cast<QSslSocket *>(socket), false); // (SyncServer makes no others)
         Q_UNUSED(s) // it becomes the session, or is turned away, once it has said who it is
     }
 }
@@ -1195,14 +1248,14 @@ void SyncService::finished(SyncSession *s)
 
 QString SyncService::code() const
 {
-    return m_code.isEmpty() ? QString() : SyncChannel::shownCode(m_code);
+    return m_code.isEmpty() ? QString() : SyncKeys::shownCode(m_code);
 }
 
 void SyncService::showCode()
 {
     if (!m_enabled)
         return;
-    m_code = SyncChannel::newCode();
+    m_code = SyncKeys::newCode();
     m_codeTries = 0;
     m_codeTimer.start();
     look(true); // so that the others see this device
@@ -1220,7 +1273,7 @@ void SyncService::hideCode()
 
 void SyncService::pair(const QString &deviceId, const QString &code)
 {
-    const QString clean = SyncChannel::cleanCode(code);
+    const QString clean = SyncKeys::cleanCode(code);
     if (clean.isEmpty()) {
         emit pairingFailed(tr("A code has 12 letters and digits"));
         return;
@@ -1359,7 +1412,7 @@ QString SyncService::openRemote(const QString &deviceId, bool search)
     if (!no.isEmpty())
         return no;
     const Seen s = m_seen.value(deviceId);
-    m_remote = new SyncSession(this, new QTcpSocket, true);
+    m_remote = new SyncSession(this, new QSslSocket, true);
     m_remote->m_peerName = s.name;
     m_remote->call(deviceId, QStringLiteral("remote"), s.address, s.tcpPort);
     return {};

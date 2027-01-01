@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtQuick.Shapes
+import Kaiku.Native
 
 // Listening statistics: library totals, when you listen, which formats you have,
 // and the most played songs, albums and artists.
@@ -17,13 +18,13 @@ Item {
     readonly property bool hasPlays: (info.totalPlays || 0) > 0
 
     function refresh() {
-        info = library.stats()
-        songs = library.topSongs(10)
-        albums = library.topAlbums(10)
-        artists = library.topArtists(10)
+        info = Library.stats()
+        songs = Library.topSongs(10)
+        albums = Library.topAlbums(10)
+        artists = Library.topArtists(10)
     }
     Connections {
-        target: library
+        target: Library
         function onStatsChanged() { if (root.visible) root.refresh() }
     }
     onVisibleChanged: if (visible) refresh()
@@ -676,7 +677,7 @@ Item {
                     kind: "songs"
                     rows: root.songs
                     onViewAll: root.app.push("top", "songs")
-                    onRowClicked: (i) => player.playIds(library.topSongs().map(r => Number(r.key)), i)
+                    onRowClicked: (i) => Player.playIds(Library.topSongs().map(r => Number(r.key)), i)
                 }
                 TopCard {
                     objectName: "topCard_albums"

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import Kaiku.Native
 
 // A scrolling list of tracks from any TrackModel. Used by every page that
 // lists songs; `kind` tells the context menu which actions make sense.
@@ -20,7 +21,7 @@ ListView {
     property var selection: ({})
     readonly property int selectedCount: { const s = selection; return Object.keys(s).length }
     readonly property bool selecting: !!app && app.selectionList === list
-    readonly property bool selectable: platform.isMobile && kind !== "queue" && !!app
+    readonly property bool selectable: Platform.isMobile && kind !== "queue" && !!app
     function beginSelection(id) {
         if (!selectable) return
         if (app.selectionList && app.selectionList !== list)
@@ -81,11 +82,11 @@ ListView {
             return
         const mine = dnd.kind === kind && (kind === "queue" || dnd.playlistId === playlistId)
         if (kind === "queue") {
-            if (mine) player.moveInQueue(dnd.row, r > dnd.row ? r - 1 : r)
-            else player.insertIdsAt(dnd.ids, r)
+            if (mine) Player.moveInQueue(dnd.row, r > dnd.row ? r - 1 : r)
+            else Player.insertIdsAt(dnd.ids, r)
         } else {
-            if (mine) library.movePlaylistTrack(playlistId, dnd.row, r > dnd.row ? r - 1 : r)
-            else library.insertIntoPlaylist(playlistId, dnd.ids, r)
+            if (mine) Library.movePlaylistTrack(playlistId, dnd.row, r > dnd.row ? r - 1 : r)
+            else Library.insertIntoPlaylist(playlistId, dnd.ids, r)
         }
     }
     Component.onCompleted: if (app && app.dnd) app.dnd.register(list)
@@ -157,9 +158,9 @@ ListView {
         showAlbum: list.width > 720 && list.kind !== "album"
         numbered: list.numbered
         heading: !list.queueHeadings ? ""
-                 : index === player.queuePosition ? qsTr("Now playing")
-                 : index === player.queuePosition + 1 ? qsTr("Next up") : ""
-        dimmed: list.queueHeadings && index < player.queuePosition
+                 : index === Player.queuePosition ? qsTr("Now playing")
+                 : index === Player.queuePosition + 1 ? qsTr("Next up") : ""
+        dimmed: list.queueHeadings && index < Player.queuePosition
         selecting: list.selecting
         checked: list.selecting && !!list.selection[trackId]
         swipeEnabled: list.selectable && !list.app.sidebarOpen
@@ -167,7 +168,7 @@ ListView {
         onToggled: list.toggleSelected(trackId)
         onActivated: list.rowActivated(index)
         onArtistRequested: (name) => list.app.showArtist(name)
-        onAlbumRequested: list.app.showAlbum(library.albumKeyOf(trackId))
+        onAlbumRequested: list.app.showAlbum(Library.albumKeyOf(trackId))
         onDragBegan: list.app.dnd.begin({ids: [trackId], label: title, kind: list.kind, row: index, playlistId: list.playlistId})
         onDragMoved: (x, y) => list.app.dnd.move(x, y)
         onDragEnded: list.app.dnd.end()

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Songs that exist more than once: pick the copy to keep in each group, and the others go to the trash.
 //
@@ -49,7 +50,7 @@ Popup {
         open()
     }
     function reloadGroups() {
-        groups = library.duplicateGroups()
+        groups = Library.duplicateGroups()
         keeps = groups.map(g => Math.max(0, g.tracks.findIndex(t => t.keep)))
     }
     function choose(group, copy) {
@@ -64,7 +65,7 @@ Popup {
             const keep = tracks[keeps[gi]]
             plan.push({keep: keep.id, remove: tracks.filter((t, i) => i !== keeps[gi]).map(t => t.id)})
         }
-        const r = library.removeDuplicates(plan)
+        const r = Library.removeDuplicates(plan)
         if (r.error) {
             outcome = r.error
             return

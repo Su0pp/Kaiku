@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Ten-band equalizer with a preamp and presets (the ones that come with Kaiku and your own).
 // Moving anything switches it on; it applies to everything that plays.
@@ -13,13 +14,13 @@ Popup {
 
     readonly property var presetOptions: {
         const out = [{key: "", label: qsTr("Custom")}]
-        for (const p of equalizer.presets)
+        for (const p of Equalizer.presets)
             out.push({key: p.name, label: p.name})
         return out
     }
     readonly property bool ownPreset: {
-        for (const p of equalizer.presets)
-            if (p.name === equalizer.preset)
+        for (const p of Equalizer.presets)
+            if (p.name === Equalizer.preset)
                 return !p.builtin
         return false
     }
@@ -30,7 +31,7 @@ Popup {
         open()
     }
     function saveNamed() {
-        if (equalizer.savePreset(nameBox.text)) {
+        if (Equalizer.savePreset(nameBox.text)) {
             naming = false
             note = ""
         } else {
@@ -45,7 +46,7 @@ Popup {
     focus: true
     width: Math.min(760, parent.width - 48)
     height: Math.min(560, parent.height - 48)
-    padding: platform.isMobile ? 14 : 24
+    padding: Platform.isMobile ? 14 : 24
     closePolicy: Popup.CloseOnEscape
 
     Overlay.modal: Rectangle {
@@ -72,14 +73,14 @@ Popup {
                 font.weight: Font.Medium
             }
             Label {
-                text: equalizer.enabled ? qsTr("On") : qsTr("Off")
+                text: Equalizer.enabled ? qsTr("On") : qsTr("Off")
                 color: Theme.textMuted
                 font.pixelSize: 14
             }
             ToggleSwitch {
                 objectName: "eqEnabled"
-                checked: equalizer.enabled
-                onToggled: equalizer.enabled = checked
+                checked: Equalizer.enabled
+                onToggled: Equalizer.enabled = checked
             }
         }
 
@@ -89,11 +90,11 @@ Popup {
             Picker {
                 objectName: "eqPresetPicker"
                 options: root.presetOptions
-                current: equalizer.preset
+                current: Equalizer.preset
                 onPicked: (key) => {
                     if (key !== "") {
-                        equalizer.applyPreset(key)
-                        equalizer.enabled = true
+                        Equalizer.applyPreset(key)
+                        Equalizer.enabled = true
                     }
                 }
             }
@@ -112,14 +113,14 @@ Popup {
                 visible: root.ownPreset
                 text: qsTr("Delete preset")
                 filled: false
-                onClicked: equalizer.deletePreset(equalizer.preset)
+                onClicked: Equalizer.deletePreset(Equalizer.preset)
             }
             Item { Layout.fillWidth: true }
             PillButton {
                 objectName: "eqReset"
                 text: qsTr("Reset")
                 filled: false
-                onClicked: equalizer.reset()
+                onClicked: Equalizer.reset()
             }
         }
 
@@ -169,7 +170,7 @@ Popup {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 4
-            opacity: equalizer.enabled ? 1.0 : 0.55
+            opacity: Equalizer.enabled ? 1.0 : 0.55
 
             Repeater {
                 model: 11
@@ -178,10 +179,10 @@ Popup {
                     required property int index
                     readonly property bool isPre: index === 0
                     readonly property int band: index - 1
-                    readonly property real db: isPre ? equalizer.preamp : equalizer.bands[band]
+                    readonly property real db: isPre ? Equalizer.preamp : Equalizer.bands[band]
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.leftMargin: isPre ? 0 : (index === 1 ? (platform.isMobile ? 6 : 18) : 0)
+                    Layout.leftMargin: isPre ? 0 : (index === 1 ? (Platform.isMobile ? 6 : 18) : 0)
                     spacing: 6
 
                     Label {
@@ -209,12 +210,12 @@ Popup {
                         }
                         onMoved: {
                             if (col.isPre)
-                                equalizer.setPreamp(value)
+                                Equalizer.preamp = value
                             else
-                                equalizer.setBand(col.band, value)
-                            equalizer.enabled = true
+                                Equalizer.setBand(col.band, value)
+                            Equalizer.enabled = true
                         }
-                        implicitWidth: platform.isMobile ? 24 : 36
+                        implicitWidth: Platform.isMobile ? 24 : 36
                         background: Rectangle {
                             x: sl.leftPadding + sl.availableWidth / 2 - width / 2
                             y: sl.topPadding
@@ -248,7 +249,7 @@ Popup {
                     }
                     Label {
                         Layout.alignment: Qt.AlignHCenter
-                        text: col.isPre ? qsTr("Pre") : equalizer.labels[col.band]
+                        text: col.isPre ? qsTr("Pre") : Equalizer.labels[col.band]
                         color: Theme.textMuted
                         font.pixelSize: 12
                     }

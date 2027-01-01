@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // "Add to playlist" chooser: the existing playlists plus "New playlist…".
 SheetPopup {
@@ -42,7 +43,7 @@ SheetPopup {
                 const cb = picker.done
                 picker.close()
                 picker.app.dialog.ask(qsTr("New playlist"), "", qsTr("Playlist name"), qsTr("Create"), name => {
-                    const id = library.createPlaylist(name)
+                    const id = Library.createPlaylist(name)
                     if (id > 0 && cb)
                         cb(id)
                 })
@@ -66,7 +67,7 @@ SheetPopup {
                 spacing: 0
 
                 Repeater {
-                    model: library.playlists
+                    model: Library.playlists
                     delegate: MenuEntry {
                         required property var playlistId
                         required property string name

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The yt-dlp options Kaiku offers: where to save, the audio format, and what gets
 // written into / next to the file.
@@ -38,8 +39,8 @@ Popup {
         id: folderDialog
         kind: "folder"
         title: qsTr("Choose where downloads are saved")
-        folder: "file://" + downloader.outputDir
-        onAccepted: downloader.setOutputUrl(selected)
+        folder: "file://" + Downloader.outputDir
+        onAccepted: Downloader.setOutputUrl(selected)
     }
 
     contentItem: ColumnLayout {
@@ -77,7 +78,7 @@ Popup {
                             rightMargin: 16
                         }
                         verticalAlignment: Text.AlignVCenter
-                        text: library.shownPath(downloader.outputDir)
+                        text: Library.shownPath(Downloader.outputDir)
                         color: Theme.text
                         font.pixelSize: 13
                         elide: Text.ElideMiddle
@@ -110,7 +111,7 @@ Popup {
                     delegate: Rectangle {
                         id: chip
                         required property var modelData
-                        readonly property bool selected: downloader.audioFormat === modelData.key
+                        readonly property bool selected: Downloader.audioFormat === modelData.key
                         objectName: "format_" + modelData.key
                         width: chipLabel.implicitWidth + 28
                         height: 36
@@ -129,7 +130,7 @@ Popup {
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: downloader.audioFormat = chip.modelData.key
+                            onClicked: Downloader.audioFormat = chip.modelData.key
                         }
                     }
                 }
@@ -175,8 +176,8 @@ Popup {
                 }
                 ToggleSwitch {
                     objectName: "option_" + optionRow.modelData.name
-                    checked: downloader[optionRow.modelData.name]
-                    onToggled: downloader[optionRow.modelData.name] = checked
+                    checked: Downloader[optionRow.modelData.name]
+                    onToggled: Downloader[optionRow.modelData.name] = checked
                 }
             }
         }

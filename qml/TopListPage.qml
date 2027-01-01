@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // "View All" of a most-played card: the whole ranking of songs, albums or artists.
 Item {
@@ -16,11 +17,11 @@ Item {
     readonly property string fallbackIcon: kind === "artists" ? "person" : kind === "albums" ? "album" : "note"
 
     function refresh() {
-        rows = kind === "songs" ? library.topSongs() : kind === "albums" ? library.topAlbums() : library.topArtists()
+        rows = kind === "songs" ? Library.topSongs() : kind === "albums" ? Library.topAlbums() : Library.topArtists()
     }
     // asked again while the page is showing (a play was counted) and when it is opened
     Connections {
-        target: library
+        target: Library
         function onStatsChanged() { if (root.visible) root.refresh() }
     }
     onVisibleChanged: if (visible) refresh()
@@ -31,7 +32,7 @@ Item {
         if (i < 0 || i >= rows.length)
             return
         if (kind === "songs")
-            player.playIds(rows.map(r => Number(r.key)), i)
+            Player.playIds(rows.map(r => Number(r.key)), i)
         else if (kind === "albums")
             app.showAlbum(rows[i].key)
         else

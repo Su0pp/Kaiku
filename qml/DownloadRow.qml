@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // One download on the Downloads page.
 Rectangle {
@@ -102,25 +103,25 @@ Rectangle {
             objectName: "downloadCancel"
             visible: root.active
             icon: "close"
-            onClicked: downloader.cancel(root.jobId)
+            onClicked: Downloader.cancel(root.jobId)
         }
         IconButton {
             objectName: "downloadFolder"
             visible: root.state === "done"
             icon: "folder"
-            onClicked: downloader.showInFolder(root.jobId)
+            onClicked: Downloader.showInFolder(root.jobId)
         }
         IconButton {
             objectName: "downloadRetry"
             visible: root.failed || root.state === "cancelled"
             icon: "refresh"
-            onClicked: downloader.retry(root.jobId)
+            onClicked: Downloader.retry(root.jobId)
         }
         IconButton {
             objectName: "downloadRemove"
             visible: !root.active
             icon: "close"
-            onClicked: downloader.remove(root.jobId)
+            onClicked: Downloader.remove(root.jobId)
         }
     }
 }

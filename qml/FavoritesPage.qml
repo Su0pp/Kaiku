@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import Kaiku.Native
 
 // Songs marked with the heart, newest first.
 Item {
     id: root
 
     property var app
-    readonly property var tracks: library.favorites
+    readonly property var tracks: Library.favorites
     readonly property alias list: list
 
     TrackList {
@@ -17,7 +18,7 @@ Item {
         kind: "songs"
         model: root.tracks
         visible: count > 0
-        onRowActivated: (row) => player.playModel(root.tracks, row)
+        onRowActivated: (row) => Player.playModel(root.tracks, row)
     }
 
     EmptyState {

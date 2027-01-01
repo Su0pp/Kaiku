@@ -2,13 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Pick how the library is ordered: by what, and which way.
 Popup {
     id: root
 
     property point anchorPoint
-    readonly property bool plain: library.sortKey === "default"
+    readonly property bool plain: Library.sortKey === "default"
 
     parent: Overlay.overlay
     padding: 8
@@ -48,14 +49,14 @@ Popup {
                 objectName: "sortOption_" + modelData.key
                 Layout.fillWidth: true
                 text: modelData.label
-                checked: library.sortKey === modelData.key
+                checked: Library.sortKey === modelData.key
                 onTriggered: {
                     // "recently added" means newest first; the other orders start from A to Z again
                     if (modelData.key === "added")
-                        library.sortDescending = true
-                    else if (library.sortKey === "added")
-                        library.sortDescending = false
-                    library.sortKey = modelData.key
+                        Library.sortDescending = true
+                    else if (Library.sortKey === "added")
+                        Library.sortDescending = false
+                    Library.sortKey = modelData.key
                     root.close()
                 }
             }
@@ -78,9 +79,9 @@ Popup {
             text: qsTr("Ascending")
             enabled: !root.plain
             opacity: enabled ? 1 : 0.4
-            checked: !root.plain && !library.sortDescending
+            checked: !root.plain && !Library.sortDescending
             onTriggered: {
-                library.sortDescending = false
+                Library.sortDescending = false
                 root.close()
             }
         }
@@ -91,9 +92,9 @@ Popup {
             text: qsTr("Descending")
             enabled: !root.plain
             opacity: enabled ? 1 : 0.4
-            checked: !root.plain && library.sortDescending
+            checked: !root.plain && Library.sortDescending
             onTriggered: {
-                library.sortDescending = true
+                Library.sortDescending = true
                 root.close()
             }
         }

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // The "…" / right-click menu for tracks, plus the playlist picker it leads to.
 //
@@ -23,7 +24,7 @@ SheetPopup {
 
     function openFor(context, item, px, py) {
         ctx = context
-        let names = context.kind === "collection" ? [] : library.artistsOf(context.trackId)
+        let names = context.kind === "collection" ? [] : Library.artistsOf(context.trackId)
         if (context.kind === "artist" && app.route.type === "artist")
             names = names.filter(n => n !== app.route.key)
         goArtists = names
@@ -120,7 +121,7 @@ SheetPopup {
             text: qsTr("Play next")
             onTriggered: {
                 root.close()
-                root.single ? player.playNextIds([root.ctx.trackId]) : player.playNextModel(root.ctx.model)
+                root.single ? Player.playNextIds([root.ctx.trackId]) : Player.playNextModel(root.ctx.model)
             }
         }
         MenuEntry {
@@ -129,7 +130,7 @@ SheetPopup {
             text: qsTr("Add to queue")
             onTriggered: {
                 root.close()
-                root.single ? player.enqueueIds([root.ctx.trackId]) : player.enqueueModel(root.ctx.model)
+                root.single ? Player.enqueueIds([root.ctx.trackId]) : Player.enqueueModel(root.ctx.model)
             }
         }
         // the same on a paired device. (In a Column of its own: rows straight in a layout that change while the menu is
@@ -139,7 +140,7 @@ SheetPopup {
             visible: thereRows.count > 0
             Repeater {
                 id: thereRows
-                model: deviceSync.devices.filter(d => d.paired)
+                model: DeviceSync.devices.filter(d => d.paired)
                 delegate: Column {
                     id: there
                     required property var modelData
@@ -151,8 +152,8 @@ SheetPopup {
                         // a song in a list brings the list along, as when it is clicked
                         const all = !single ? c.model.trackIds() : !add && c.rows ? c.rows.trackIds() : [c.trackId]
                         const at = single ? all.findIndex(id => id === c.trackId) : 0
-                        if (at < 0) deviceRemote.playThere(to, [c.trackId], 0, add, true)
-                        else deviceRemote.playThere(to, all, single && all[c.row] === c.trackId ? c.row : at, add, single)
+                        if (at < 0) DeviceRemote.playThere(to, [c.trackId], 0, add, true)
+                        else DeviceRemote.playThere(to, all, single && all[c.row] === c.trackId ? c.row : at, add, single)
                     }
                     MenuEntry {
                         objectName: "menuPlayThere_" + there.index
@@ -215,8 +216,8 @@ SheetPopup {
             onTriggered: {
                 const c = root.ctx
                 root.choosePlaylist(id => c.kind === "collection"
-                                    ? library.addModelToPlaylist(id, c.model)
-                                    : library.addToPlaylist(id, [c.trackId]))
+                                    ? Library.addModelToPlaylist(id, c.model)
+                                    : Library.addToPlaylist(id, [c.trackId]))
             }
         }
 
@@ -225,14 +226,14 @@ SheetPopup {
             Layout.fillWidth: true
             visible: root.single
             // library.favoritesRevision: re-ask when the favorites change
-            readonly property bool favorite: library.favoritesRevision >= 0 && root.single
+            readonly property bool favorite: Library.favoritesRevision >= 0 && root.single
                                              && root.ctx.trackId !== undefined
-                                             && library.isFavorite(root.ctx.trackId)
+                                             && Library.isFavorite(root.ctx.trackId)
             icon: favorite ? "heartFilled" : "heart"
             text: favorite ? qsTr("Remove from favorites") : qsTr("Add to favorites")
             onTriggered: {
                 root.close()
-                library.toggleFavorite(root.ctx.trackId)
+                Library.toggleFavorite(root.ctx.trackId)
             }
         }
         MenuEntry {
@@ -240,13 +241,13 @@ SheetPopup {
             Layout.fillWidth: true
             readonly property var ids: root.single ? [root.ctx.trackId] : root.ctx.model.trackIds()
             // library.instrumentalRevision: re-ask when the marks change
-            readonly property bool marked: library.instrumentalRevision >= 0 && library.allInstrumental(ids)
+            readonly property bool marked: Library.instrumentalRevision >= 0 && Library.allInstrumental(ids)
             icon: "note"
             text: marked ? qsTr("Not instrumental") : qsTr("Mark as instrumental")
             onTriggered: {
                 const list = ids
                 root.close()
-                library.setInstrumental(list, !marked)
+                Library.setInstrumental(list, !marked)
             }
         }
         MenuEntry {
@@ -256,13 +257,13 @@ SheetPopup {
             text: qsTr("Go to album")
             onTriggered: {
                 root.close()
-                root.app.showAlbum(library.albumKeyOf(root.ctx.trackId))
+                root.app.showAlbum(Library.albumKeyOf(root.ctx.trackId))
             }
         }
         MenuEntry {
             objectName: "menuMatch"
             Layout.fillWidth: true
-            visible: appSettings.musicBrainz
+            visible: AppSettings.musicBrainz
             icon: "search"
             text: qsTr("Match on MusicBrainz…")
             onTriggered: {
@@ -274,19 +275,19 @@ SheetPopup {
         MenuEntry {
             objectName: "menuShare"
             Layout.fillWidth: true
-            visible: platform.canShare
+            visible: Platform.canShare
             icon: "share"
             text: qsTr("Share…")
             onTriggered: {
                 const ids = root.single ? [root.ctx.trackId] : root.ctx.model.trackIds()
                 root.close()
-                platform.shareFiles(library.pathsForIds(ids))
+                Platform.shareFiles(Library.pathsForIds(ids))
             }
         }
         MenuEntry {
             objectName: "menuSend"
             Layout.fillWidth: true
-            visible: deviceSync.hasPaired
+            visible: DeviceSync.hasPaired
             icon: "send"
             text: qsTr("Send to another device…")
             onTriggered: {
@@ -371,7 +372,7 @@ SheetPopup {
             text: qsTr("Move up")
             onTriggered: {
                 root.close()
-                library.movePlaylistTrack(root.ctx.playlistId, root.ctx.row, root.ctx.row - 1)
+                Library.movePlaylistTrack(root.ctx.playlistId, root.ctx.row, root.ctx.row - 1)
             }
         }
         MenuEntry {
@@ -382,7 +383,7 @@ SheetPopup {
             text: qsTr("Move down")
             onTriggered: {
                 root.close()
-                library.movePlaylistTrack(root.ctx.playlistId, root.ctx.row, root.ctx.row + 1)
+                Library.movePlaylistTrack(root.ctx.playlistId, root.ctx.row, root.ctx.row + 1)
             }
         }
         MenuEntry {
@@ -393,7 +394,7 @@ SheetPopup {
             text: qsTr("Remove from playlist")
             onTriggered: {
                 root.close()
-                library.removeFromPlaylist(root.ctx.playlistId, root.ctx.row)
+                Library.removeFromPlaylist(root.ctx.playlistId, root.ctx.row)
             }
         }
         MenuEntry {
@@ -404,7 +405,7 @@ SheetPopup {
             text: qsTr("Remove from queue")
             onTriggered: {
                 root.close()
-                player.removeFromQueue(root.ctx.row)
+                Player.removeFromQueue(root.ctx.row)
             }
         }
         // last of all: the playlist itself

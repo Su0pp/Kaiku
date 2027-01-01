@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Where the sound goes: the system's default, or one of the connected outputs. Opens above a button.
 //
@@ -16,7 +17,7 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     function openAt(item) {
-        player.refreshAudioDevices()
+        Player.refreshAudioDevices()
         const p = item.mapToItem(Overlay.overlay, item.width / 2, 0)
         x = Math.max(16, Math.min(p.x - width / 2, parent.width - width - 16))
         y = Qt.binding(() => Math.max(16, p.y - height - 12))
@@ -27,7 +28,7 @@ Popup {
         interval: 1500
         repeat: true
         running: root.opened
-        onTriggered: player.refreshAudioDevices()
+        onTriggered: Player.refreshAudioDevices()
     }
 
     background: Rectangle {
@@ -53,17 +54,17 @@ Popup {
             spacing: 2
             Repeater {
                 id: deviceRows
-                model: player.audioDevices
+                model: Player.audioDevices
                 delegate: MenuEntry {
                     required property int index
                     required property var modelData
                     objectName: "output_" + index
                     width: parent ? parent.width : 0
                     text: modelData.missing ? qsTr("%1 (not connected)").arg(modelData.label) : modelData.label
-                    checked: modelData.name === player.audioDevice
+                    checked: modelData.name === Player.audioDevice
                     onTriggered: {
                         root.close()
-                        player.audioDevice = modelData.name
+                        Player.audioDevice = modelData.name
                     }
                 }
             }

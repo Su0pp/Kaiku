@@ -1,4 +1,5 @@
 import QtQuick
+import Kaiku.Native
 
 // Mouse-wheel and touchpad scrolling for a list or grid, at the speed set in
 // Theme. Put one inside the view and point `view` at it:
@@ -12,7 +13,7 @@ WheelHandler {
     // Mouse notches glide to their target instead of jumping; `smooth` turns
     // that off (touchpads already report fine-grained movement and move directly).
     property bool smooth: true
-    property int duration: (typeof appSettings !== "undefined" && !appSettings.smoothScrolling) ? 0 : Theme.scrollDuration
+    property int duration: (!AppSettings.smoothScrolling) ? 0 : Theme.scrollDuration
     signal scrolled   // the user moved the view with the wheel
 
     readonly property bool animating: glide.running
@@ -48,7 +49,7 @@ WheelHandler {
             dy = event.pixelDelta.y * 2
         else
             dy = event.angleDelta.y / 120 * step
-        if (typeof debugWheel !== "undefined" && debugWheel)
+        if (AppSettings.debugWheel)
             console.log("wheel: device=" + (event.device ? event.device.name + " type=" + event.device.type : "none")
                         + " angleDelta=" + event.angleDelta.x + "," + event.angleDelta.y
                         + " pixelDelta=" + event.pixelDelta.x + "," + event.pixelDelta.y

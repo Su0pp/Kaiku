@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Fix how a lyric line is spelled in Latin letters.
 //
@@ -36,7 +37,7 @@ Popup {
     }
 
     function openFor(row) {
-        if (row < 0 || lyrics.romanText(row).length === 0) {
+        if (row < 0 || Lyrics.romanText(row).length === 0) {
             const from = row
             row = beside(from, 1)
             if (row < 0) row = beside(from, -1)
@@ -47,32 +48,32 @@ Popup {
     }
     function show(row) {
         line = row
-        info = lyrics.romanInfo(row)
+        info = Lyrics.romanInfo(row)
         lineField.text = info.latin || ""
     }
     // the next line in that direction that has a spelling, -1 = none
     function beside(row, step) {
-        const n = lyrics.lines.rowCount()
+        const n = Lyrics.lines.rowCount()
         for (let i = row + step; i >= 0 && i < n; i += step)
-            if (lyrics.romanText(i).length > 0) return i
+            if (Lyrics.romanText(i).length > 0) return i
         return -1
     }
 
     // writes what was typed; called when a field is left, on Enter, and before anything else happens
     function applyWord(word, was, text) {
         if (text.trim() !== was) {
-            lyrics.correctWord(word, text)
+            Lyrics.correctWord(word, text)
             Qt.callLater(show, line) // not at once: it replaces the field that is telling us
         }
     }
     function applyLine() {
         if (lineField.text.trim() !== (info.latin || "")) {
-            lyrics.correctLine(line, lineField.text)
+            Lyrics.correctLine(line, lineField.text)
             show(line)
         }
     }
     Connections { // another song: its lines are not these
-        target: player
+        target: Player
         function onCurrentChanged() { if (root.opened) root.close() }
     }
 
@@ -190,7 +191,7 @@ Popup {
                 filled: false
                 text: qsTr("Undo corrections")
                 onClicked: {
-                    lyrics.resetRoman(root.line)
+                    Lyrics.resetRoman(root.line)
                     root.show(root.line)
                 }
             }

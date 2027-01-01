@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // A picture to pass on (ShareCard): shows it, lets you pick its shape and, for lyrics, the lines, and then copies,
 // saves or shares it.
@@ -48,15 +49,15 @@ Popup {
     }
     function openLyrics() {
         card.kind = "lyrics"
-        card.title = player.title
-        card.artist = player.artist
-        card.trackId = player.currentHasCover ? player.currentId : 0
+        card.title = Player.title
+        card.artist = Player.artist
+        card.trackId = Player.currentHasCover ? Player.currentId : 0
         picked = ({})
         // the line being sung and the ones after it, else the first ones
-        const from = Math.max(0, lyrics.currentLine)
+        const from = Math.max(0, Lyrics.currentLine)
         const next = {}
         for (let i = from, n = 0; i < linesList.count && n < 4; ++i) {
-            const t = lyrics.lines.text(i).trim()
+            const t = Lyrics.lines.text(i).trim()
             if (t.length === 0) continue
             next[i] = t
             ++n
@@ -76,7 +77,7 @@ Popup {
     // Draws the card into a file and calls done(path).
     function draw(done) {
         busy = true
-        const path = platform.pictureFile(fileName)
+        const path = Platform.pictureFile(fileName)
         const ok = card.grabToImage(result => {
             busy = false
             if (result.saveToFile(path)) {
@@ -165,7 +166,7 @@ Popup {
                     clip: true
                     spacing: 2
                     boundsBehavior: Flickable.StopAtBounds
-                    model: lyrics.lines
+                    model: Lyrics.lines
                     ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                     WheelScroll { view: linesList }
                     delegate: Rectangle {
@@ -233,41 +234,41 @@ Popup {
             }
             PillButton {
                 objectName: "shareCopy"
-                visible: !platform.isAndroid
+                visible: !Platform.isAndroid
                 implicitHeight: 40
                 filled: false
                 icon: "copy"
                 text: qsTr("Copy")
                 enabled: !root.busy && (!root.isLyrics || root.rows.length > 0)
-                onClicked: root.draw(path => root.app.notify(platform.copyPicture(path) ? qsTr("Picture copied") : qsTr("The picture could not be copied")))
+                onClicked: root.draw(path => root.app.notify(Platform.copyPicture(path) ? qsTr("Picture copied") : qsTr("The picture could not be copied")))
             }
             PillButton {
                 objectName: "shareSave"
                 implicitHeight: 40
-                filled: !platform.isAndroid
+                filled: !Platform.isAndroid
                 icon: "download"
                 text: qsTr("Save")
                 enabled: !root.busy && (!root.isLyrics || root.rows.length > 0)
                 onClicked: {
-                    if (platform.isAndroid) {
+                    if (Platform.isAndroid) {
                         root.draw(path => {
-                            const to = platform.keepPicture(path)
+                            const to = Platform.keepPicture(path)
                             root.app.notify(to.length > 0 ? qsTr("Saved to Pictures/Kaiku") : qsTr("The picture could not be saved"))
                         })
                     } else {
-                        saveDialog.currentFile = library.suggestedFile("pictures", root.fileName.replace(/[\\/:*?"<>|]/g, "_") + ".png")
+                        saveDialog.currentFile = Library.suggestedFile("pictures", root.fileName.replace(/[\\/:*?"<>|]/g, "_") + ".png")
                         saveDialog.open()
                     }
                 }
             }
             PillButton {
                 objectName: "shareSend"
-                visible: platform.isAndroid
+                visible: Platform.isAndroid
                 implicitHeight: 40
                 icon: "share"
                 text: qsTr("Share")
                 enabled: !root.busy && (!root.isLyrics || root.rows.length > 0)
-                onClicked: root.draw(path => platform.shareFiles([path]))
+                onClicked: root.draw(path => Platform.shareFiles([path]))
             }
         }
     }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Kaiku.Native
 
 // Settings, "Sync": plays, favorites, playlists and more on your devices, and sending music (deviceSync = SyncService).
 SettingsSection {
@@ -39,17 +40,17 @@ SettingsSection {
     }
     function pairNow() {
         message = ""
-        deviceSync.pair(pairId, codeBox.text)
+        DeviceSync.pair(pairId, codeBox.text)
     }
 
     Timer {
         interval: 30000
         repeat: true
-        running: root.visible && deviceSync.enabled
+        running: root.visible && DeviceSync.enabled
         onTriggered: root.clock++
     }
     Connections {
-        target: deviceSync
+        target: DeviceSync
         function onPairingFailed(text) { root.message = text }
         function onPaired(name) { root.pairId = "" }
     }
@@ -76,14 +77,14 @@ SettingsSection {
         hint: qsTr("Plays, favorites, playlists, smart playlists, instrumental marks and corrected romanization stay the same on your computer and your phone while both have Kaiku open in the same home network. Directly between them: no account, no server. Music is only copied when you send it")
         ToggleSwitch {
             objectName: "setting_sync"
-            checked: deviceSync.enabled
-            onToggled: deviceSync.enabled = checked
+            checked: DeviceSync.enabled
+            onToggled: DeviceSync.enabled = checked
         }
     }
     Label {
         Layout.fillWidth: true
-        visible: deviceSync.problem.length > 0
-        text: deviceSync.problem
+        visible: DeviceSync.problem.length > 0
+        text: DeviceSync.problem
         color: Theme.error
         font.pixelSize: 13
         wrapMode: Text.Wrap
@@ -96,7 +97,7 @@ SettingsSection {
         spacing: 16
         Repeater {
             id: deviceRows
-            model: deviceSync.enabled ? deviceSync.devices : []
+            model: DeviceSync.enabled ? DeviceSync.devices : []
             delegate: SettingsRow {
                 id: row
                 width: parent ? parent.width : 0
@@ -111,7 +112,7 @@ SettingsSection {
                     icon: row.narrow ? "" : "refresh"
                     text: row.narrow ? qsTr("Sync") : qsTr("Sync now")
                     filled: false
-                    onClicked: deviceSync.syncNow(row.modelData.id)
+                    onClicked: DeviceSync.syncNow(row.modelData.id)
                 }
                 PillButton {
                     objectName: "syncCompare"
@@ -124,9 +125,9 @@ SettingsSection {
                 PillButton {
                     objectName: "syncSend"
                     visible: row.modelData.paired
-                    enabled: row.modelData.online || deviceSync.transfer.active === true
+                    enabled: row.modelData.online || DeviceSync.transfer.active === true
                     icon: row.narrow ? "" : "send"
-                    text: deviceSync.transfer.active === true ? qsTr("Progress") : row.narrow ? qsTr("Send") : qsTr("Send music")
+                    text: DeviceSync.transfer.active === true ? qsTr("Progress") : row.narrow ? qsTr("Send") : qsTr("Send music")
                     filled: false
                     onClicked: root.app.chooseMusicToSend(row.modelData.id)
                 }
@@ -135,7 +136,7 @@ SettingsSection {
                     visible: row.modelData.paired && !row.narrow
                     text: qsTr("Forget")
                     filled: false
-                    onClicked: deviceSync.forget(row.modelData.id)
+                    onClicked: DeviceSync.forget(row.modelData.id)
                 }
                 IconButton { // (three words do not fit beside each other on a phone)
                     objectName: "syncForgetIcon"
@@ -147,7 +148,7 @@ SettingsSection {
                     onClicked: {
                         const id = row.modelData.id
                         root.app.dialog.confirm(qsTr("Forget %1?").arg(row.modelData.name), qsTr("To sync with it again you have to pair it again."),
-                                                qsTr("Forget"), true, () => deviceSync.forget(id))
+                                                qsTr("Forget"), true, () => DeviceSync.forget(id))
                     }
                 }
                 PillButton {
@@ -163,29 +164,29 @@ SettingsSection {
     }
 
     SettingsRow {
-        visible: deviceSync.hasPaired
+        visible: DeviceSync.hasPaired
         text: qsTr("Music from other devices goes to")
-        hint: deviceSync.musicFolder.length > 0 ? library.shownPath(deviceSync.musicFolder) : qsTr("Add a music folder first")
+        hint: DeviceSync.musicFolder.length > 0 ? Library.shownPath(DeviceSync.musicFolder) : qsTr("Add a music folder first")
         PillButton {
             objectName: "syncFolder"
-            visible: library.folders.length > 1
+            visible: Library.folders.length > 1
             text: qsTr("Use the next folder")
             filled: false
-            onClicked: deviceSync.musicFolder = library.folders[(library.folders.indexOf(deviceSync.musicFolder) + 1) % library.folders.length]
+            onClicked: DeviceSync.musicFolder = Library.folders[(Library.folders.indexOf(DeviceSync.musicFolder) + 1) % Library.folders.length]
         }
     }
 
     SettingsRow {
-        visible: deviceSync.hasPaired
+        visible: DeviceSync.hasPaired
         text: qsTr("Convert music on its way")
-        hint: converter.whenSending && converter.checked && !converter.available ? converter.hint
+        hint: Converter.whenSending && Converter.checked && !Converter.available ? Converter.hint
               : qsTr("Songs you send or get from here arrive as smaller files. The device that sends them does the work; its own files stay as they are")
         ToggleSwitch {
             objectName: "setting_convertSending"
-            checked: converter.whenSending
+            checked: Converter.whenSending
             onToggled: {
-                converter.whenSending = checked
-                if (checked) converter.check(true)
+                Converter.whenSending = checked
+                if (checked) Converter.check(true)
             }
         }
     }
@@ -193,26 +194,26 @@ SettingsSection {
         objectName: "syncConvertChoices"
         namePrefix: "sync_"
         Layout.fillWidth: true
-        visible: deviceSync.hasPaired && converter.whenSending
+        visible: DeviceSync.hasPaired && Converter.whenSending
     }
     SettingsRow {
-        visible: deviceSync.hasPaired
+        visible: DeviceSync.hasPaired
         text: qsTr("Control from other devices")
         hint: qsTr("Paired devices can see what plays here, control it and move the music here or there")
         ToggleSwitch {
             objectName: "setting_remote"
-            checked: deviceSync.remoteAllowed
-            onToggled: deviceSync.remoteAllowed = checked
+            checked: DeviceSync.remoteAllowed
+            onToggled: DeviceSync.remoteAllowed = checked
         }
     }
-    Component.onCompleted: if (converter.whenSending) converter.check()
+    Component.onCompleted: if (Converter.whenSending) Converter.check()
 
     // typing the code of the other one (outside the list: that is made anew whenever a device answers)
     SettingsRow {
-        visible: deviceSync.enabled && root.pairId.length > 0
+        visible: DeviceSync.enabled && root.pairId.length > 0
         text: qsTr("Code of %1").arg(root.pairName)
         hint: root.message.length > 0 ? root.message
-              : deviceSync.pairingWith.length > 0 ? qsTr("Pairing…")
+              : DeviceSync.pairingWith.length > 0 ? qsTr("Pairing…")
               : qsTr("On %1, open Settings, Sync, and press “Show a code”").arg(root.pairName)
         Box {
             id: codeBox
@@ -225,7 +226,7 @@ SettingsSection {
         }
         PillButton {
             objectName: "syncPairNow"
-            enabled: codeBox.text.trim().length > 0 && deviceSync.pairingWith.length === 0
+            enabled: codeBox.text.trim().length > 0 && DeviceSync.pairingWith.length === 0
             text: qsTr("Pair")
             onClicked: root.pairNow()
         }
@@ -240,14 +241,14 @@ SettingsSection {
     }
 
     SettingsRow {
-        visible: deviceSync.enabled
+        visible: DeviceSync.enabled
         text: qsTr("Pair another device")
-        hint: deviceSync.code.length > 0 ? qsTr("On the other device: Settings, Sync, “Pair” next to %1, then type this code").arg(deviceSync.deviceName)
+        hint: DeviceSync.code.length > 0 ? qsTr("On the other device: Settings, Sync, “Pair” next to %1, then type this code").arg(DeviceSync.deviceName)
               : qsTr("Turn on Sync on both. One device shows a code, you type it on the other")
         Label {
             objectName: "syncShownCode"
-            visible: deviceSync.code.length > 0
-            text: deviceSync.code
+            visible: DeviceSync.code.length > 0
+            text: DeviceSync.code
             color: Theme.primary
             font.pixelSize: 20
             font.weight: Font.Medium
@@ -255,24 +256,24 @@ SettingsSection {
         }
         PillButton {
             objectName: "syncShowCode"
-            text: deviceSync.code.length > 0 ? qsTr("Hide") : qsTr("Show a code")
+            text: DeviceSync.code.length > 0 ? qsTr("Hide") : qsTr("Show a code")
             filled: false
-            onClicked: deviceSync.code.length > 0 ? deviceSync.hideCode() : deviceSync.showCode()
+            onClicked: DeviceSync.code.length > 0 ? DeviceSync.hideCode() : DeviceSync.showCode()
         }
         PillButton {
             objectName: "syncLook"
-            visible: deviceSync.code.length === 0
+            visible: DeviceSync.code.length === 0
             icon: "search"
             text: qsTr("Look again")
             filled: false
-            onClicked: deviceSync.look()
+            onClicked: DeviceSync.look()
         }
     }
     SettingsRow {
-        visible: deviceSync.enabled
+        visible: DeviceSync.enabled
         text: qsTr("The other device does not show up?")
         hint: qsTr("Each device shows its address here: type the other one's. This one: %1. If the computer has a firewall, let port 47817 in (TCP and UDP), or type the phone's address on the computer")
-                  .arg(deviceSync.addresses.length > 0 ? deviceSync.addresses.join(", ") : qsTr("not in a network"))
+                  .arg(DeviceSync.addresses.length > 0 ? DeviceSync.addresses.join(", ") : qsTr("not in a network"))
         Box {
             id: addressBox
             objectName: "syncAddress"
@@ -289,20 +290,20 @@ SettingsSection {
             filled: false
             enabled: addressBox.text.trim().length > 0
             onClicked: {
-                if (deviceSync.askAddress(addressBox.text)) addressBox.text = ""
+                if (DeviceSync.askAddress(addressBox.text)) addressBox.text = ""
                 else root.app.notify(qsTr("That is not an address like 192.168.1.20"))
             }
         }
     }
     SettingsRow {
-        visible: deviceSync.enabled
+        visible: DeviceSync.enabled
         text: qsTr("Name of this device")
         hint: qsTr("What the other devices call it")
         Box {
             objectName: "syncName"
             Layout.preferredWidth: 240
-            text: deviceSync.deviceName
-            onEditingFinished: { deviceSync.deviceName = text; text = Qt.binding(() => deviceSync.deviceName) }
+            text: DeviceSync.deviceName
+            onEditingFinished: { DeviceSync.deviceName = text; text = Qt.binding(() => DeviceSync.deviceName) }
         }
     }
 }
